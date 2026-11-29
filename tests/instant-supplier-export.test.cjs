@@ -88,3 +88,36 @@ for(const role of ['owner','editor']){
   assert.equal(h.run('JSON.stringify([order.quantities,order.units,order.sent,order.revision,order.orderStage])'),before);
  });
 }
+
+for(const role of ['owner','editor']){
+ test(`a newer shared finalization invalidates displayed and prepared supplier text before the new order read completes (${role})`,async()=>{
+  const {h,deliveries}=setup(role);
+  h.run(`peerEnabled=true;peerViewing=true;order.id='count-export-race';order.mutationId='first-final';
+   orderBase=C.clone(order);peerBase={localId:draft.id,orderId:order.id,stage:'finalized',revision:3,
+   mutationId:'first-final',draft:C.clone(draft)};peerLatest=peerBase;
+   supplierPreview('cn');globalThis.newOrder={...C.clone(order),revision:3,mutationId:'second-final'};
+   newOrder.quantities['cn:9']=4500;api={read:()=>new Promise(resolve=>globalThis.finishRead=resolve),history:async()=>[]};
+   peerReceive({...peerBase,revision:7,mutationId:'second-final'});`);
+  assert.equal(h.run('typeof finishRead'),'function','the new order read is in flight');
+  assert.equal(h.run('exportPanel()'),'','obsolete quantities are hidden before any action');
+  for(const action of ["supplierExport('cn')","supplierExport('cn',true)","deliverPrepared(false)"]){
+   await assert.rejects(h.run(action),/更新|变化/);
+  }
+  assert.throws(()=>h.run("supplierPreview('cn')"),/更新|变化/);
+  await assert.rejects(h.run("changeOrderStage('pending')"),/更新/);
+  assert.equal(deliveries.length,0);
+  assert.equal(h.run('exportPanel()'),'');
+  assert.match(h.run("blockHtml('cn')"),/复制本类订货文字" disabled/);
+  h.run('finishRead(newOrder)');
+  await new Promise(resolve=>setImmediate(resolve));
+  await h.run("supplierExport('cn')");
+  assert.equal(deliveries.length,1);
+  assert.match(deliveries[0].text,/鸡精 4\.5箱/);
+ });
+}
+test('explicitly opened historical final order can still be copied while a different shared count is active',async()=>{
+ const {h,deliveries}=setup('editor');
+ h.run("peerEnabled=true;peerViewing=false;peerLatest={orderId:'count-new',stage:'draft',mutationId:'other'}");
+ await h.run("supplierExport('cn')");
+ assert.equal(deliveries.length,1);
+});

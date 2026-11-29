@@ -50,7 +50,18 @@ window.__ccx={reads:0,saves:0,
  remote(id,seenValue,deferredValue=false){const record=C.clone(peerBase);record.revision++;record.draft.seen[id]=seenValue;if(deferredValue)record.draft.deferred[id]=true;else delete record.draft.deferred[id];record.draft.contentVersion++;peerReceive(record);},
  mutateSnapshot(id,seenValue,deferredValue=false){const saved=JSON.parse(order.snapshot);saved.seen=saved.seen||{};saved.seen[id]=seenValue;saved.deferred=saved.deferred||{};if(deferredValue)saved.deferred[id]=true;else delete saved.deferred[id];order.snapshot=JSON.stringify(saved);render();},
  forgetSnapshotSeen(){const saved=JSON.parse(order.snapshot);delete saved.seen;delete saved.deferred;order.snapshot=JSON.stringify(saved);render();},
- historical(suffix,seenValue){const saved=JSON.parse(order.snapshot);saved.id='count-history-'+suffix;saved.date='2026-10-25';saved.seen=Object.fromEntries(saved.catalog.map(p=>[p.id,seenValue]));saved.deferred={};acceptOrder({...C.clone(order),id:saved.id,date:saved.date,revision:1,snapshot:JSON.stringify(saved)});render();},
+ async historical(suffix,seenValue){
+  const saved=JSON.parse(order.snapshot);
+  saved.id='count-history-'+suffix;saved.date='2026-10-25';
+  saved.seen=Object.fromEntries(saved.catalog.map(p=>[p.id,seenValue]));saved.deferred={};
+  const archived={...C.clone(order),id:saved.id,date:saved.date,revision:1,snapshot:JSON.stringify(saved)};
+  const originalRead=api.read;
+  api.read=async id=>{
+   if(id!==archived.id)throw Error('Unexpected archive lookup');
+   return C.clone(archived);
+  };
+  try{await openOrder(archived.id);}finally{api.read=originalRead;}
+ },
  repaint(){render();},
 };window.__ccx.setup();
 `;

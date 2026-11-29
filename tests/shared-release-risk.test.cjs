@@ -71,3 +71,20 @@ test('retry after transient failure saves latest input once and clears failed st
  const h=setup();h.run(`Core().edit(draft,activeId,'quantity','1');persistLocal();peerApi.save=async()=>{throw Error('offline')};`);await h.run('peerSave()');assert.equal(h.run('cloudPhase'),'failed');
  h.run(`Core().edit(draft,activeId,'quantity','12');persistLocal();globalThis.saves=0;peerApi.save=async(base,local)=>{saves++;return {...base,revision:2,draft:C.clone(local)}};`);await h.run('peerSave()');assert.equal(h.run('saves'),1);assert.equal(h.run('cloudPhase'),'saved');assert.equal(h.run('peerBase.draft.items[activeId].quantity'),'12');
 });
+
+test('network changes update an already visible final order and its preview without replacing the selected text',()=>{
+ const h=setup();
+ h.run(`buildSample('boss');sample=false;member={role:'owner'};order.orderStage='finalized';orderBase=C.clone(order);
+ baseQty={...order.quantities};peerLatest={orderId:order.id,stage:'finalized'};supplierPreview('cn');globalThis.renderCount=0;render=()=>renderCount++;`);
+ h.ctx.navigator={onLine:true};
+ const note={textContent:''},preview={textContent:''};
+ h.document.querySelector=selector=>selector==='.order-export-note'?note:selector==='[data-supplier-preview-network]'?preview:null;
+ for(const online of [false,true]){
+  h.ctx.navigator.onLine=online;
+  for(const fn of h.lifecycle[online?'online':'offline'])fn({});
+  assert.equal(note.textContent.includes('离线'),!online);
+  assert.equal(preview.textContent.includes('离线'),!online);
+ }
+ assert.equal(h.run('renderCount'),0);
+ assert.equal(h.run('preparedExport.cat'),'cn');
+});

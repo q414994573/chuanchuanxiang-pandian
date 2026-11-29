@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import {sharedCountStore} from '../cloud/shared-count.js';
 import {store} from '../cloud/store.js';
 import Core from '../count-core.js';
-import Flow from '../redesign-preview/count-flow.cjs';
+// Use the store's agreed supplier grouping as an independent export oracle.
+const drinks=new Set(['other:18','other:19','other:20','other:21','other:22']);
+const supplierOf=p=>drinks.has(p.id)?'drinks':p.cat;
+const supplierCounts={kr:51,cn:76,other:15,drinks:5};
 const require=createRequire(import.meta.url),source=JSON.parse(readFileSync('current-order.json'));
 const existing=readFileSync('tests/redesign-interactions.test.cjs','utf8');
 const body=existing.slice(existing.indexOf('function harness('),existing.indexOf("test('production mode"));
@@ -29,10 +32,12 @@ try{
  head=await b.finalize(head,reviewed(head.draft));
  const h=harness(true),copied=[];h.ctx.navigator={clipboard:{writeText:async text=>copied.push(text)}};h.ctx.orderApi=orders;
  async function checkExport(){
-  h.ctx.loaded=await orders.read(head.orderId);h.run(`peerEnabled=true;member={role:'editor'};sample=false;acceptOrder(loaded);api=orderApi;query='不匹配任何商品';yellowOnly=true;`);
+  h.ctx.loaded=await orders.read(head.orderId);h.ctx.confirmedHead=head;h.run(`peerLatest=confirmedHead;peerEnabled=true;member={role:'editor'};sample=false;acceptOrder(loaded);api=orderApi;query='不匹配任何商品';yellowOnly=true;`);
   assert.equal(Object.keys(h.ctx.loaded.quantities).length,147);
-  for(const [cat] of Flow.CATS){
-   const lines=source.products.filter(p=>Flow.catOf(p)===cat&&expected.has(p.id)).map(p=>{const v=expected.get(p.id);return p.name+' '+v.qty+v.unit;});
+  for(const [cat,total] of Object.entries(supplierCounts)){
+   const group=source.products.filter(p=>supplierOf(p)===cat);
+   assert.equal(group.length,total);
+   const lines=group.filter(p=>expected.has(p.id)).map(p=>{const v=expected.get(p.id);return p.name+' '+v.qty+v.unit;});
    await h.run(`supplierExport('${cat}')`);
    assert.equal(copied.at(-1),'10/25 천천향 주문\n'+(lines.length?lines.join('\n'):'这次不订'));
   }
