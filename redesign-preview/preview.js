@@ -145,7 +145,7 @@ function peerReceive(record,force=false){
   }else{
    keypad=false;textMode=false;editId=null;editRaw=null;
    // The finalized order is read through the existing verified export path.
-   openOrder(record.orderId).catch(e=>{status=e.message;render();});
+   openOrder(record.orderId,false,order?.id===record.orderId).catch(e=>{status=e.message;render();});
   }
   pos=Math.min(pos||0,draft.catalog.length-1);saveLocalEnvelope();
   // Replacing rows removes the native input and its composition/caret state.
@@ -525,7 +525,7 @@ function currentAmendment(){
  return amendment && order && user?.uid===amendment.uid && order.id===amendment.id ? amendment : null;
 }
 function canAmend(){
- return !sample && !!user && canCount() && typeof peerApi?.amend==='function' && peerViewing &&
+ return !sample && !!user && canCount() && typeof peerApi?.amend==='function' && !currentAmendment()?.unread && peerViewing &&
   order?.orderStage==='finalized' && peerLatest?.orderId===order.id && peerLatest.stage==='finalized' && !supplierOrderSuperseded();
 }
 function loadAmendment(data){
@@ -533,17 +533,24 @@ function loadAmendment(data){
  if(amendment?.uid===user.uid&&amendment.id===data.id)return;
  amendmentCell=null;
  const key=KEY+':confirmed-edits:'+user.uid+':'+data.id;
- amendment={uid:user.uid,id:data.id,key,changes:{},saving:false,error:'',expanded:false};
+ amendment={uid:user.uid,id:data.id,key,changes:{},saving:false,error:'',expanded:false,requestId:null,unread:false};
  try{
+  if(typeof sessionStorage==='undefined')return;
   const raw=sessionStorage.getItem(key);
   if(raw){
-   const saved=JSON.parse(raw);
+   const entry=JSON.parse(raw);
+   const saved=entry?.schema===2?entry.changes:entry;
+   if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error('无效的本机修改');
+   if(entry?.schema===2){
+    if(entry.requestId!=null&&(typeof entry.requestId!=='string'||!(/^[a-zA-Z0-9-]{10,80}$/).test(entry.requestId)))throw Error('保存编号无效');
+    amendment.requestId=entry.requestId||null;
+   }
    for(const [id,c] of Object.entries(saved)){
     if(!Object.hasOwn(data.quantities,id)||!c?.base||!Number.isSafeInteger(c.base.amount)||typeof c.base.unit!=='string'||typeof c.raw!=='string'||typeof c.unit!=='string')throw Error('无效的本机修改');
    }
    amendment.changes=saved;
   }
- }catch(e){if(typeof sessionStorage!=='undefined')amendment.error='本机暂时无法读取修改，请核对后再操作';}
+ }catch{amendment.unread=true;amendment.error='本机修改未能读取，请重新读取后核对';}
 }
 function reconcileAmendment(data){
  const a=currentAmendment();
@@ -556,9 +563,10 @@ function reconcileAmendment(data){
 }
 function rememberAmendment(a){
  try{
-  if(Object.keys(a.changes).length)sessionStorage.setItem(a.key,JSON.stringify(a.changes));
+  if(Object.keys(a.changes).length)sessionStorage.setItem(a.key,JSON.stringify({schema:2,changes:a.changes,requestId:a.requestId}));
   else sessionStorage.removeItem(a.key);
- }catch{a.error='本机无法保留修改，关闭页面前请先保存到云端';}
+  return true;
+ }catch{a.error='本机修改暂时无法备份，请保留本页后重试';return false;}
 }
 function amendAmount(raw){
  if(/^0+(?:\.0{1,3})?$/.test(raw))return 0;
@@ -567,7 +575,7 @@ function amendAmount(raw){
 }
 function confirmedAmount(id){return {amount:order.quantities[id]||0,unit:order.units[id]||''};}
 function amendmentEntries(){return Object.entries(currentAmendment()?.changes||{});}
-function amendLocked(){const a=currentAmendment();return !!a&&(a.saving||Object.keys(a.changes).length>0);}
+function amendLocked(){const a=currentAmendment();return !!a&&(a.unread||a.saving||Object.keys(a.changes).length>0);}
 function amendConflict(id,c){
  const now=confirmedAmount(id);
  return (now.amount!==c.base.amount||now.unit!==c.base.unit) && (now.amount!==amendAmount(c.raw)||now.unit!==c.unit);
@@ -575,6 +583,8 @@ function amendConflict(id,c){
 function setAmendment(id,raw,unit){
  const a=currentAmendment();
  if(!a||!canAmend()||a.saving||!product(id))return;
+ if(a.changes[id]?.raw===raw&&a.changes[id]?.unit===unit)return;
+ a.requestId=null;
  const base=a.changes[id]?.base||confirmedAmount(id);
  const value=amendAmount(raw),now=confirmedAmount(id);
  if((value===now.amount||raw===''&&now.amount===0)&&unit===now.unit)delete a.changes[id];
@@ -584,10 +594,12 @@ function setAmendment(id,raw,unit){
 function amountLabel(amount,unit){return amount===null?'待填写':amount===0?'本次不订':String(amount/1000)+unit;}
 function amendmentSummary(){
  const a=currentAmendment(),entries=amendmentEntries();
+ if(a?.unread)return '<section class="amend-review"><strong role="status">'+E(a.error)+'</strong><div class="pair"><button data-act="amend-read">重新读取本机修改</button><button class="ghost" data-act="amend-drop-unread">放弃无法读取的本机修改</button></div></section>';
  if(!a||!entries.length&&!a.saving)return '';
  const conflicts=entries.filter(([id,c])=>amendConflict(id,c));
  const invalid=entries.some(([,c])=>amendAmount(c.raw)===null||amendAmount(c.raw)>0&&!c.unit);
- const disabled=a.saving||exportOffline()||invalid||conflicts.length||!canAmend();
+ const checkReceipt=!!a.requestId&&conflicts.length>0;
+ const disabled=a.saving||exportOffline()||invalid||(conflicts.length&&!checkReceipt)||!canAmend();
  const count=entries.length;
  const lines=entries.map(([id,c],index)=>{
   const conflict=amendConflict(id,c),now=confirmedAmount(id);
@@ -595,10 +607,10 @@ function amendmentSummary(){
   return '<div class="amend-line">'+E(Flow.largeName(product(id)))+'　'+E(amountLabel(c.base.amount,c.base.unit))+' → <b>'+E(amountLabel(amendAmount(c.raw),c.unit))+'</b>'+
    (conflict?'<div>同事已改为 '+E(amountLabel(now.amount,now.unit))+' <button type="button" data-act="amend-theirs" data-id="'+E(id)+'">用同事的</button> <button type="button" data-act="amend-mine" data-id="'+E(id)+'">保留我的</button></div>':'')+'</div>';
  }).join('');
- const notice=!canAmend()?'这份订单已不是当前定稿，本机修改尚未提交':a.saving?'正在保存…':conflicts.length?'请核对同一商品的两份修改':exportOffline()?'当前离线，修改尚未保存':a.error||(invalid?'请填写有效数量并选择订货单位':'有 '+count+' 项修改尚未保存');
+ const notice=!canAmend()?'这份订单已不是当前定稿，本机修改尚未提交':a.saving?'正在保存…':checkReceipt?'同事已改单，请先核对上一次保存结果':conflicts.length?'请核对同一商品的两份修改':exportOffline()?'当前离线，修改尚未保存':a.error||(invalid?'请填写有效数量并选择订货单位':'有 '+count+' 项修改尚未保存');
  return '<section class="amend-review"><strong role="status">'+E(notice)+'</strong>'+lines+
   (count>2?'<button class="ghost" data-act="amend-expand">'+(a.expanded?'收起':'查看全部 '+count+' 项')+'</button>':'')+
-  '<div class="pair"><button class="primary" data-act="amend-save" '+(disabled?'disabled':'')+'>'+(a.saving?'正在保存…':a.error?'重试保存':'保存 '+count+' 项修改')+'</button><button class="ghost" data-act="amend-discard" '+(a.saving?'disabled':'')+'>放弃修改</button></div></section>';
+  '<div class="pair"><button class="primary" data-act="amend-save" '+(disabled?'disabled':'')+'>'+(a.saving?'正在保存…':checkReceipt?'核对上次保存结果':a.error?'重试保存':'保存 '+count+' 项修改')+'</button><button class="ghost" data-act="amend-discard" '+(a.saving?'disabled':'')+'>放弃修改</button></div></section>';
 }
 function amendmentEditor(p){
  const a=currentAmendment(),c=a?.changes[p.id],now=confirmedAmount(p.id);
@@ -635,23 +647,26 @@ async function saveAmendments(){
  if(exportOffline())throw Error('当前离线，修改尚未保存');
  const changes=entries.map(([id,c])=>{
   const amount=amendAmount(c.raw);
-  if(amount===null||amount>0&&!c.unit||amendConflict(id,c))throw Error('请核对修改数量和单位');
+  if(amount===null||amount>0&&!c.unit||(!a.requestId&&amendConflict(id,c)))throw Error('请核对修改数量和单位');
   return {id,base:c.base,quantity:C.textQuantity(amount),unit:c.unit};
  });
  const epoch=sessionEpoch;
+ a.requestId=a.requestId||crypto.randomUUID();
+ if(!rememberAmendment(a)){render();return;}
  a.saving=true;a.error='';render();
  try{
-  const record=await peerApi.amend(a.id,changes,crypto.randomUUID());
+  const record=await peerApi.amend(a.id,changes,a.requestId);
   if(epoch!==sessionEpoch||currentAmendment()!==a)return;
   // A watch can already have delivered an even newer head. Never install an
   // older acknowledgement or enable copy before its matching order is loaded.
-  a.changes={};a.expanded=false;amendmentCell=null;rememberAmendment(a);
+  a.changes={};a.requestId=null;a.expanded=false;amendmentCell=null;rememberAmendment(a);
   peerReceive(record);
   toast('修改已保存');
  }catch(e){
   if(epoch!==sessionEpoch||currentAmendment()!==a)return;
   a.error=e.code==='shared/conflict'?'云端已更新，请核对后保存':'修改尚未保存，请重试';
   if(e.code==='shared/conflict'){
+   a.requestId=null;rememberAmendment(a);
    try{const fresh=await peerApi.read();if(epoch===sessionEpoch&&currentAmendment()===a)peerReceive(fresh,true);}catch{}
   }
  }finally{a.saving=false;if(epoch===sessionEpoch&&currentAmendment()===a)render();}
@@ -675,6 +690,7 @@ function supplierOrderSuperseded(){
  return peerLatest.stage!=='finalized'||Boolean(peerLatest.mutationId&&peerLatest.mutationId!==order.mutationId);
 }
 function finalizedSupplierNote(){
+ if(currentAmendment()?.unread)return currentAmendment().error;
  if(currentAmendment()?.saving)return '正在保存…';
  if(amendLocked()&&amendmentEntries().some(([id,c])=>amendConflict(id,c)))return '同一商品有不同修改，请核对后保存。';
  if(amendLocked())return exportOffline()?'当前离线 · 修改尚未保存，保存后可复制。':'保存修改后可复制。';
@@ -709,8 +725,9 @@ async function deliverPrepared(sharing){
   try{requireConfirmedSupplierOrder();if(p.cat!==orderCat||p.signature!==exportSignature())throw Error('分类或订货文字已经变化，请重新预览');}
   catch(e){preparedExport=null;render();throw e;}
  }
- if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(p.text);}
- else await copyOnly(p.text);
+ const recheck=p.kind==='supplier'?supplierFallbackCheck():undefined;
+ if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(p.text,recheck);}
+ else await copyOnly(p.text,recheck);
 }
 function retryCloud(){
  cloudPending=true;cloudPhase='failed';paintBackupStatus();
@@ -1175,9 +1192,9 @@ function shareUrl(){
  else if(order){url.searchParams.set('order',order.id);guardTest(order.id);}
  return url.href;
 }
-async function shareOrCopy(text){
+async function shareOrCopy(text,recheck){
  if(navigator.share){try{await navigator.share({text});return;}catch(e){if(e.name==='AbortError')return;}}
- await copyOnly(text);
+ recheck?.();await copyOnly(text,recheck);
 }
 function rowsOf(cat){
  const changes=new Map(bossChanges().map(c=>[c.id,c]));
@@ -1506,7 +1523,7 @@ function render(){
  document.body.classList.toggle('order-search',inSearch);
  if(inSearch&&document.getElementById('order-search-page')){repaintOrderSearch();if(canAmend())refreshAmendmentControls();}
  else app.innerHTML=html;
- if(orderSearchOpen&&!inSearch){resetOrderSearch();query='';searchScroll=null;searchCat=null;}
+ if(orderSearchOpen&&!inSearch&&!outdated){resetOrderSearch();query='';searchScroll=null;searchCat=null;}
  if(textMode){
   const input=document.querySelector('input.plain');
   if(input){input.focus({preventScroll:true});const n=input.value.length;try{input.setSelectionRange(n,n);}catch(e){}}
@@ -1771,22 +1788,30 @@ function blockText(cat){
  const date=order?order.date:draft.date;
  return S.supplierText(date,rows)+(rows.length?'':'\n这次不订');
 }
-async function copyOnly(text){
+async function copyOnly(text,recheck){
  try{await navigator.clipboard.writeText(text);}catch(e){
+  recheck?.();
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
   try{ta.select();if(!document.execCommand('copy'))throw Error('复制失败，请重试；没有发送给供货商。');}
   finally{ta.remove();}
  }
  toast('已复制');
 }
+function supplierFallbackCheck(){
+ const epoch=sessionEpoch,signature=exportSignature(),category=orderCat;
+ return ()=>{
+  requireConfirmedSupplierOrder();
+  if(epoch!==sessionEpoch||signature!==exportSignature()||category!==orderCat)throw Error('订单或分类已切换，请重新复制');
+ };
+}
 async function supplierExport(cat,sharing=false){
  if(!CATS.some(([id])=>id===cat))throw Error('请选择商品分类');
  if(textMode&&readPlain()===false)return;
  if(editId&&commitOrderEdit()===false)return;
  requireConfirmedSupplierOrder();
- const text=blockText(cat);
- if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(text);}
- else await copyOnly(text);
+ const text=blockText(cat),recheck=supplierFallbackCheck();
+ if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(text,recheck);}
+ else await copyOnly(text,recheck);
 }
 function prepareSupplierPreview(cat){
  if(!CATS.some(([id])=>id===cat))throw Error('请选择商品分类');
@@ -1890,7 +1915,7 @@ async function resumeReviewedOrder(){
  try{await openOrder(C.cloudOrderId(draft.id,MODE.test));}
  catch(e){status='云端订单暂未打开：'+(e.message||'读取失败');render();}
 }
-async function openOrder(id,fixed=false){
+async function openOrder(id,fixed=false,preserveView=false){
  const request=++orderOpenRequest,headRevision=peerLatest?.orderId===id?peerLatest.revision:null;
  if(peerEnabled&&peerLatest?.orderId===id&&peerLatest.stage==='draft'){
  if(peerDirty()||cloudConflict)throw Error('本机仍有修改，请先保存或下载备份');peerViewing=true;order=null;peerBase=null;peerReceive(peerLatest);screen='order';render();return;}
@@ -1903,15 +1928,16 @@ async function openOrder(id,fixed=false){
  const data=await api.read(id);if(epoch!==sessionEpoch||request!==orderOpenRequest||headRevision!==null&&(peerLatest?.orderId!==id||peerLatest.revision!==headRevision))return;
  if(order!==previous||JSON.stringify([order?.quantities,order?.units,order?.stockEdits,order?.stockUnits])!==previousQty||editRaw!==previousRaw)throw Error('读取期间你又修改了内容，已保留当前输入。请保存后再打开。');
  if(peerEnabled)peerViewing=peerLatest?.orderId===id;
- acceptOrder(data);
+ acceptOrder(data,preserveView);
  const url=new URL(location.href);if(fixed)url.searchParams.delete('order');else url.searchParams.set('order',id);url.searchParams.delete('sample');historyReplace(url);
  render();
- try{const versions=await api.history(id);if(epoch!==sessionEpoch||order?.id!==id)return;history=versions;}catch(e){toast('修改记录没读到');}
+ try{const versions=await api.history(id);if(epoch!==sessionEpoch||request!==orderOpenRequest||order?.id!==id)return;history=versions;}catch(e){if(epoch!==sessionEpoch||request!==orderOpenRequest)return;toast('修改记录没读到');}
  render();
 }
-function acceptOrder(data){
+function acceptOrder(data,preserveView=false){
  orderSaveNotice=null;
- order=data;rememberStocks();baseQty={...data.quantities};baseUnits={...data.units};heldPrev={};ack={};orderDirty=false;history=[];screen='order';keypad=false;textMode=false;editId=null;editRaw=null;query='';
+ if(!preserveView){screen='order';query='';}
+ order=data;rememberStocks();baseQty={...data.quantities};baseUnits={...data.units};heldPrev={};ack={};orderDirty=false;history=[];keypad=false;textMode=false;editId=null;editRaw=null;
  beginOrderSession(data);
 }
 function historyReplace(url){window.history.replaceState(null,'',url.pathname+url.search);}
@@ -2090,13 +2116,22 @@ document.body.addEventListener('click',async e=>{
    screen='count';query='';const gap=firstGap();if(gap>=0){viewCat=Flow.catOf(draft.catalog[gap]);openCount(gap,'stock');}else render();return;
   }
   if(act.startsWith('amend-')){
-   const a=currentAmendment(),id=b.dataset.id;if(!a||a.saving||!canAmend()&&!['amend-discard','amend-expand'].includes(act))return;
+   const a=currentAmendment(),id=b.dataset.id;if(!a||a.saving||!canAmend()&&!['amend-discard','amend-expand','amend-read','amend-drop-unread'].includes(act))return;
+   if(act==='amend-read'||act==='amend-drop-unread'){
+    if(!a.unread)return;
+    if(act==='amend-drop-unread'){
+     if(!confirm('放弃这台手机上无法读取的修改，使用云端已确认的订单？'))return;
+     try{sessionStorage.removeItem(a.key);}catch{toast('本机存储仍不可用，请保留页面后重试');return;}
+    }
+    amendment=null;loadAmendment(order);reconcileAmendment(order);render();return;
+   }
    if(act==='amend-open'||act==='amend-name'){
     amendmentCell=id;render();const input=document.querySelector('[data-amend-qty]');if(input){input.focus();input.select();}
     productSpeech.speak(Flow.largeName(product(id)),e);return;
    }
    if(act==='amend-zero'){setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendmentCell=null;render();return;}
    if(act==='amend-save'){await saveAmendments();return;}
+   if(['amend-discard','amend-mine','amend-theirs'].includes(act))a.requestId=null;
    if(act==='amend-discard'){a.changes={};a.error='';a.expanded=false;amendmentCell=null;}
    if(act==='amend-expand')a.expanded=!a.expanded;
    if(act==='amend-theirs'){delete a.changes[id];a.error='';}

@@ -1,7 +1,7 @@
 name: Complete regression
 on:
   push:
-    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order]
+    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit]
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
+      - run: npm run test:order-sequences
       - name: Verify the production bundle matches its source
         if: github.ref_name != 'work/v76-regression'
         run: |
@@ -71,6 +72,7 @@ jobs:
           mkdir -p test-output/cloud
           set -o pipefail
           npm run test:rules 2>&1 | tee test-output/cloud/rules.log
+          npm run test:order-receipts 2>&1 | tee test-output/cloud/receipts.log
       - run: |
           mkdir -p test-output/cloud
           set -o pipefail

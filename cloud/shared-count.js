@@ -87,7 +87,14 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
    if(!current||current.orderId!==orderId||current.stage!=='finalized')throw Shared.failure('当前盘货已更换或重新打开，本机修改已保留');
    const ref=doc(db,'orders',orderId),snap=await tx.get(ref),previous=snap.data();
    if(!previous||previous.orderStage!=='finalized'||previous.snapshot!==headSnapshot.data().body||previous.mutationId!==current.mutationId)throw Shared.failure('订单版本不一致，请重新读取');
+   // The head may have advanced again while the committing phone was offline.
+   // A revision with this request ID is immutable and was written with the order.
    if(current.mutationId===mutationId)return current;
+   const receipt=await tx.get(doc(ref,'revisions',mutationId));
+   if(receipt.exists()){
+    if(receipt.data().updatedBy!==uid)throw Shared.failure('保存编号不属于当前账号，请重新核对');
+    return current;
+   }
    const reviewed=C.clone(current.draft);reviewed.status='draft';
    let changed=false;
    for(const {id,base,quantity,unit} of changes){
