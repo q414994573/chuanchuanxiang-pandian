@@ -18,6 +18,7 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
   const expected=h.run(`blockText('${cat}')`);
   const copying=h.run(`supplierExport('${cat}')`);
   assert.deepEqual(calls,['clipboard'],'clipboard must be invoked synchronously');await copying;
+  assert.equal(h.run('lastToast'),'已复制');
   const sharing=h.run(`supplierExport('${cat}',true)`);
   assert.deepEqual(calls,['clipboard','share'],'system share must be invoked synchronously');await sharing;
   assert.deepEqual(deliveries,[{kind:'copy',text:expected},{kind:'share',text:expected}]);
@@ -32,7 +33,7 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
  });
  test(`offline copy and share use exactly the last confirmed version for ${role} / ${cat}`,async()=>{
   const {h,deliveries}=setup(role,true);
-  await h.run(`supplierExport('${cat}')`);assert.match(h.run('lastToast'),/离线/);
+  await h.run(`supplierExport('${cat}')`);assert.equal(h.run('lastToast'),'已复制');
   await h.run(`supplierExport('${cat}',true)`);assert.match(h.run('lastToast'),/离线/);
   assert.deepEqual(deliveries.map(x=>x.kind),['copy','share']);
   assert.match(h.run(`blockHtml('${cat}')`),/当前离线/);
@@ -42,10 +43,19 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
   h.run(`supplierPreview('${cat}')`);
   assert.equal(deliveries.length,0);
   assert.match(h.run('exportPanel()'),/订货文字预览/);
-  await h.run('deliverPrepared(false)');await h.run('deliverPrepared(true)');
+  await h.run('deliverPrepared(false)');assert.equal(h.run('lastToast'),'已复制');
+  await h.run('deliverPrepared(true)');
   assert.deepEqual(deliveries.map(x=>x.kind),['copy','share']);
  });
 }
+test('offline preview keeps the version notice visible while confirming a copy',async()=>{
+ const {h,deliveries}=setup('editor',true);
+ h.run("supplierPreview('cn')");
+ await h.run('deliverPrepared(false)');
+ assert.deepEqual(deliveries,[{kind:'copy',text:h.run("blockText('cn')")}]);
+ assert.equal(h.run('lastToast'),'已复制');
+ assert.match(h.run('exportPanel()'),/当前离线.*已确认的定稿版本/);
+});
 for(const role of ['owner','editor']){
  test(`unfinalized order never exports on either account (${role})`,async()=>{
   const {h,deliveries}=setup(role);

@@ -29,7 +29,7 @@ const scenarios=[
    if(scenario.mode==='aliasMalformed'&&rel==='redesign-preview/aliases.json'){await route.fulfill({contentType:'application/json',body:'{invalid-alias'});return;}
    const file=path.resolve(repo,rel);assert.ok(file.startsWith(repo+path.sep));
    if(!fs.existsSync(file)){await route.fulfill({status:404,body:'not found'});return;}
-   const type=file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.json')?'application/json':file.endsWith('.jpg')?'image/jpeg':'text/html';
+   const type=file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.json')?'application/json':file.endsWith('.jpg')?'image/jpeg':file.endsWith('.png')?'image/png':'text/html';
    await route.fulfill({contentType:type,body:fs.readFileSync(file)});
   });
   try{
@@ -40,7 +40,42 @@ const scenarios=[
    assert.equal(requested.some(x=>x.method!=='GET'),false,'startup must not write to any service');
    const text=await page.locator('#app').innerText();
    if(scenario.mode==='aliasMalformed'){assert.ok(text.trim().length>0);assert.equal(text.includes('请登录'),false);assert.equal(await page.locator('.line').count(),0);}
-   if(scenario.mode==='normal'){assert.ok(requested.some(x=>x.path==='/redesign-preview/preview.bundle.js'));assert.ok(requested.some(x=>x.path==='/current-order.json'));await page.screenshot({path:path.join(output,'production-login.png')});}
+   if(scenario.mode==='normal'){
+    assert.ok(requested.some(x=>x.path==='/redesign-preview/preview.bundle.js'));assert.ok(requested.some(x=>x.path==='/current-order.json'));
+    const banner=page.locator('.banner'),logo=banner.locator('img');
+    assert.equal((await banner.innerText()).trim(),'川川香');
+    assert.equal(await logo.count(),1);
+    assert.equal(await logo.getAttribute('alt'),'');
+    const mark=await logo.evaluate(async img=>{
+     await img.decode();
+     const rect=img.getBoundingClientRect(),style=getComputedStyle(img.closest('.banner'));
+     const contentHeight=img.closest('.banner').getBoundingClientRect().height-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+     return {width:rect.width,height:rect.height,contentHeight,fontSize:parseFloat(style.fontSize)};
+    });
+    assert.ok(mark.width>0&&mark.height>0&&mark.width<=2*mark.fontSize&&mark.height<=2*mark.fontSize,'visible, compact brand mark');
+    assert.ok(mark.contentHeight<=2*mark.fontSize,'title and mark occupy one compact row');
+    const headerGeometry=()=>page.evaluate(()=>{
+     const banner=document.querySelector('.banner');
+     return {height:banner.getBoundingClientRect().height,padding:parseFloat(getComputedStyle(banner).paddingTop)};
+    });
+    const waitForStickyOffset=()=>page.waitForFunction(()=>{
+     const height=document.querySelector('.banner').getBoundingClientRect().height;
+     return Math.ceil(height)===parseFloat(document.documentElement.style.getPropertyValue('--banner'));
+    },null,{timeout:2500});
+    await waitForStickyOffset();
+    // Let the initial observer delivery finish before changing only the padding.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const initial=await headerGeometry();
+    await page.evaluate(()=>document.documentElement.style.setProperty('--safe-top','59px'));
+    const inset=await headerGeometry();
+    assert.ok(inset.padding>initial.padding);
+    assert.ok(Math.abs(inset.height-initial.height-(inset.padding-initial.padding))<=1);
+    await waitForStickyOffset();
+    await page.evaluate(()=>document.documentElement.style.removeProperty('--safe-top'));
+    await waitForStickyOffset();
+    assert.deepEqual(await headerGeometry(),initial);
+    await page.screenshot({path:path.join(output,'production-login.png')});
+   }
    cases.push({name:scenario.name,pass:true,blockedOrigins:blocked,requests:requested});
   }catch(e){cases.push({name:scenario.name,pass:false,error:e.stack});console.error('FAIL',scenario.name,e.message);}
   finally{await context.close();}

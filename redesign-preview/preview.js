@@ -32,7 +32,7 @@ const stickyBanner=document.querySelector('.banner');
 if(stickyBanner){
  const syncBanner=()=>document.documentElement.style.setProperty('--banner',Math.ceil(stickyBanner.getBoundingClientRect().height)+'px');
  syncBanner();
- if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncBanner).observe(stickyBanner);
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncBanner).observe(stickyBanner,{box:'border-box'});
 }
 
 let source,aliasById=new Map(),draft,pos=0,field='stock',screen='count',keypad=false,textMode=false,viewCat='kr',orderCat='kr',moduleEnd=false,entered=null;
@@ -538,7 +538,7 @@ async function deliverPrepared(sharing){
   catch(e){preparedExport=null;render();throw e;}
  }
  if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(p.text);}
- else await copyOnly(p.text,exportOffline()?'已复制 · 当前离线，使用已确认定稿版本':'已复制，可以贴到 KakaoTalk');
+ else await copyOnly(p.text);
 }
 function retryCloud(){
  cloudPending=true;cloudPhase='failed';paintBackupStatus();
@@ -1576,13 +1576,13 @@ function blockText(cat){
  const date=order?order.date:draft.date;
  return S.supplierText(date,rows)+(rows.length?'':'\n这次不订');
 }
-async function copyOnly(text,successMessage='已复制，可以贴到 KakaoTalk'){
+async function copyOnly(text){
  try{await navigator.clipboard.writeText(text);}catch(e){
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
   try{ta.select();if(!document.execCommand('copy'))throw Error('复制失败，请重试；没有发送给供货商。');}
   finally{ta.remove();}
  }
- toast(successMessage);
+ toast('已复制');
 }
 async function supplierExport(cat,sharing=false){
  if(!CATS.some(([id])=>id===cat))throw Error('请选择商品分类');
@@ -1591,7 +1591,7 @@ async function supplierExport(cat,sharing=false){
  requireConfirmedSupplierOrder();
  const text=blockText(cat);
  if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(text);}
- else await copyOnly(text,exportOffline()?'已复制 · 当前离线，使用已确认定稿版本':'已复制，可以贴到 KakaoTalk');
+ else await copyOnly(text);
 }
 function prepareSupplierPreview(cat){
  if(!CATS.some(([id])=>id===cat))throw Error('请选择商品分类');
@@ -1919,7 +1919,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='export-close'){preparedExport=null;render();return;}
   if(act==='export-copy'||act==='export-share'){await deliverPrepared(act==='export-share');return;}
   if(act==='preview'){supplierPreview(b.dataset.cat);return;}
-  if(act==='fixed-link'){await copyOnly(fixedEntryUrl(),'已复制');return;}
+  if(act==='fixed-link'){await copyOnly(fixedEntryUrl());return;}
   if(act==='find-date'){const date=document.getElementById('orderDate')?.value;if(!date){toast('请先选择日期');return;}await findOrders(date);return;}
   if(act==='all-orders'){const input=document.getElementById('orderDate');if(input)input.value='';await findOrders();return;}
   if(act==='older-orders'){await findOrders(directoryDate,true);return;}
