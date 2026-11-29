@@ -9,6 +9,8 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.cjs",
+    "test:order-sequences": "node --test tests/order-audit/sequences.cjs",
+    "test:order-receipts": "firebase emulators:exec --only firestore --project demo-ccx-order-receipts \"node tests/order-audit/receipts.mjs\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-ccx-collaboration \"node tests/firestore.test.mjs\"",
     "build": "esbuild cloud/app.js --bundle --minify --format=iife --outfile=cloud-app.bundle.js",
     "build:preview": "esbuild redesign-preview/preview.js --bundle --minify --format=iife --outfile=redesign-preview/preview.bundle.js",

@@ -87,3 +87,32 @@ for(const [orderDate,now,expected] of [
   }
  });
 }
+
+test('an unread journal can become readable again without losing the confirmed order or the pending row',async()=>{
+ const {h,journal}=client();h.run("setAmendment('cn:9','7','箱')");
+ const key=h.run('amendment.key'),saved=journal.get(key);
+ journal.set(key,'{');h.run('amendment=null;loadAmendment(order)');
+ assert.equal(h.run('amendLocked()'),true);
+ assert.match(h.run('amendmentSummary()'),/重新读取/);
+ journal.set(key,saved);
+ h.run('amendment=null;loadAmendment(order);reconcileAmendment(order)');
+ assert.equal(h.run("order.quantities['cn:9']"),2000);
+ assert.equal(h.run("amendment.changes['cn:9'].raw"),'7');
+ await assert.rejects(h.run("supplierExport('cn')"));
+});
+test('retry after page reload retains the original request identity; an intentional new quantity gets its own identity',async()=>{
+ const {h}=client();const requests=[];
+ h.ctx.recordFailed=(id,changes,token)=>{requests.push(token);throw Error('no reply');};
+ h.run("peerApi.amend=recordFailed;setAmendment('cn:9','4','箱')");
+ await h.run('saveAmendments()');
+ h.run('amendment=null;loadAmendment(order)');await h.run('saveAmendments()');
+ h.run("setAmendment('cn:9','5','箱')");await h.run('saveAmendments()');
+ assert.equal(requests.length,3);assert.equal(requests[1],requests[0]);assert.notEqual(requests[2],requests[0]);
+});
+test('an unsaved row from the previous journal format remains editable after an upgrade',()=>{
+ const {h,journal}=client();
+ journal.set(h.run('amendment.key'),JSON.stringify({'cn:9':{base:{amount:2000,unit:'箱'},raw:'7',unit:'箱'}}));
+ h.run('amendment=null;loadAmendment(order)');
+ assert.equal(h.run("amendment.changes['cn:9'].raw"),'7');
+ h.run("setAmendment('cn:9','2','箱')");assert.equal(h.run('amendLocked()'),false);
+});
