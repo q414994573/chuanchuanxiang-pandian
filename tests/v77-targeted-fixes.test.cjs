@@ -29,6 +29,46 @@ test('cloud read-only failures are not described as unsaved writes',()=>{
  for(const f of ['read','list','history','listPage','onDate'])assert.match(store,new RegExp('(?:async function '+f+'\\([^)]*\\)\\{(?:\\n\\s*)?)online\\(true\\)'));
  for(const f of ['create','save','finalize'])assert.match(store,new RegExp('async function '+f+'\\([^)]*\\)\\{[\\s\\S]{0,250}online\\(\\)'));
 });
+
+test('returning to count, order and more restores the last scroll for each tab',()=>{
+ const frames=[];
+ const window={scrollY:0,scrollTo(_x,y){this.scrollY=y;}};
+ const context={
+  window,screen:'count',moduleScroll:{count:0,order:0,more:0},api:null,
+  readPlain:()=>true,sharedCount:()=>false,leaveCountCell:()=>true,commitOrderEdit:()=>true,
+  recordOrderSearch(){},resetOrderSearch(){},render(){window.scrollY=0;},
+  requestAnimationFrame(callback){frames.push(callback);}
+ };
+ vm.runInNewContext(from('function tryLeave(next){',"document.body.addEventListener('click'"),context);
+ for(const [leavingY,destination,expectedY] of [
+  [830,'order',0],[260,'more',0],[125,'count',830],[455,'order',260],
+  [305,'more',125],[0,'count',455],[0,'more',0]
+ ]){
+  window.scrollY=leavingY;
+  context.tryLeave(destination);
+  for(const frame of frames.splice(0))frame();
+  assert.equal(context.screen,destination);
+  assert.equal(window.scrollY,expectedY,`scroll on return to ${destination}`);
+ }
+});
+
+test('disconnected order store reports the appropriate error for every public operation',async()=>{
+ const context={navigator:{onLine:false}};
+ // Evaluate the store with no Firestore service. Offline requests must finish at
+ // the guard, before they need a document reference or start a transaction.
+ vm.runInNewContext(store.replace(/^import .*;$/gm,'').replace('export function store','function store'),context);
+ const api=context.store(null,'fixture-member','orders','测试账号');
+ const readError='当前断网，暂时无法读取云端订单。请联网后重试。';
+ const writeError='当前断网，未保存到云端。请保留页面或导出备份。';
+ for(const [name,args,message] of [
+  ['read',['test-order'],readError],['list',[],readError],['history',['test-order'],readError],
+  ['listPage',[],readError],['onDate',['2026-11-29'],readError],
+  ['create',['test-order',{},'test-create'],writeError],
+  ['save',['test-order',{revision:1},{},'test-save'],writeError],
+  ['finalize',['test-order',{revision:1},'test-finalize','finalized'],writeError],
+  ['finalize',['test-order',{revision:2},'test-reopen','pending'],writeError]
+ ])await assert.rejects(api[name](...args),{message},name);
+});
 const loader=from('async function loadArchives(){','async function boot(){');
 function makeLoader(fetcher,initial=[]){
  const box={fetch:fetcher,archives:initial,archiveNotice:'',screen:'more',morePane:'history',renders:0,render(){box.renders++;}};

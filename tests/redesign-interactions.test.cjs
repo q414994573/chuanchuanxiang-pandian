@@ -78,7 +78,7 @@ test('supplier one-tap export requires a saved finalized snapshot and never clai
  await assert.rejects(h.run(`supplierExport('kr')`),/没有已确认的定稿版本/);
  h.run(`orderBase=C.clone(order)`);await h.run(`supplierExport('kr')`);
  assert.equal(copied,h.run(`blockText('kr')`));assert.equal(h.run('globalThis.reads||0'),0);assert.equal(h.run('preparedExport'),null);
- assert.equal(h.run('order.orderStage'),'finalized');assert.match(h.run('lastToast'),/已复制/);assert.doesNotMatch(h.run('lastToast'),/已发送/);
+ assert.equal(h.run('order.orderStage'),'finalized');assert.equal(h.run('lastToast'),'已复制');
  h.run(`supplierPreview('kr')`);assert.equal(h.run('preparedExport.text'),copied);
  await h.run('deliverPrepared(false)');assert.equal(h.run('globalThis.reads||0'),0);
  h.run(`order.orderStage='pending'`);await assert.rejects(h.run('deliverPrepared(false)'),/先定稿/);
@@ -94,7 +94,7 @@ test('clipboard fallback failure never reports success and removes temporary fie
  const h=harness();let removed=0;h.ctx.navigator={clipboard:{writeText:async()=>{throw Error('denied');}}};
  h.document.createElement=()=>({select(){},remove(){removed++;}});h.document.body.appendChild=()=>{};h.document.execCommand=()=>false;
  await assert.rejects(h.run(`copyOnly('test')`),/复制失败/);assert.equal(h.run('globalThis.lastToast'),undefined);assert.equal(removed,1);
- h.document.execCommand=()=>true;await h.run(`copyOnly('test')`);assert.match(h.run('lastToast'),/已复制/);assert.equal(removed,2);
+ h.document.execCommand=()=>true;await h.run(`copyOnly('test')`);assert.equal(h.run('lastToast'),'已复制');assert.equal(removed,2);
 });
 test('cancelling system share neither copies nor claims delivery',async()=>{
  const h=harness();h.ctx.navigator={share:async()=>{const e=Error('cancel');e.name='AbortError';throw e;},clipboard:{writeText:async()=>{throw Error('should not copy');}}};
@@ -839,7 +839,8 @@ test('offline supplier copies use only acknowledged finalized snapshot for both 
  for(const role of ['owner','editor']){
   const h=harness();let copied='';h.ctx.navigator={onLine:false,clipboard:{writeText:async text=>{copied=text;}}};
   h.run(`buildSample('boss');sample=false;member={role:'${role}'};order.orderStage='finalized';baseQty={...order.quantities};orderBase=C.clone(order)`);
-  await h.run(`supplierExport('kr')`);assert.equal(copied,h.run(`blockText('kr')`));assert.match(h.run('lastToast'),/当前离线/);
+  await h.run(`supplierExport('kr')`);assert.equal(copied,h.run(`blockText('kr')`));assert.equal(h.run('lastToast'),'已复制');
+  assert.match(h.run("blockHtml('kr')"),/当前离线.*已确认的定稿订单/);
   h.run(`order.revision++`);copied='';await assert.rejects(h.run(`supplierExport('kr')`),/没有已确认的定稿版本/);assert.equal(copied,'');
  }
 });

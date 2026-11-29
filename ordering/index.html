@@ -12,6 +12,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-v67.png">
 <link rel="stylesheet" href="../redesign-preview/preview.css?v=20261116-v75">
 <style>
+.banner{display:flex;align-items:center;justify-content:center;gap:3px}
+.banner img{mix-blend-mode:screen}
 /* A bounded five-second sequence; independent of login and cloud loading. */
 #ccx-welcome{position:fixed;inset:0;z-index:10000;pointer-events:auto;touch-action:manipulation;overflow:hidden;background:radial-gradient(ellipse at 50% 43%,#be0925 0%,#a8001c 65%,#990019 100%);color:white;font-family:system-ui,sans-serif;animation:ccx-welcome-exit 2s ease-in-out 3s forwards}
 #ccx-welcome .welcome-brand{mix-blend-mode:screen;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;box-sizing:border-box;pointer-events:none}
@@ -33,12 +35,12 @@
  </div>
  <span class="welcome-skip" aria-hidden="true">轻点跳过</span>
 </div>
-<div class="banner">川川香 · 订货总控台<small>共同盘货、实时同步、双方定稿</small></div>
+<div class="banner">川川香<img src="./assets/emblem-v65.png" alt="" width="23" height="23"></div>
 <div id="app"><p>正在核对入口状态…</p></div>
 <nav class="tabs"><button type="button" data-act="tab" data-tab="count">盘货</button><button type="button" data-act="tab" data-tab="order">订单</button><button type="button" data-act="tab" data-tab="more">更多</button></nav>
 <div id="toast" role="status"></div>
 <script src="./splash.js?v=20261116-v66" defer></script>
 <script src="../count-core.js?v=20261111-v57"></script>
-<script src="../redesign-preview/preview.bundle.js?v=20261120-v77"></script>
+<script src="../redesign-preview/preview.bundle.js?v=20261129-v78"></script>
 </body>
 </html>

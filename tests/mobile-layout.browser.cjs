@@ -54,6 +54,12 @@ window.__ccx={copied:[],shared:[],reads:0,
   render();window.scrollTo(0,0);
  },
  state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
+ holdNewFinal(){
+  const nextOrder=C.clone(order);
+  nextOrder.revision++;nextOrder.mutationId='re-finalized';nextOrder.quantities['cn:9']=4500;
+  api.read=()=>new Promise(resolve=>{window.__ccx.finishOrderRead=()=>resolve(nextOrder);});
+  peerReceive({...peerBase,revision:peerBase.revision+3,mutationId:nextOrder.mutationId});
+ },
  block(cat){return blockText(cat);},
  counts(){return Object.fromEntries(CATS.map(([cat])=>[cat,catalog().filter(p=>(Flow.catOf?Flow.catOf(p):p.cat)===cat).length]));},
  hideAll(cat){for(const p of catalog())if((Flow.catOf?Flow.catOf(p):p.cat)===cat)order.quantities[p.id]=0;orderBase=C.clone(order);baseQty={...order.quantities};render();},
@@ -157,6 +163,33 @@ function assertCompactOrder(g,width){
      }
      const g=await bounds(page);assertWidth(g,width);return {locked:mode==='finalized',picker:g.pickers.find(p=>p.id==='other:11'),networkReads:await page.evaluate(()=>window.__ccx.reads)};
     });
+    if(mode==='finalized'&&width===375){
+     await runCase('an open supplier preview updates on disconnection and reconnection without losing selection',async()=>{
+      await page.evaluate(()=>window.__ccx.setup('editor','finalized'));
+      await page.locator('[data-act="preview"]').click();
+      const text=page.getByRole('textbox',{name:'待发送订货文字'});
+      await text.evaluate(el=>{el.focus();el.setSelectionRange(3,8);});
+      for(const offline of [true,false]){
+       await context.setOffline(offline);
+       await page.waitForFunction(expected=>[document.querySelector('[data-supplier-preview-network]'),document.querySelector('.order-export-note')].every(el=>el&&el.textContent.includes('离线')===expected),offline);
+       assert.deepEqual(await text.evaluate(el=>[el.selectionStart,el.selectionEnd]),[3,8]);
+      }
+     });
+     await runCase('new finalization hides obsolete rows and reopen controls until the new supplier amounts arrive',async()=>{
+      await page.evaluate(()=>window.__ccx.setup('owner','finalized'));
+      await page.locator('[data-act="ordercat"][data-cat="cn"]').click();
+      await page.locator('[data-act="preview"]').click();
+      await page.evaluate(()=>window.__ccx.holdNewFinal());
+      await page.getByRole('heading',{name:'当前盘货已更新'}).waitFor();
+      for(const selector of ['.order','[data-act="export-copy"]','[data-act="copy"]','[data-act="reopen"]']){
+       assert.equal(await page.locator(selector).count(),0,selector);
+      }
+      await page.evaluate(()=>window.__ccx.finishOrderRead());
+      await page.locator('[data-act="copy"]').click();
+      const copies=await page.evaluate(()=>window.__ccx.copied);
+      assert.equal(copies.length,1);assert.match(copies[0],/鸡精 4\.5箱/);
+     });
+    }
     if(mode==='finalized')for(const role of ['owner','editor']){
      await runCase(`${width}px ${role} compact finalized order controls and unobscured last row`,async()=>{
       await page.evaluate(role=>window.__ccx.setup(role,'finalized'),role);await settle(page);

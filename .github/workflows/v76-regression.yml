@@ -1,7 +1,7 @@
-name: v76 complete regression
+name: Complete regression
 on:
   push:
-    branches: [work/v76-regression]
+    branches: [work/v76-regression, work/v78-compact-brand-copy]
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,11 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
+      - name: Verify the production bundle matches its source
+        if: github.ref_name == 'work/v78-compact-brand-copy'
+        run: |
+          npm run build:preview
+          git diff --exit-code -- redesign-preview/preview.bundle.js
       - run: |
           mkdir -p test-output
           result=0

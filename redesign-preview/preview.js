@@ -32,7 +32,7 @@ const stickyBanner=document.querySelector('.banner');
 if(stickyBanner){
  const syncBanner=()=>document.documentElement.style.setProperty('--banner',Math.ceil(stickyBanner.getBoundingClientRect().height)+'px');
  syncBanner();
- if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncBanner).observe(stickyBanner);
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(syncBanner).observe(stickyBanner,{box:'border-box'});
 }
 
 let source,aliasById=new Map(),draft,pos=0,field='stock',screen='count',keypad=false,textMode=false,viewCat='kr',orderCat='kr',moduleEnd=false,entered=null;
@@ -515,19 +515,41 @@ async function restoreBackupFile(file){
 }
 function exportPanel(){
  const p=preparedExport;if(!p||!order||p.id!==order.id||p.revision!==order.revision||p.epoch!==sessionEpoch)return '';
- if(p.kind==='supplier'&&(p.cat!==orderCat||p.signature!==exportSignature()))return '';
+ if(p.kind==='supplier'&&(supplierOrderSuperseded()||p.cat!==orderCat||p.signature!==exportSignature()))return '';
  const note=p.kind==='link'?'这是订单链接，可以发送给另一位已授权成员。':'这是当前已确认的定稿订单文字。如需修改，请先解除定稿。';
  const category=p.kind==='supplier'?` · ${E(Flow.NAMES[p.cat])}`:'';
- return `<div class="card" role="region" aria-label="订货文字预览"><strong>${E(order.date)}${category} · 第 ${p.revision} 版 · ${p.kind==='link'?'已提交，链接已准备好':'已定稿'}</strong><p>${note}复制、分享不会自动发送给供货商。${exportOffline()&&p.kind!=='link'?'当前离线，以下为本机已确认的定稿版本。':''}</p><textarea readonly aria-label="待发送订货文字" style="width:100%;min-height:160px;box-sizing:border-box">${E(p.text)}</textarea><div class="pair"><button data-act="export-copy">复制这份文字</button><button data-act="export-share">分享这份文字</button></div><button class="ghost" data-act="export-close">收起</button></div>`;
+ return `<div class="card" role="region" aria-label="订货文字预览"><strong>${E(order.date)}${category} · 第 ${p.revision} 版 · ${p.kind==='link'?'已提交，链接已准备好':'已定稿'}</strong><p>${note}复制、分享不会自动发送给供货商。${p.kind==='supplier'?`<span data-supplier-preview-network>${supplierPreviewNetworkNote()}</span>`:''}</p><textarea readonly aria-label="待发送订货文字" style="width:100%;min-height:160px;box-sizing:border-box">${E(p.text)}</textarea><div class="pair"><button data-act="export-copy">复制这份文字</button><button data-act="export-share">分享这份文字</button></div><button class="ghost" data-act="export-close">收起</button></div>`;
 }
 function exportSignature(){
  return JSON.stringify([order?.id,order?.revision,order?.orderStage,order?.quantities,order?.units,order?.stockEdits,order?.stockUnits,order?.snapshot]);
+}
+// Finalizing a shared count writes the same mutation ID to the shared head and order
+// in one transaction. Their revision counters advance independently.
+function supplierOrderSuperseded(){
+ if(sample||!peerEnabled||!peerLatest||!order)return false;
+ if(peerLatest.orderId!==order.id)return peerViewing;
+ return peerLatest.stage!=='finalized'||Boolean(peerLatest.mutationId&&peerLatest.mutationId!==order.mutationId);
+}
+function finalizedSupplierNote(){
+ if(supplierOrderSuperseded())return '当前盘货已更新，请等新版载入后再复制；读取失败时可重新打开双方当前盘货。';
+ return exportOffline()?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。';
+}
+function supplierPreviewNetworkNote(){
+ return exportOffline()?'当前离线，以下为本机已确认的定稿版本。':'';
+}
+function updateSupplierNetworkNotes(){
+ if(sample||order?.orderStage!=='finalized')return;
+ const note=document.querySelector('.order-export-note');
+ if(note)note.textContent=finalizedSupplierNote();
+ const preview=document.querySelector('[data-supplier-preview-network]');
+ if(preview)preview.textContent=supplierPreviewNetworkNote();
 }
 function requireConfirmedSupplierOrder(){
  if(!sample&&!order)throw Error('请先完成盘货并定稿后，再复制或分享订货文字');
  if(sample)return;
  if(orderFlight||orderStageWriting||orderAutoBlocked||orderLocalFailed||dirtyCount())throw Error('请先完成保存并解决冲突，再复制或分享');
  if(order.orderStage!=='finalized')throw Error('请先定稿后，再复制或分享给供货商');
+ if(supplierOrderSuperseded())throw Error(finalizedSupplierNote());
  if(!orderBase||orderBase.id!==order.id||exportSignature()!==JSON.stringify([orderBase.id,orderBase.revision,orderBase.orderStage,orderBase.quantities,orderBase.units,orderBase.stockEdits,orderBase.stockUnits,orderBase.snapshot]))throw Error('本机没有已确认的定稿版本，请重新打开云端订单');
 }
 async function deliverPrepared(sharing){
@@ -538,7 +560,7 @@ async function deliverPrepared(sharing){
   catch(e){preparedExport=null;render();throw e;}
  }
  if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(p.text);}
- else await copyOnly(p.text,exportOffline()?'已复制 · 当前离线，使用已确认定稿版本':'已复制，可以贴到 KakaoTalk');
+ else await copyOnly(p.text);
 }
 function retryCloud(){
  cloudPending=true;cloudPhase='failed';paintBackupStatus();
@@ -1319,7 +1341,10 @@ function render(){
  document.body.classList.toggle('text-mode',!!textMode);
  document.body.classList.toggle('count-search',screen==='count'&&!!query);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===screen));
- const html=screen==='count'?countHtml():screen==='order'?orderHtml():moreHtml();
+ const outdated=screen!=='more'&&order?.orderStage==='finalized'&&supplierOrderSuperseded();
+ const html=outdated
+  ? '<div class="card"><h2>当前盘货已更新</h2><p>新版载入后即可查看数量。若等待后仍未显示，请重新读取。</p><button type="button" class="primary" data-act="peer-current">重新读取当前盘货</button></div>'
+  : screen==='count'?countHtml():screen==='order'?orderHtml():moreHtml();
  const inSearch=orderSearchOpen&&html.startsWith('<section id="order-search-page"');
  document.body.classList.toggle('order-search',inSearch);
  if(inSearch&&document.getElementById('order-search-page'))repaintOrderSearch();
@@ -1473,8 +1498,8 @@ function blockHtml(cat){
  };
  const body=[...active,...gray].map(row).join('');
  const empty=yellowOnly?'这一块没有她改的。':'本分类暂无订货商品。';
- const exportDisabled=!sample&&(!order||order.orderStage!=='finalized');
- const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?(exportOffline()?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。'):'定稿后可复制订货文字。'):'共同盘货草稿；任一方定稿后，双方都可复制、分享订货文字。';
+ const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||supplierOrderSuperseded());
+ const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote():'定稿后可复制订货文字。'):'共同盘货草稿；任一方定稿后，双方都可复制、分享订货文字。';
  return `<div class="card"><p class="muted order-export-note">${exportNote}</p><div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
 }
 function searchHits(countView=false){
@@ -1576,13 +1601,13 @@ function blockText(cat){
  const date=order?order.date:draft.date;
  return S.supplierText(date,rows)+(rows.length?'':'\n这次不订');
 }
-async function copyOnly(text,successMessage='已复制，可以贴到 KakaoTalk'){
+async function copyOnly(text){
  try{await navigator.clipboard.writeText(text);}catch(e){
   const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
   try{ta.select();if(!document.execCommand('copy'))throw Error('复制失败，请重试；没有发送给供货商。');}
   finally{ta.remove();}
  }
- toast(successMessage);
+ toast('已复制');
 }
 async function supplierExport(cat,sharing=false){
  if(!CATS.some(([id])=>id===cat))throw Error('请选择商品分类');
@@ -1591,7 +1616,7 @@ async function supplierExport(cat,sharing=false){
  requireConfirmedSupplierOrder();
  const text=blockText(cat);
  if(sharing){if(exportOffline())toast('当前离线，使用本机已确认定稿版本');await shareOrCopy(text);}
- else await copyOnly(text,exportOffline()?'已复制 · 当前离线，使用已确认定稿版本':'已复制，可以贴到 KakaoTalk');
+ else await copyOnly(text);
 }
 function prepareSupplierPreview(cat){
  if(!CATS.some(([id])=>id===cat))throw Error('请选择商品分类');
@@ -1721,6 +1746,7 @@ function acceptOrder(data){
 }
 function historyReplace(url){window.history.replaceState(null,'',url.pathname+url.search);}
 async function changeOrderStage(stage){
+ if(order?.orderStage==='finalized'&&supplierOrderSuperseded())throw Error('当前盘货已更新，请重新读取后再操作');
  if(peerEnabled&&peerLatest?.orderId===order?.id){
   if(stage!=='pending')throw Error('请在当前盘货页面定稿');
   if(!confirm('解除定稿后，双方都可继续修改；再次定稿后才能复制分享。继续吗？'))return;
@@ -1919,7 +1945,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='export-close'){preparedExport=null;render();return;}
   if(act==='export-copy'||act==='export-share'){await deliverPrepared(act==='export-share');return;}
   if(act==='preview'){supplierPreview(b.dataset.cat);return;}
-  if(act==='fixed-link'){await copyOnly(fixedEntryUrl(),'已复制');return;}
+  if(act==='fixed-link'){await copyOnly(fixedEntryUrl());return;}
   if(act==='find-date'){const date=document.getElementById('orderDate')?.value;if(!date){toast('请先选择日期');return;}await findOrders(date);return;}
   if(act==='all-orders'){const input=document.getElementById('orderDate');if(input)input.value='';await findOrders();return;}
   if(act==='older-orders'){await findOrders(directoryDate,true);return;}
@@ -2076,8 +2102,8 @@ document.body.addEventListener('submit',async e=>{
 window.addEventListener('beforeunload',e=>{if(localSaveFailed||orderDirty||editId&&editRaw!==orderValue(editId,editField)){e.preventDefault();e.returnValue='';}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();}});
 window.addEventListener('pagehide',()=>{productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();});
-window.addEventListener('online',()=>{flushOrder();if(cloudPending)flushCloud();paintBackupStatus();});
-window.addEventListener('offline',()=>{cloudPending=true;paintBackupStatus();});
+window.addEventListener('online',()=>{updateSupplierNetworkNotes();flushOrder();if(cloudPending)flushCloud();paintBackupStatus();});
+window.addEventListener('offline',()=>{updateSupplierNetworkNotes();cloudPending=true;paintBackupStatus();});
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!==lastLocalRaw){localConflict=true;clearTimeout(cloudTimer);paintBackupStatus();}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cloudPending)flushCloud();});
 

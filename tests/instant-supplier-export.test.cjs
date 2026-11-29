@@ -18,6 +18,7 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
   const expected=h.run(`blockText('${cat}')`);
   const copying=h.run(`supplierExport('${cat}')`);
   assert.deepEqual(calls,['clipboard'],'clipboard must be invoked synchronously');await copying;
+  assert.equal(h.run('lastToast'),'已复制');
   const sharing=h.run(`supplierExport('${cat}',true)`);
   assert.deepEqual(calls,['clipboard','share'],'system share must be invoked synchronously');await sharing;
   assert.deepEqual(deliveries,[{kind:'copy',text:expected},{kind:'share',text:expected}]);
@@ -32,7 +33,7 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
  });
  test(`offline copy and share use exactly the last confirmed version for ${role} / ${cat}`,async()=>{
   const {h,deliveries}=setup(role,true);
-  await h.run(`supplierExport('${cat}')`);assert.match(h.run('lastToast'),/离线/);
+  await h.run(`supplierExport('${cat}')`);assert.equal(h.run('lastToast'),'已复制');
   await h.run(`supplierExport('${cat}',true)`);assert.match(h.run('lastToast'),/离线/);
   assert.deepEqual(deliveries.map(x=>x.kind),['copy','share']);
   assert.match(h.run(`blockHtml('${cat}')`),/当前离线/);
@@ -42,10 +43,19 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
   h.run(`supplierPreview('${cat}')`);
   assert.equal(deliveries.length,0);
   assert.match(h.run('exportPanel()'),/订货文字预览/);
-  await h.run('deliverPrepared(false)');await h.run('deliverPrepared(true)');
+  await h.run('deliverPrepared(false)');assert.equal(h.run('lastToast'),'已复制');
+  await h.run('deliverPrepared(true)');
   assert.deepEqual(deliveries.map(x=>x.kind),['copy','share']);
  });
 }
+test('offline preview keeps the version notice visible while confirming a copy',async()=>{
+ const {h,deliveries}=setup('editor',true);
+ h.run("supplierPreview('cn')");
+ await h.run('deliverPrepared(false)');
+ assert.deepEqual(deliveries,[{kind:'copy',text:h.run("blockText('cn')")}]);
+ assert.equal(h.run('lastToast'),'已复制');
+ assert.match(h.run('exportPanel()'),/当前离线.*已确认的定稿版本/);
+});
 for(const role of ['owner','editor']){
  test(`unfinalized order never exports on either account (${role})`,async()=>{
   const {h,deliveries}=setup(role);
@@ -78,3 +88,36 @@ for(const role of ['owner','editor']){
   assert.equal(h.run('JSON.stringify([order.quantities,order.units,order.sent,order.revision,order.orderStage])'),before);
  });
 }
+
+for(const role of ['owner','editor']){
+ test(`a newer shared finalization invalidates displayed and prepared supplier text before the new order read completes (${role})`,async()=>{
+  const {h,deliveries}=setup(role);
+  h.run(`peerEnabled=true;peerViewing=true;order.id='count-export-race';order.mutationId='first-final';
+   orderBase=C.clone(order);peerBase={localId:draft.id,orderId:order.id,stage:'finalized',revision:3,
+   mutationId:'first-final',draft:C.clone(draft)};peerLatest=peerBase;
+   supplierPreview('cn');globalThis.newOrder={...C.clone(order),revision:3,mutationId:'second-final'};
+   newOrder.quantities['cn:9']=4500;api={read:()=>new Promise(resolve=>globalThis.finishRead=resolve),history:async()=>[]};
+   peerReceive({...peerBase,revision:7,mutationId:'second-final'});`);
+  assert.equal(h.run('typeof finishRead'),'function','the new order read is in flight');
+  assert.equal(h.run('exportPanel()'),'','obsolete quantities are hidden before any action');
+  for(const action of ["supplierExport('cn')","supplierExport('cn',true)","deliverPrepared(false)"]){
+   await assert.rejects(h.run(action),/更新|变化/);
+  }
+  assert.throws(()=>h.run("supplierPreview('cn')"),/更新|变化/);
+  await assert.rejects(h.run("changeOrderStage('pending')"),/更新/);
+  assert.equal(deliveries.length,0);
+  assert.equal(h.run('exportPanel()'),'');
+  assert.match(h.run("blockHtml('cn')"),/复制本类订货文字" disabled/);
+  h.run('finishRead(newOrder)');
+  await new Promise(resolve=>setImmediate(resolve));
+  await h.run("supplierExport('cn')");
+  assert.equal(deliveries.length,1);
+  assert.match(deliveries[0].text,/鸡精 4\.5箱/);
+ });
+}
+test('explicitly opened historical final order can still be copied while a different shared count is active',async()=>{
+ const {h,deliveries}=setup('editor');
+ h.run("peerEnabled=true;peerViewing=false;peerLatest={orderId:'count-new',stage:'draft',mutationId:'other'}");
+ await h.run("supplierExport('cn')");
+ assert.equal(deliveries.length,1);
+});
