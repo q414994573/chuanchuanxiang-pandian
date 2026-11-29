@@ -72,6 +72,41 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
    return {...current,...data,draft:merged,updatedAt:null};
   });
  }
+ function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId){
+   const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:previous?.orderStage==='finalized'?(previous.stockEdits||''):'',stockUnits:previous?.orderStage==='finalized'?(previous.stockUnits||{}):{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
+   tx.set(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
+   const change={stage:'finalized',body:JSON.stringify(reviewed),...metadata(current.revision+1,mutationId)};
+   tx.update(head,change);return {...current,...change,draft:C.clone(reviewed),updatedAt:null};
+ }
+ // Merge only touched order quantities and units against the latest confirmed
+ // snapshot. The shared head, the order and its immutable revision commit together.
+ async function amend(orderId,changes,mutationId){
+  if(!changes.length)throw Error('没有待保存的修改');
+  return transact(async(tx,headSnapshot)=>{
+   const current=unpack(headSnapshot);
+   if(!current||current.orderId!==orderId||current.stage!=='finalized')throw Shared.failure('当前盘货已更换或重新打开，本机修改已保留');
+   const ref=doc(db,'orders',orderId),snap=await tx.get(ref),previous=snap.data();
+   if(!previous||previous.orderStage!=='finalized'||previous.snapshot!==headSnapshot.data().body||previous.mutationId!==current.mutationId)throw Shared.failure('订单版本不一致，请重新读取');
+   if(current.mutationId===mutationId)return current;
+   const reviewed=C.clone(current.draft);reviewed.status='draft';
+   let changed=false;
+   for(const {id,base,quantity,unit} of changes){
+    const row=reviewed.items[id];
+    if(!row||!base)throw Error('商品不属于当前订单');
+    const amount=C.quantity(quantity),original=C.quantity(row.quantity);
+    if(amount===original&&unit===row.unit)continue;
+    if(original!==base.amount||row.unit!==base.unit)throw Shared.failure('同一商品已被修改，请核对双方数量');
+    if(unit!==row.unit&&(!C.units.choices[id]||!C.units.valid(id,unit)))throw Error('订货单位无效');
+    Core.edit(reviewed,id,'unit',unit);
+    Core.edit(reviewed,id,'quantity',quantity);
+    Core.finish(reviewed,id,amount===0);
+    changed=true;
+   }
+   if(!changed)return current;
+   reviewed.status='reviewed';
+   return writeConfirmed(tx,current,ref,previous,reviewed,C.submission(reviewed,Core,source),mutationId);
+  });
+ }
  async function finalize(base,reviewed){
   valid(reviewed);const payload=C.submission(reviewed,Core,source),mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
@@ -79,10 +114,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
    if(current?.mutationId===mutationId)return current;
    if(!current||current.stage!=='draft'||current.localId!==base.localId||current.revision!==base.revision)throw Shared.failure('对方已更新盘货，请核对最新内容后重新定稿');
    const ref=doc(db,'orders',current.orderId),snap=await tx.get(ref),previous=snap.exists()?snap.data():null;
-   const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:'',stockUnits:{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
-   tx.set(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
-   const change={stage:'finalized',body:JSON.stringify(reviewed),...metadata(current.revision+1,mutationId)};
-   tx.update(head,change);return {...current,...change,draft:C.clone(reviewed),updatedAt:null};
+   return writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId);
   });
  }
  async function reopen(base){
@@ -98,5 +130,5 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
    tx.update(head,change);return {...current,...change,draft,updatedAt:null};
   });
  }
- return {read,watch,start,newBlank,archives,archive,save,finalize,reopen};
+ return {read,watch,start,newBlank,archives,archive,save,finalize,amend,reopen};
 }

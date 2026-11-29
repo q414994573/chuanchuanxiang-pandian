@@ -3,6 +3,12 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p));
 const v77Approved=new Set(['redesign-preview/preview.js','redesign-preview/preview.bundle.js']);
 for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
+ if(file==='firestore.rules'){
+  // v79 intentionally admits paired, audited final-to-final quantity changes.
+  // Pin the exact reviewed rules while retaining the historical v76 baseline.
+  test('v79 pin the reviewed production rules for atomic order amendments',()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),'607b3241e3e6da7001c95b2403446ac63f6f4bdf650a1e41b9d7dea58a04b759'));
+  continue;
+ }
  if(v77Approved.has(file))continue; // These two files are intentionally changed by v77.
  test('v76 preserve unrelated production file '+file,()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),hash));
 }
