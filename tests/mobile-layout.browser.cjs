@@ -180,6 +180,33 @@ function assertCompactOrder(g,width){
      const g=await bounds(page);assertWidth(g,width);return {locked:mode==='finalized',picker:g.pickers.find(p=>p.id==='other:11'),networkReads:await page.evaluate(()=>window.__ccx.reads)};
     });
     if(mode==='finalized'&&width===375){
+     await runCase('order audit: a delayed clipboard fallback must recheck a newer shared order',async()=>{
+      await page.evaluate(()=>{
+       window.__ccx.enableAmend('owner');
+       window.__auditWrites=[];
+       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>new Promise((_,reject)=>{window.__rejectCopy=reject;})}});
+       document.execCommand=()=>{window.__auditWrites.push(document.activeElement?.value||document.querySelector('textarea:last-of-type')?.value||'');return true;};
+      });
+      await page.locator('[data-act="ordercat"][data-cat="cn"]').click();
+      await page.locator('[data-act="copy"]').click();
+      await page.waitForFunction(()=>typeof window.__rejectCopy==='function');
+      await page.evaluate(()=>{window.__ccx.holdNewFinal();window.__rejectCopy(Error('simulated native failure'));});
+      await settle(page);
+      const writes=await page.evaluate(()=>window.__auditWrites);
+      await page.evaluate(()=>{window.__ccx.finishOrderRead();delete document.execCommand;});
+      await settle(page);
+      assert.equal(writes.length,0,'obsolete text was written after an updated order disabled the supplier buttons');
+     });
+     await runCase('order audit: a replacement response does not move the user out of counting',async()=>{
+      await page.evaluate(()=>window.__ccx.enableAmend('editor'));
+      await page.locator('[data-tab="count"]').click();
+      await page.locator('[data-act="jumpcat"][data-cat="cn"]').click();await page.locator('#find').fill('鸡精');
+      await page.evaluate(()=>{window.__ccx.holdNewFinal();window.__ccx.finishOrderRead();});
+      await settle(page);
+      const state=await page.evaluate(()=>window.__ccx.state());
+      assert.deepEqual([state.screen,state.query],['count','鸡精'],'the incoming order took over the operator’s page');
+     });
+
      for(const role of ['owner','editor'])await runCase(role+' confirms multiple supplier amendments and protects the previous preview across offline and retry',async()=>{
       await page.evaluate(role=>window.__ccx.enableAmend(role),role);
       const action=name=>page.locator('[data-act="'+name+'"]');
