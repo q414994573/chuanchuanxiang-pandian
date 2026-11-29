@@ -168,3 +168,17 @@ test('draft whole-order button points to deferred and unchecked items and summar
  h.run(`draft.deferred={};draft.seen['cn:5']=true;draft.seen['kr:7']=true;`);
  assert.match(h.run('draftOrderHtml()'),/确认整单/);assert.match(h.run('draftOrderHtml()'),/本次订 .*? · .*? · .*? · .*? · /);
 });
+test('one tap confirms the entire counted draft after cloud synchronization with no second dialog',async()=>{
+ const h=harness(true);let calls=0;h.ctx.navigator={onLine:true};
+ h.ctx.confirm=()=>{throw Error('unexpected second confirmation');};
+ h.ctx.finalWrite=async(base,reviewed)=>{
+  calls++;assert.equal(reviewed.status,'reviewed');assert.equal(reviewed.catalog.length,147);
+  assert.ok(reviewed.catalog.every(p=>reviewed.items[p.id].processed));
+ };
+ h.run(`user={uid:'test'};member={role:'editor'};peerEnabled=true;peerViewing=true;
+  for(const p of draft.catalog){if(p.id==='cn:45')Core().edit(draft,p.id,'unit','봉');if(p.id==='other:11')Core().edit(draft,p.id,'unit','세트');Core().finish(draft,p.id,true);draft.seen[p.id]=true;}
+  peerBase={revision:1,stage:'draft',localId:draft.id,orderId:draft.id,draft:C.clone(draft)};
+  peerLatest=peerBase;peerApi={amend(){},finalize:finalWrite};peerReceive=()=>{};`);
+ await h.run('peerFinalize()');assert.equal(calls,1);
+ h.ctx.navigator.onLine=false;await assert.rejects(h.run('peerFinalize()'),/离线/);assert.equal(calls,1);
+});
