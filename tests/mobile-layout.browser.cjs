@@ -53,6 +53,22 @@ window.__ccx={copied:[],shared:[],reads:0,
   Object.defineProperty(navigator,'share',{configurable:true,value:async value=>window.__ccx.shared.push(value.text)});
   render();window.scrollTo(0,0);
  },
+ enableAmend(role){
+  this.setup(role,'finalized');sessionStorage.clear();amendment=null;amendmentCell=null;
+  let received=C.clone(order);
+  api.read=async()=>C.clone(received);
+  peerApi.amend=async(id,changes,mutationId)=>{
+   if(this.failNext){this.failNext=false;throw Error('simulated lost connection');}
+   const next=C.clone(peerBase.draft);
+   for(const c of changes){
+    next.items[c.id].quantity=c.quantity;next.items[c.id].unit=c.unit;next.items[c.id].decision=c.quantity?'order':'skip';
+    received.quantities[c.id]=C.quantity(c.quantity);received.units[c.id]=c.unit;
+   }
+   received.revision++;received.mutationId=mutationId;received.snapshot=JSON.stringify(next);
+   return {...peerBase,revision:peerBase.revision+1,mutationId,draft:next};
+  };
+  this.failNext=false;loadAmendment(order);render();
+ },
  state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
  holdNewFinal(){
   const nextOrder=C.clone(order);
@@ -164,6 +180,34 @@ function assertCompactOrder(g,width){
      const g=await bounds(page);assertWidth(g,width);return {locked:mode==='finalized',picker:g.pickers.find(p=>p.id==='other:11'),networkReads:await page.evaluate(()=>window.__ccx.reads)};
     });
     if(mode==='finalized'&&width===375){
+     for(const role of ['owner','editor'])await runCase(role+' confirms multiple supplier amendments and protects the previous preview across offline and retry',async()=>{
+      await page.evaluate(role=>window.__ccx.enableAmend(role),role);
+      const action=name=>page.locator('[data-act="'+name+'"]');
+      await action('preview').click();
+      await page.locator('[data-act="amend-name"]').first().click();
+      const input=page.locator('[data-amend-qty]');
+      const original=await input.inputValue();assert.equal(await action('copy').isEnabled(),true);
+      await input.fill('2.125');
+      for(const name of ['copy','share','preview','export-copy','export-share'])assert.equal(await action(name).isDisabled(),true,name);
+      assert.equal(await page.locator('textarea[aria-label="待发送订货文字"]').isVisible(),false);
+      await input.fill(original);assert.equal(await action('export-copy').isEnabled(),true);
+      await input.fill('2.125');
+      await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('[data-act="amend-save"]').disabled);
+      await context.setOffline(false);await page.waitForFunction(()=>!document.querySelector('[data-act="amend-save"]').disabled);
+      await page.locator('[data-act="ordercat"][data-cat="cn"]').click();
+      await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await action('amend-zero').click();
+      assert.match(await action('amend-save').textContent(),/2 项/);assert.equal(await action('copy').isDisabled(),true);
+      await action('open-order-search').click();await page.locator('#find').fill('鸡精');
+      await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await input.fill('4.5');
+      assert.match(await action('amend-save').textContent(),/2 项/);
+      await page.evaluate(()=>window.__ccx.failNext=true);await action('amend-save').click();
+      assert.match(await action('amend-save').textContent(),/重试/);
+      await action('amend-save').click();
+      if(await action('cancel-find').count())await action('cancel-find').click();
+      await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await action('copy').click();
+      assert.match(await page.evaluate(()=>window.__ccx.copied.at(-1)),/鸡精 4\.5箱/);
+      assert.equal(await page.evaluate(()=>window.__ccx.state().order.revision),4);
+     });
      await runCase('an open supplier preview updates on disconnection and reconnection without losing selection',async()=>{
       await page.evaluate(()=>window.__ccx.setup('editor','finalized'));
       await page.locator('[data-act="preview"]').click();

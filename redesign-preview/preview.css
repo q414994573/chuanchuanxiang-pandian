@@ -254,3 +254,13 @@ body.key-open::before,body.text-mode::before,body.order-search::before{display:n
 /* Native status-bar color sampling must see red, not the gray canvas. */
 html{background:#bb1827}
 html:has(#ccx-welcome),body:has(>#ccx-welcome){background:#a8001c}
+
+.amend-editor{display:grid;gap:3px;max-width:100%;min-width:0;text-align:center;font-size:12px}
+.amend-editor input,.amend-editor select{width:100%;min-width:0;box-sizing:border-box;font:inherit;font-size:16px;min-height:38px;text-align:center}
+.amend-editor button{min-width:0;white-space:normal}
+.amend-dock:not(:has(.amend-review)):not(:has(button)){display:none}
+.amend-dock>[data-amend-summary]{min-width:0;flex:1}
+.amend-review{font-size:14px;line-height:1.4;max-height:30dvh;overflow:auto;overscroll-behavior:contain}
+.amend-line{overflow-wrap:anywhere;padding:2px 0}
+body.amending-order #rows{padding-bottom:30dvh}
+.order-actions button:disabled,[data-act="export-copy"]:disabled,[data-act="export-share"]:disabled{opacity:.5;cursor:default}

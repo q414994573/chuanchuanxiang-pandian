@@ -56,6 +56,33 @@ try{
  }
  head=await a.save(head,changed);head=await a.finalize(head,reviewed(head.draft));await checkExport();
  for(const p of source.products)assert.equal(h.ctx.loaded.quantities[p.id],expected.has(p.id)?Math.round(Number(expected.get(p.id).qty)*1000):0);
+ const currentEdit=(record,id,quantity,unit=record.draft.items[id].unit)=>{
+  const item=record.draft.items[id];
+  return {id,base:{amount:item.decision==='order'?Math.round(Number(item.quantity)*1000):0,unit:item.unit},quantity,unit};
+ };
+ const original=head;
+ const add=currentEdit(original,'cn:94','7.125'),cancel=currentEdit(original,'kr:7',''),chicken=currentEdit(original,'cn:9','4.5');
+ const fingerprint=JSON.stringify(original.draft.catalog);
+ const mutation=crypto.randomUUID();
+ head=await b.amend(original.orderId,[add,cancel,chicken],mutation);
+ assert.equal(head.stage,'finalized');assert.equal(head.revision,original.revision+1);
+ assert.equal((await b.amend(original.orderId,[add,cancel,chicken],mutation)).revision,head.revision);
+ const confirmed=await orders.read(head.orderId);
+ assert.equal(confirmed.mutationId,head.mutationId);assert.equal(confirmed.quantities['cn:94'],7125);
+ assert.equal(confirmed.quantities['cn:9'],4500);assert.equal(confirmed.quantities['kr:7'],0);
+ assert.equal(JSON.stringify(head.draft.catalog),fingerprint);
+ for(const item of head.draft.catalog){assert.equal(head.draft.items[item.id].stock,original.draft.items[item.id].stock);}
+ const concurrent=head;
+ await Promise.all([a.amend(head.orderId,[currentEdit(concurrent,'cn:9','1')],crypto.randomUUID()),
+  b.amend(head.orderId,[currentEdit(concurrent,'other:18','2')],crypto.randomUUID())]);
+ head=await a.read();
+ assert.equal(head.draft.items['cn:9'].quantity,'1');assert.equal(head.draft.items['other:18'].quantity,'2');
+ await assert.rejects(b.amend(head.orderId,[currentEdit(concurrent,'cn:94','8'),currentEdit(concurrent,'cn:9','11')],crypto.randomUUID()),/核对/);
+ assert.equal((await a.read()).draft.items['cn:94'].quantity,'7.125','all-or-nothing on a conflicting batch');
+ await assert.rejects(a.amend(head.orderId,[currentEdit(head,'cn:9','1','错误单位')],crypto.randomUUID()),/单位/);
+ head=await a.amend(head.orderId,[currentEdit(head,'cn:45','0.001','봉')],crypto.randomUUID());
+ assert.equal((await orders.read(head.orderId)).units['cn:45'],'봉');
+ console.log('PASS both roles amend finalized quantities in one audited revision, retry safely, preserve stock, merge disjoint edits and reject conflicting batches');
  const oldId=head.orderId;head=await b.newBlank(Core.create(source,'2026-10-26','count-next-rehearsal'),head);
  assert.ok(Object.values(head.draft.items).every(r=>r.quantity===''));assert.equal((await orders.read(oldId)).orderStage,'finalized');
  console.log('PASS refreshed remote reopen invalidates preview; cancellations, smallest decimals and alternate units survive re-finalize/export; new blank preserves finalized history');

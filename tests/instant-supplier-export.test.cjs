@@ -121,3 +121,50 @@ test('explicitly opened historical final order can still be copied while a diffe
  await h.run("supplierExport('cn')");
  assert.equal(deliveries.length,1);
 });
+
+function confirmedEditor(role){
+ const result=setup(role),{h}=result,cache=new Map();
+ h.ctx.sessionStorage={getItem:key=>cache.get(key),setItem:(key,value)=>cache.set(key,value),removeItem:key=>cache.delete(key)};
+ h.ctx.crypto=require('node:crypto').webcrypto;
+ h.run(`user={uid:member.role};peerEnabled=true;peerViewing=true;peerApi={amend:async()=>{throw Error('offline test')}};
+  order.id='count-batch-check';orderBase=C.clone(order);peerLatest={orderId:order.id,stage:'finalized'};loadAmendment(order);`);
+ return result;
+}
+for(const role of ['owner','editor']){
+ test(role+' blocks every supplier and existing preview until amended values are confirmed or undone',async()=>{
+  const {h,deliveries}=confirmedEditor(role);
+  h.run(`supplierPreview('cn');globalThis.original=confirmedAmount('cn:9');setAmendment('cn:9','5.375',original.unit);`);
+  for(const cat of ['kr','cn','other','drinks'])for(const sharing of [false,true]){
+   await assert.rejects(h.run(`supplierExport('${cat}',${sharing})`),/保存/);
+   assert.throws(()=>h.run(`supplierPreview('${cat}')`),/保存/);
+  }
+  await assert.rejects(h.run('deliverPrepared(false)'),/保存/);
+  assert.equal(deliveries.length,0);
+  h.run(`amendment=null;loadAmendment(order)`);
+  assert.equal(h.run("amendmentEntries()[0][1].raw"),'5.375');
+  h.run(`setAmendment('cn:9',C.textQuantity(original.amount),original.unit)`);
+  assert.equal(h.run('amendLocked()'),false);await h.run("supplierExport('cn')");
+  assert.equal(deliveries.length,1);
+ });
+ test(role+' preserves batches after failure, shows both conflicting amounts and removes already-matching edits',async()=>{
+  const {h}=confirmedEditor(role);
+  h.run(`setAmendment('cn:9','4.5',order.units['cn:9']);setAmendment('cn:5','7',order.units['cn:5']);`);
+  await h.run('saveAmendments()');
+  assert.match(h.run('amendmentSummary()'),/重试保存/);
+  h.run(`order.quantities['cn:9']=6000;order.quantities['cn:5']=7000;beginOrderSession(order)`);
+  assert.equal(h.run('amendmentEntries().length'),1);
+  assert.match(h.run('amendmentSummary()'),/同事已改为 6箱/);
+  assert.match(h.run('amendmentSummary()'),/4\.5箱/);
+  h.run(`setAmendment('cn:9',C.textQuantity(amendment.changes['cn:9'].base.amount),order.units['cn:9']);`);
+  assert.equal(h.run('amendLocked()'),true,'old quantity still differs from the current cloud order');
+  h.run(`setAmendment('cn:9','6',order.units['cn:9']);`);
+  assert.equal(h.run('amendLocked()'),false);
+ });
+}
+test('draft whole-order button points to deferred and unchecked items and summarizes four suppliers at completion',()=>{
+ const {h}=confirmedEditor('editor');
+ h.run(`order=null;draft.status='draft';draft.seen=Object.fromEntries(draft.catalog.map(p=>[p.id,true]));draft.deferred={'cn:9':true};delete draft.seen['cn:5'];delete draft.seen['kr:7'];`);
+ assert.match(h.run('draftOrderHtml()'),/去核对剩余 3 项/);assert.match(h.run('draftOrderHtml()'),/2 项未盘 · 1 项待定/);
+ h.run(`draft.deferred={};draft.seen['cn:5']=true;draft.seen['kr:7']=true;`);
+ assert.match(h.run('draftOrderHtml()'),/确认整单/);assert.match(h.run('draftOrderHtml()'),/本次订 .*? · .*? · .*? · .*? · /);
+});

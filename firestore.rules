@@ -43,7 +43,8 @@ service cloud.firestore {
       || (member() && !linked(id)
         && request.resource.data.get('orderStage','pending') != resource.data.get('orderStage','pending')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['orderStage','revision','updatedBy','updatedAt','updatedByName','mutationId']))
-      || (linked(id) && ((sharedFinal(id) && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt)
+      || (linked(id) && ((sharedFinal(id) && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt
+        && (resource.data.get('orderStage','pending') != 'finalized' || (unitChange() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['snapshot','quantities','units','mutationId','revision','updatedBy','updatedByName','updatedAt']))))
        || (getAfter(/databases/$(database)/documents/sharedCounts/$(sharedHead(id))).data.stage == 'draft' && getAfter(/databases/$(database)/documents/sharedCounts/$(sharedHead(id))).data.mutationId == request.resource.data.mutationId && resource.data.orderStage == 'finalized' && request.resource.data.orderStage == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['orderStage','revision','updatedBy','updatedAt','updatedByName','mutationId']))))); 
    allow delete: if false;
    match /revisions/{mutation} {
@@ -71,7 +72,7 @@ service cloud.firestore {
    allow create: if validHead() && request.resource.data.revision == 1 && request.resource.data.stage == 'draft' && unused();
    allow update: if validHead() && request.resource.data.revision == resource.data.revision+1
     && ((request.resource.data.localId == resource.data.localId && request.resource.data.orderId == resource.data.orderId
-      && ((resource.data.stage == 'draft' && request.resource.data.stage == 'draft') || (request.resource.data.stage != resource.data.stage && paired())))
+      && ((resource.data.stage == 'draft' && request.resource.data.stage == 'draft') || ((request.resource.data.stage != resource.data.stage || (request.resource.data.stage == 'finalized' && request.resource.data.date == resource.data.date)) && paired())))
      || ((resource.data.stage == 'finalized' || preserved()) && request.resource.data.stage == 'draft' && request.resource.data.localId != resource.data.localId && unused()));
    allow delete: if false;
    match /archives/{id} {
