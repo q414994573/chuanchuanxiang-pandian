@@ -264,6 +264,34 @@ function assertCompactOrder(g,width){
       assert.deepEqual([state.screen,state.query],['count','鸡精'],'the incoming order took over the operator’s page');
      });
 
+     for(const [w,h] of [[393,660],[440,956]])await runCase('finalized keypad stays folded across products at '+w+'x'+h,async()=>{
+      await page.setViewportSize({width:w,height:h});
+      try{
+       await page.evaluate(()=>window.__ccx.enableAmend('editor'));
+       const quantities=page.locator('#rows [data-act="amend-open"]');
+       await quantities.first().click();await settle(page);
+       const visibleRows=()=>page.evaluate(()=>{
+        const lo=document.querySelector('.bar').getBoundingClientRect().bottom,hi=document.querySelector('.pad').getBoundingClientRect().top;
+        return [...document.querySelectorAll('#rows .order')].filter(el=>{const r=el.getBoundingClientRect();return r.top>=lo-1&&r.bottom<=hi+1;}).map(el=>el.dataset.id);
+       });
+       const ids=await visibleRows();assert.ok(ids.length>=3,JSON.stringify(ids));
+       for(const id of ids.slice(1,3)){
+        await page.locator('[data-act="amend-open"][data-id="'+id+'"]').click();await settle(page);
+        assert.equal(await page.locator('.banner').isVisible(),false);
+        assert.equal(await page.locator('.tabs').isVisible(),false);
+        assert.equal(await page.locator('[data-amend-qty]').getAttribute('inputmode'),'none');
+        assert.equal(await page.locator('[data-amend-qty]').getAttribute('data-amend-qty'),id);
+        await page.locator('.pad [data-key="3"]').click();
+        assert.equal(await page.locator('[data-amend-qty]').inputValue(),'3');
+       }
+       await page.locator('[data-act="amend-close"]').click();await settle(page);
+       assert.equal(await page.locator('.tabs').isVisible(),true);
+       assert.match(await page.locator('[data-act="amend-save"]').innerText(),/2 项/);
+       assert.equal(await page.locator('[data-act="copy"]').isDisabled(),true);
+       assert.equal(await page.evaluate(()=>window.__ccx.state().order.revision),3);
+       return {visibleProducts:ids.length};
+      }finally{await page.setViewportSize({width,height:932});}
+     });
      for(const role of ['owner','editor'])await runCase(role+' confirms multiple supplier amendments and protects the previous preview across offline and retry',async()=>{
       await page.evaluate(role=>window.__ccx.enableAmend(role),role);
       const action=name=>page.locator('[data-act="'+name+'"]');
@@ -281,7 +309,7 @@ function assertCompactOrder(g,width){
       await context.setOffline(false);await page.waitForFunction(()=>!document.querySelector('[data-act="amend-save"]').disabled);
       await action("amend-close").click();
       await page.locator('[data-act="ordercat"][data-cat="cn"]').click();
-      await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await action('amend-zero').click();
+      await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await action('amend-zero').click();assert.equal(await input.inputValue(),'0');await action('amend-close').click();
       assert.match(await action('amend-save').textContent(),/2 项/);assert.equal(await action('copy').isDisabled(),true);
       await action('open-order-search').click();await page.locator('#find').fill('鸡精');
       await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();for(const key of '4.5')await page.locator('.amend-pad [data-key="'+key+'"]').click();

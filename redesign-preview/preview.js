@@ -2132,7 +2132,7 @@ document.body.addEventListener('click',async e=>{
     amendment=null;loadAmendment(order);reconcileAmendment(order);render();return;
    }
    if(act==='amend-open'||act==='amend-name'){
-    blurFind();amendmentCell=id;amendReplace=true;render();
+    blurFind();amendReplace=/^\d+(?:\.\d{1,3})?$/.test(qtyOf(id));amendmentCell=id;render();
     productSpeech.speak(Flow.largeName(product(id)),e);return;
    }
    if(act==='amend-close'){amendmentCell=null;render();return;}
@@ -2146,7 +2146,7 @@ document.body.addEventListener('click',async e=>{
     amendReplace=false;input.value=raw;
     setAmendment(amendmentCell,raw,currentAmendment().changes[amendmentCell]?.unit??order.units[amendmentCell]);return;
    }
-   if(act==='amend-zero'){setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendmentCell=null;render();return;}
+   if(act==='amend-zero'){if(id!==amendmentCell)return;setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendReplace=true;render();return;}
    if(act==='amend-save'){await saveAmendments();return;}
    if(['amend-discard','amend-mine','amend-theirs'].includes(act))a.requestId=null;
    if(act==='amend-discard'){a.changes={};a.error='';a.expanded=false;amendmentCell=null;}
