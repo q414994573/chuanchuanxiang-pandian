@@ -69,7 +69,8 @@ window.__ccx={copied:[],shared:[],reads:0,
   };
   this.failNext=false;loadAmendment(order);render();
  },
- paint(){render();},state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
+ paint(){render();},
+ state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
  holdNewFinal(){
   const nextOrder=C.clone(order);
   nextOrder.revision++;nextOrder.mutationId='re-finalized';nextOrder.quantities['cn:9']=4500;
