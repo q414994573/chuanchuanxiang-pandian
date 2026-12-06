@@ -37,9 +37,11 @@
   const availableBottom = () => Math.min(bottom,pad?.getBoundingClientRect().top ?? bottom);
   const first = group[0], last = group[group.length-1];
   const height = last.getBoundingClientRect().bottom-first.getBoundingClientRect().top;
-  if (availableBottom()-barBottom() >= height+8) return;
-  body.classList.add('compact-keyboard');
-  const upper = Math.max(top,bar?.getBoundingClientRect().bottom || 0)+3;
+  const compact = availableBottom()-barBottom() < height+8;
+  if (compact) body.classList.add('compact-keyboard');
+  // Introductory cards above the first product can push its neighbours below
+  // the keyboard even when the normal layout has room for the entire group.
+  const upper = (compact ? Math.max(top,bar?.getBoundingClientRect().bottom || 0) : barBottom())+3;
   const lower = availableBottom()-3;
   const fits = last.getBoundingClientRect().bottom-first.getBoundingClientRect().top <= lower-upper;
   const a = (fits?first:active).getBoundingClientRect();
