@@ -83,7 +83,7 @@ window.__ccx={copied:[],shared:[],reads:0,
 `;
 const js=esbuild.buildSync({stdin:{contents:core+imports+stripped+expose,resolveDir:sourceDir,sourcefile:'isolated-mobile-fixture.js'},bundle:true,format:'iife',write:false}).outputFiles[0].text;
 const css=fs.readFileSync(process.env.CCX_LAYOUT_CSS||path.join(sourceDir,'redesign-preview/preview.css'),'utf8');
-const html=`<!doctype html><html lang="zh-CN" data-order-mode="production"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${css}</style></head><body><div class="banner">川川香 · 订货总控台<small>共同盘货、实时同步、双方定稿</small></div><div id="app"></div><nav class="tabs"><button data-act="tab" data-tab="count">盘货</button><button data-act="tab" data-tab="order">订单</button><button data-act="tab" data-tab="more">更多</button></nav><div id="toast" role="status"></div><script>${js.replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
+const html=`<!doctype html><html lang="zh-CN" data-order-mode="production"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${css}</style></head><body><div class="banner">川川香 · 订货总控台<small>共同盘货、实时同步、双方定稿</small></div><div id="app"></div><nav class="tabs"><button data-act="tab" data-tab="count">盘货</button><button data-act="tab" data-tab="order">订单</button><button data-act="tab" data-tab="more">更多</button></nav><div id="toast" role="status"></div><script>${fs.readFileSync(path.join(sourceDir,"redesign-preview/keyboard-fit.js"),"utf8")}</script><script>${js.replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
 
 const report={baseline,source:sourceDir,engine:process.env.CCX_BROWSER_ENGINE||'chromium',cases:[],errors:[]};
 const settle=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -178,6 +178,63 @@ function assertCompactOrder(g,width){
       assert.match(await page.locator('#toast').textContent(),/请选择模板规定的单位/);
      }
      const g=await bounds(page);assertWidth(g,width);return {locked:mode==='finalized',picker:g.pickers.find(p=>p.id==='other:11'),networkReads:await page.evaluate(()=>window.__ccx.reads)};
+    });
+    if(mode==='draft'&&width===375){
+     for(const [w,h] of [[393,660],[393,760],[393,852],[440,820],[440,956]])await runCase(`keyboard fits selectable rows at ${w}x${h}`,async()=>{
+      await page.locator('.banner').evaluate(b=>{b.textContent='川川香';Object.assign(b.style,{display:'',height:'37px'});});
+      await page.setViewportSize({width:w,height:h});
+      await page.evaluate(()=>window.__ccx.setup('editor','draft'));
+      await page.locator('[data-tab="count"]').click();
+      const cells=page.locator('#rows .line [data-field="stock"][data-act="open"]');
+      await cells.nth(4).click();await settle(page);
+      const geometry=()=>page.evaluate(()=>{
+       const bar=document.querySelector('.bar').getBoundingClientRect();
+       const bottom=document.querySelector('.pad').getBoundingClientRect().top;
+       const rows=[...document.querySelectorAll('#rows .line')].filter(row=>{
+        const r=row.getBoundingClientRect();
+        return r.top>=bar.bottom-1&&r.bottom<=bottom+1&&r.height>0;
+       });
+       return {compact:document.body.classList.contains('compact-keyboard'),visible:rows.length,active:rows.some(row=>row.classList.contains('on'))};
+      });
+      const result=await geometry();
+      assert.ok(result.visible>=3&&result.active,JSON.stringify(result));
+      if(h===956)assert.equal(result.compact,false);
+      const other=await page.evaluate(()=>{
+       const top=document.querySelector('.bar').getBoundingClientRect().bottom,bottom=document.querySelector('.pad').getBoundingClientRect().top;
+       return [...document.querySelectorAll('#rows .line:not(.on) [data-act="open"][data-field="qty"]')].find(el=>{const r=el.getBoundingClientRect();return r.top>=top&&r.bottom<=bottom;})?.dataset.id;
+      });
+      assert.ok(other);await page.locator(`[data-act="open"][data-field="qty"][data-id="${other}"]`).click();await settle(page);
+      assert.ok((await geometry()).active);
+      console.log('Measured keyboard row visibility',w,h,JSON.stringify(result));
+      await page.locator('.pad [data-act="close"]').click();await settle(page);
+      assert.equal(await page.locator('body.compact-keyboard').count(),0);
+      await page.setViewportSize({width,height:932});
+      return result;
+     });
+    }
+    if(mode==='draft'&&width===375)await runCase('native keyboard viewport shrinks and recovers without changing the field',async()=>{
+     await page.evaluate(()=>window.__ccx.setup('owner','draft'));
+     await page.locator('[data-tab=count]').click();
+     await page.locator('#rows [data-act=open][data-field=stock]').nth(5).click();
+     await page.locator('.pad [data-mode=text]').click();
+     const input=page.locator('#rows input.plain');
+     await input.fill('7');await settle(page);
+     await page.evaluate(()=>{
+      Object.defineProperty(visualViewport,'height',{configurable:true,value:335});
+      visualViewport.dispatchEvent(new Event('resize'));
+     });
+     await settle(page);
+     assert.equal(await page.locator('body.compact-keyboard').count(),1);
+     const visible=await page.evaluate(()=>{
+      const top=document.querySelector('.bar').getBoundingClientRect().bottom;
+      return [...document.querySelectorAll('#rows .line')].filter(el=>{const r=el.getBoundingClientRect();return r.top>=top-1&&r.bottom<=335;}).length;
+     });
+     assert.ok(visible>=3,'native viewport should show three full items: '+visible);
+     assert.equal(await input.inputValue(),'7');
+     assert.equal(await input.evaluate(el=>document.activeElement===el),true);
+     await page.evaluate(()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'));});await settle(page);
+     assert.equal(await page.locator('body.compact-keyboard').count(),0);
+     return {visible};
     });
     if(mode==='finalized'&&width===375){
      await runCase('order audit: a delayed clipboard fallback must recheck a newer shared order',async()=>{

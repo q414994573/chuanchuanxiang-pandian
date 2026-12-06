@@ -76,6 +76,22 @@ const scenarios=[
     assert.deepEqual(await headerGeometry(),initial);
     await page.screenshot({path:path.join(output,'production-login.png')});
    }
+   if(scenario.mode==='normal'){
+    for(const [width,height] of [[393,660],[440,956]]){
+     await page.setViewportSize({width,height});
+     await page.goto('https://ccx.invalid/ordering/?sample=order');
+     await page.locator('.order .num').first().click();
+     await page.waitForFunction(()=>{
+      const top=document.querySelector('.bar').getBoundingClientRect().bottom;
+      const pad=document.querySelector('.pad');if(!pad)return false;
+      const rows=[...document.querySelectorAll('#rows .order')].filter(row=>{
+       const r=row.getBoundingClientRect();return r.top>=top-1&&r.bottom<=pad.getBoundingClientRect().top+1;
+      });
+      return rows.length>=3&&rows.some(row=>row.classList.contains('on'));
+     },null,{timeout:5000});
+     if(width===440)assert.equal(await page.locator('body.compact-keyboard').count(),0);
+    }
+   }
    cases.push({name:scenario.name,pass:true,blockedOrigins:blocked,requests:requested});
   }catch(e){cases.push({name:scenario.name,pass:false,error:e.stack});console.error('FAIL',scenario.name,e.message);}
   finally{await context.close();}

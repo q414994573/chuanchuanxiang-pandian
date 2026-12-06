@@ -1,7 +1,7 @@
 name: Complete regression
 on:
   push:
-    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit]
+    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit, work/v81-keyboard-fit, work/v81-published-regression]
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,9 @@ jobs:
           npm audit --audit-level=low > test-output/audit.log 2>&1 || result=$?
           cat test-output/audit.log
           exit "$result"
-      - run: |
+      - name: Run program regression even when the separate dependency audit reports advisories
+        if: ${{ !cancelled() }}
+        run: |
           mkdir -p test-output
           result=0
           node --test --test-timeout=120000 tests/*.test.cjs > test-output/node.log 2>&1 || result=$?
