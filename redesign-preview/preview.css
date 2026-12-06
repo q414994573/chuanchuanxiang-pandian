@@ -274,3 +274,11 @@ body.compact-keyboard .pad{bottom:0;padding:4px 6px calc(4px + env(safe-area-ins
 body.compact-keyboard .keys{gap:3px}
 body.compact-keyboard .keys button,body.compact-keyboard .step button{min-height:44px}
 body.compact-keyboard .line,body.compact-keyboard .order{padding-block:3px}
+
+body.compact-keyboard .bar>:not(.count-columns,.textbar,#search-edit-tools),
+body.compact-keyboard :is(.order-actions,.order-export-note,.search-result-note,.dock,[aria-label="订货文字预览"]){display:none}
+body.compact-keyboard .bar{min-height:0}
+.amend-editor{display:flex;align-items:center;justify-content:center;gap:.2em;border:2px solid var(--red);border-radius:10px;padding:2px 4px;color:var(--ink);background:white;font-weight:800;font-size:16px}
+.amend-editor input{width:4ch;min-width:1ch;flex:1;border:0;outline:0;color:inherit;background:transparent;font:inherit;text-align:right}
+.amend-editor select{width:auto;max-width:65%}
+.amend-pad .fold{margin-left:auto}

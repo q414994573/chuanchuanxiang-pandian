@@ -89,7 +89,7 @@ const scenarios=[
       });
       return rows.length>=3&&rows.some(row=>row.classList.contains('on'));
      },null,{timeout:5000});
-     if(width===440)assert.equal(await page.locator('body.compact-keyboard').count(),0);
+     assert.equal(await page.locator('body.compact-keyboard').count(),1);
     }
    }
    cases.push({name:scenario.name,pass:true,blockedOrigins:blocked,requests:requested});

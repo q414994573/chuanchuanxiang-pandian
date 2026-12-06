@@ -521,6 +521,12 @@ async function restoreBackupFile(file){
 // must never observe a partially entered amendment.
 let amendment = null;
 let amendmentCell = null;
+let amendReplace = false;
+function amendmentPad(){
+ if(!amendmentCell||!canAmend())return '';
+ return '<div class="pad amend-pad"><div class="padbar"><button type="button" data-act="amend-zero" data-id="'+E(amendmentCell)+'">本次不订</button><button type="button" class="fold" data-act="amend-close">⌄ 收起</button></div>'+keysHtml().replaceAll('data-act="key"','data-act="amend-key"')+'</div>';
+}
+function sharedPadHtml(){return amendmentPad()||(keypad&&editId&&!textMode?orderPad():'');}
 function currentAmendment(){
  return amendment && order && user?.uid===amendment.uid && order.id===amendment.id ? amendment : null;
 }
@@ -619,7 +625,7 @@ function amendmentEditor(p){
  if(amendmentCell!==p.id)return '<button type="button" class="num" data-act="amend-open" data-id="'+E(p.id)+'" aria-label="'+E(p.name+' 订货数量')+'" '+disabled+'>'+E(value||'—')+E(unit)+'</button>';
  const choices=C.units.choices[p.id];
  const picker=choices?'<select data-amend-unit="'+E(p.id)+'" aria-label="订货单位" '+disabled+'><option value="">请选择</option>'+choices.map(([u,label])=>'<option value="'+E(u)+'" '+(u===unit?'selected':'')+'>'+E(u+(label?' · '+label:''))+'</option>').join('')+'</select>':E(unit);
- return '<div class="amend-editor"><input inputmode="decimal" type="text" maxlength="16" data-amend-qty="'+E(p.id)+'" aria-label="'+E(p.name+' 修改订货数量')+'" value="'+E(value)+'" '+disabled+'>'+picker+'<button class="ghost" type="button" data-act="amend-zero" data-id="'+E(p.id)+'" '+disabled+'>本次不订</button></div>';
+ return '<div class="amend-editor"><input inputmode="none" autocomplete="off" type="text" maxlength="16" data-amend-qty="'+E(p.id)+'" aria-label="'+E(p.name+' 修改订货数量')+'" value="'+E(value)+'" '+disabled+'>'+picker+'</div>';
 }
 function refreshAmendmentControls(){
  const a=currentAmendment();if(!a)return;
@@ -1379,7 +1385,7 @@ function orderSearchRows(){
  return `<p class="search-result-note" role="status">搜到 ${n} 种商品 · 全部分类</p>${searchHits()}`;
 }
 function orderSearchHtml(){
- return `<section id="order-search-page" class="order-search-page" aria-label="订单搜索"><div class="bar search-hub-bar"><div class="search search-hub-header${query?' hasq':''}"><button class="search-back" type="button" data-act="cancel-find" aria-label="返回订单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><div class="findwrap"><input class="find" id="find" aria-label="搜索商品" placeholder="大葱腐竹虾丸，可一起搜" value="${E(query)}" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off"><button class="clear" type="button" data-act="clear-find" aria-label="清空" tabindex="-1">✕</button></div><button class="search-submit" type="button" data-act="submit-search">搜索</button></div><div id="search-order-status">${pinnedStatusHtml()}</div><div id="search-edit-tools">${textBar()}</div></div><div id="rows">${orderSearchRows()}</div><div id="search-pad">${keypad&&editId&&!textMode?orderPad():''}</div></section>`;
+ return `<section id="order-search-page" class="order-search-page" aria-label="订单搜索"><div class="bar search-hub-bar"><div class="search search-hub-header${query?' hasq':''}"><button class="search-back" type="button" data-act="cancel-find" aria-label="返回订单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><div class="findwrap"><input class="find" id="find" aria-label="搜索商品" placeholder="大葱腐竹虾丸，可一起搜" value="${E(query)}" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off"><button class="clear" type="button" data-act="clear-find" aria-label="清空" tabindex="-1">✕</button></div><button class="search-submit" type="button" data-act="submit-search">搜索</button></div><div id="search-order-status">${pinnedStatusHtml()}</div><div id="search-edit-tools">${textBar()}</div></div><div id="rows">${orderSearchRows()}</div><div id="search-pad">${sharedPadHtml()}</div></section>`;
 }
 function repaintOrderSearch(){
  // Keep #find connected through peer/autosave renders, including active IME
@@ -1387,7 +1393,7 @@ function repaintOrderSearch(){
  const rows=document.getElementById('rows');if(rows)rows.innerHTML=orderSearchRows();
  const sync=document.getElementById('search-order-status');if(sync)sync.innerHTML=pinnedStatusHtml();
  const edit=document.getElementById('search-edit-tools');if(edit)edit.innerHTML=textBar();
- const pad=document.getElementById('search-pad');if(pad)pad.innerHTML=keypad&&editId&&!textMode?orderPad():'';
+ const pad=document.getElementById('search-pad');if(pad)pad.innerHTML=sharedPadHtml();
  const find=document.getElementById('find');
  if(find&&!searchComposing&&find.value!==query)find.value=query;
  document.querySelector('.search')?.classList.toggle('hasq',!!query);
@@ -1511,7 +1517,7 @@ function render(){
  }
  orderEdited();
  document.body.classList.toggle('amending-order',amendLocked());
- document.body.classList.toggle('key-open',keypad&&!textMode);
+ document.body.classList.toggle('key-open',keypad&&!textMode||!!amendmentCell&&canAmend());
  document.body.classList.toggle('text-mode',!!textMode);
  document.body.classList.toggle('count-search',screen==='count'&&!!query);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===screen));
@@ -1547,7 +1553,7 @@ function countColumns(){return `<div class="count-columns"><span>商品</span><s
 function peerLoginHtml(){return `<div class="card"><h1>登录后共同盘货</h1><p>两个账号一起盘货，盘完确认整单。确认后，双方都可以直接调整订货数量。</p><p>${E(status)}</p><button class="primary" type="button" data-act="tab" data-tab="more">去登录</button></div>`;}
 function countHtml(){
  if(peerEnabled&&!sample&&!canCount())return peerLoginHtml();
- if(sharedCount())return `<div class="bar">${pinnedStatusHtml()}${textBar()}<div class="cats">${catButtonsHtml()}</div>${searchBar('可连搜多种：大葱腐竹虾丸')}${countColumns()}</div><div id="rows">${countRows()}</div>${keypad&&editId&&!textMode?orderPad():''}${dockHtml()}`;
+ if(sharedCount())return `<div class="bar">${pinnedStatusHtml()}${textBar()}<div class="cats">${catButtonsHtml()}</div>${searchBar('可连搜多种：大葱腐竹虾丸')}${countColumns()}</div><div id="rows">${countRows()}</div>${sharedPadHtml()}${dockHtml()}`;
  if(!canCount())return `<div class="card"><h1>请先打开订单</h1><p>打开已提交订单后，定稿前双方都可以修改库存和订货数量。</p><button class="primary" type="button" data-act="goto-order">去订单</button></div>`;
  try{ensureDraft();}catch(e){toast(e.message);}
  if(!draft)return `<div class="card">${backupStatusHtml()}<p>原内容仍保留。请下载备份后再处理，不要清除网站数据。</p></div>`;
@@ -1637,7 +1643,7 @@ function orderCats(){
 }
 function orderShell(head,dock){
  if(orderSearchOpen)return orderSearchHtml()+((canAmend()||amendLocked())?dock:'');
- return `<div class="bar">${pinnedStatusHtml(head)}${yellowBanner()}${textBar()}${orderCats()}${orderSearchEntry()}</div><div id="rows">${query?searchHits():orderPane()}</div>${keypad&&editId&&!textMode?orderPad():''}${dock}`;
+ return `<div class="bar">${pinnedStatusHtml(head)}${yellowBanner()}${textBar()}${orderCats()}${orderSearchEntry()}</div><div id="rows">${query?searchHits():orderPane()}</div>${sharedPadHtml()}${dock}`;
 }
 function orderPane(){
  const mine=warnings().filter(p=>Flow.catOf(p)===orderCat);
@@ -2107,7 +2113,7 @@ document.body.addEventListener('click',async e=>{
  if(!e.target.closest('.action-help'))document.querySelectorAll('.action-help[open]').forEach(el=>{el.open=false;});
  if(e.target.closest('input.plain,select[data-unit],[data-amend-qty],[data-amend-unit]'))return;
  const b=e.target.closest('[data-act]');
- if(!b){if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
+ if(!b){if(amendmentCell&&e.target.closest('#rows')&&!e.target.closest('.pad')){amendmentCell=null;render();return;}if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
  if(busy||b.disabled)return;
  const act=b.dataset.act;
  if(actSkipped()&&(act==='open'||act==='edit'||act==='speak-product'||act==='hot-find'||act==='clear-find'||act==='cancel-find'))return;
@@ -2126,8 +2132,19 @@ document.body.addEventListener('click',async e=>{
     amendment=null;loadAmendment(order);reconcileAmendment(order);render();return;
    }
    if(act==='amend-open'||act==='amend-name'){
-    amendmentCell=id;render();const input=document.querySelector('[data-amend-qty]');if(input){input.focus();input.select();}
+    blurFind();amendmentCell=id;amendReplace=true;render();
     productSpeech.speak(Flow.largeName(product(id)),e);return;
+   }
+   if(act==='amend-close'){amendmentCell=null;render();return;}
+   if(act==='amend-key'){
+    const input=app.querySelector('[data-amend-qty]'),key=b.dataset.key;
+    if(!input||input.dataset.amendQty!==amendmentCell)return;
+    let raw=amendReplace?'':input.value;
+    if(key==='del')raw=raw.slice(0,-1);
+    else if(key==='.'){if(raw.includes('.'))return;raw=(raw||'0')+'.';}
+    else if(/^\d$/.test(key)&&raw.length<16)raw+=key;else return;
+    amendReplace=false;input.value=raw;
+    setAmendment(amendmentCell,raw,currentAmendment().changes[amendmentCell]?.unit??order.units[amendmentCell]);return;
    }
    if(act==='amend-zero'){setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendmentCell=null;render();return;}
    if(act==='amend-save'){await saveAmendments();return;}
@@ -2243,7 +2260,7 @@ document.body.addEventListener('click',async e=>{
 });
 document.body.addEventListener('input',e=>{
  const id=e.target.dataset?.amendQty;
- if(id){setAmendment(id,e.target.value,currentAmendment()?.changes[id]?.unit??order.units[id]);return;}
+ if(id){amendReplace=false;setAmendment(id,e.target.value,currentAmendment()?.changes[id]?.unit??order.units[id]);return;}
  if(e.target.classList.contains('plain')){
   clearKeySelection();
   if(orderStageWriting){toast('正在确认订单状态，请稍后修改');render();return;}

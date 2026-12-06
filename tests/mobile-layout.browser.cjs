@@ -198,7 +198,7 @@ function assertCompactOrder(g,width){
       });
       const result=await geometry();
       assert.ok(result.visible>=3&&result.active,JSON.stringify(result));
-      if(h===956)assert.equal(result.compact,false);
+      assert.equal(result.compact,true);
       const other=await page.evaluate(()=>{
        const top=document.querySelector('.bar').getBoundingClientRect().bottom,bottom=document.querySelector('.pad').getBoundingClientRect().top;
        return [...document.querySelectorAll('#rows .line:not(.on) [data-act="open"][data-field="qty"]')].find(el=>{const r=el.getBoundingClientRect();return r.top>=top&&r.bottom<=bottom;})?.dataset.id;
@@ -271,19 +271,23 @@ function assertCompactOrder(g,width){
       await page.locator('[data-act="amend-name"]').first().click();
       const input=page.locator('[data-amend-qty]');
       const original=await input.inputValue();assert.equal(await action('copy').isEnabled(),true);
-      await input.fill('2.125');
+      for(const key of '2.125')await page.locator('.amend-pad [data-key="'+key+'"]').click();
+      assert.equal(await input.inputValue(),'2.125');
       for(const name of ['copy','share','preview','export-copy','export-share'])assert.equal(await action(name).isDisabled(),true,name);
       assert.equal(await page.locator('textarea[aria-label="待发送订货文字"]').isVisible(),false);
       await input.fill(original);assert.equal(await action('export-copy').isEnabled(),true);
       await input.fill('2.125');
       await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('[data-act="amend-save"]').disabled);
       await context.setOffline(false);await page.waitForFunction(()=>!document.querySelector('[data-act="amend-save"]').disabled);
+      await action("amend-close").click();
       await page.locator('[data-act="ordercat"][data-cat="cn"]').click();
       await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await action('amend-zero').click();
       assert.match(await action('amend-save').textContent(),/2 项/);assert.equal(await action('copy').isDisabled(),true);
       await action('open-order-search').click();await page.locator('#find').fill('鸡精');
-      await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await input.fill('4.5');
+      await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();for(const key of '4.5')await page.locator('.amend-pad [data-key="'+key+'"]').click();
+      assert.equal(await page.locator('#find').inputValue(),'鸡精');
       assert.match(await action('amend-save').textContent(),/2 项/);
+      await action('amend-close').click();
       await page.evaluate(()=>window.__ccx.failNext=true);await action('amend-save').click();
       assert.match(await action('amend-save').textContent(),/重试/);
       await action('amend-save').click();
