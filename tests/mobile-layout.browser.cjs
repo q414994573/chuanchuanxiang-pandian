@@ -180,7 +180,8 @@ function assertCompactOrder(g,width){
      const g=await bounds(page);assertWidth(g,width);return {locked:mode==='finalized',picker:g.pickers.find(p=>p.id==='other:11'),networkReads:await page.evaluate(()=>window.__ccx.reads)};
     });
     if(mode==='draft'&&width===375){
-     for(const [w,h] of [[393,660],[393,760],[440,956]])await runCase(`keyboard fits selectable rows at ${w}x${h}`,async()=>{
+     for(const [w,h] of [[393,660],[393,760],[393,852],[440,820],[440,956]])await runCase(`keyboard fits selectable rows at ${w}x${h}`,async()=>{
+      await page.locator('.banner').evaluate(b=>{b.textContent='川川香';Object.assign(b.style,{display:'',height:'37px'});});
       await page.setViewportSize({width:w,height:h});
       await page.evaluate(()=>window.__ccx.setup('editor','draft'));
       await page.locator('[data-tab="count"]').click();
@@ -197,19 +198,44 @@ function assertCompactOrder(g,width){
       });
       const result=await geometry();
       assert.ok(result.visible>=3&&result.active,JSON.stringify(result));
-      if(w===440)assert.equal(result.compact,false);
+      if(h===956)assert.equal(result.compact,false);
       const other=await page.evaluate(()=>{
        const top=document.querySelector('.bar').getBoundingClientRect().bottom,bottom=document.querySelector('.pad').getBoundingClientRect().top;
        return [...document.querySelectorAll('#rows .line:not(.on) [data-act="open"][data-field="qty"]')].find(el=>{const r=el.getBoundingClientRect();return r.top>=top&&r.bottom<=bottom;})?.dataset.id;
       });
       assert.ok(other);await page.locator(`[data-act="open"][data-field="qty"][data-id="${other}"]`).click();await settle(page);
       assert.ok((await geometry()).active);
+      console.log('Measured keyboard row visibility',w,h,JSON.stringify(result));
       await page.locator('.pad [data-act="close"]').click();await settle(page);
       assert.equal(await page.locator('body.compact-keyboard').count(),0);
       await page.setViewportSize({width,height:932});
       return result;
      });
     }
+    if(mode==='draft'&&width===375)await runCase('native keyboard viewport shrinks and recovers without changing the field',async()=>{
+     await page.evaluate(()=>window.__ccx.setup('owner','draft'));
+     await page.locator('[data-tab=count]').click();
+     await page.locator('#rows [data-act=open][data-field=stock]').nth(5).click();
+     await page.locator('.pad [data-mode=text]').click();
+     const input=page.locator('#rows input.plain');
+     await input.fill('7');await settle(page);
+     await page.evaluate(()=>{
+      Object.defineProperty(visualViewport,'height',{configurable:true,value:335});
+      visualViewport.dispatchEvent(new Event('resize'));
+     });
+     await settle(page);
+     assert.equal(await page.locator('body.compact-keyboard').count(),1);
+     const visible=await page.evaluate(()=>{
+      const top=document.querySelector('.bar').getBoundingClientRect().bottom;
+      return [...document.querySelectorAll('#rows .line')].filter(el=>{const r=el.getBoundingClientRect();return r.top>=top-1&&r.bottom<=335;}).length;
+     });
+     assert.ok(visible>=3,'native viewport should show three full items: '+visible);
+     assert.equal(await input.inputValue(),'7');
+     assert.equal(await input.evaluate(el=>document.activeElement===el),true);
+     await page.evaluate(()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'));});await settle(page);
+     assert.equal(await page.locator('body.compact-keyboard').count(),0);
+     return {visible};
+    });
     if(mode==='finalized'&&width===375){
      await runCase('order audit: a delayed clipboard fallback must recheck a newer shared order',async()=>{
       await page.evaluate(()=>{

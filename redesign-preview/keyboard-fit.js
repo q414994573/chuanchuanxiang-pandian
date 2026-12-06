@@ -32,7 +32,8 @@
   const start = Math.max(0, Math.min(index-1,rows.length-3));
   const group = rows.slice(start,start+3);
   const bar = app.querySelector('.bar');
-  const barBottom = () => bar ? Math.max(top,parseFloat(getComputedStyle(bar).top)||0)+bar.offsetHeight : top;
+  const bannerHeight = document.querySelector('.banner')?.offsetHeight || 0;
+  const barBottom = () => bar ? Math.max(top,bannerHeight)+bar.offsetHeight : top;
   const availableBottom = () => Math.min(bottom,pad?.getBoundingClientRect().top ?? bottom);
   const first = group[0], last = group[group.length-1];
   const height = last.getBoundingClientRect().bottom-first.getBoundingClientRect().top;
