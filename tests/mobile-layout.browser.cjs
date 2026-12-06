@@ -69,7 +69,7 @@ window.__ccx={copied:[],shared:[],reads:0,
   };
   this.failNext=false;loadAmendment(order);render();
  },
- state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
+ paint(){render();},state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
  holdNewFinal(){
   const nextOrder=C.clone(order);
   nextOrder.revision++;nextOrder.mutationId='re-finalized';nextOrder.quantities['cn:9']=4500;
@@ -237,6 +237,21 @@ function assertCompactOrder(g,width){
      return {visible};
     });
     if(mode==='finalized'&&width===375){
+     for(const scenario of ['decimal-repaint','invalid','skip-reedit','offline-edit','identity-switch','revert']){
+      await runCase('independent '+scenario,async()=>{
+       await page.evaluate(()=>window.__ccx.enableAmend('editor'));
+       const buttons=page.locator('#rows [data-act=amend-open]'),id=await buttons.first().getAttribute('data-id');
+       await buttons.first().click();const input=page.locator('[data-amend-qty]');
+       const press=async str=>{for(const k of str)await page.locator('.pad [data-key="'+k+'"]').click();};
+       const save=page.locator('[data-act=amend-save]'),close=page.locator('[data-act=amend-close]'),copy=page.locator('[data-act=copy]');
+       if(scenario==='decimal-repaint'){await press('1.0');assert.equal(await input.inputValue(),'1.0');await page.evaluate(()=>window.__ccx.paint());await press('5');assert.equal(await input.inputValue(),'1.05');await close.click();await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),1050);}
+       if(scenario==='invalid'){await press('2.1234');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}
+       if(scenario==='skip-reedit'){await page.locator('[data-act=amend-zero]').click();await press('3');assert.equal(await input.inputValue(),'3');await close.click();await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
+       if(scenario==='offline-edit'){await context.setOffline(true);try{await press('3');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}finally{await context.setOffline(false);}await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
+       if(scenario==='identity-switch'){await press('2');await buttons.first().click();await press('4');await close.click();assert.match(await save.innerText(),/2 项/);await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),2000);}
+       if(scenario==='revert'){await press('2');await close.click();await page.locator('[data-act=amend-open][data-id="'+id+'"]').click();await press('1');await close.click();assert.equal(await save.count(),0);assert.equal(await copy.isEnabled(),true);}
+      });
+     }
      await runCase('order audit: a delayed clipboard fallback must recheck a newer shared order',async()=>{
       await page.evaluate(()=>{
        window.__ccx.enableAmend('owner');

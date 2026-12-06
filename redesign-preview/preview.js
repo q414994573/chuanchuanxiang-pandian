@@ -522,6 +522,10 @@ async function restoreBackupFile(file){
 let amendment = null;
 let amendmentCell = null;
 let amendReplace = false;
+// Keep the operator's spelling (e.g. 1.0) until the cell closes, even when
+// its numeric value matches the confirmed quantity and the diff is empty.
+let amendInput = null;
+function liveAmendInput(a,id){return a && amendmentCell===id && amendInput?.owner===a && amendInput.id===id ? amendInput : null;}
 function amendmentPad(){
  if(!amendmentCell||!canAmend())return '';
  return '<div class="pad amend-pad"><div class="padbar"><button type="button" data-act="amend-zero" data-id="'+E(amendmentCell)+'">本次不订</button><button type="button" class="fold" data-act="amend-close">⌄ 收起</button></div>'+keysHtml().replaceAll('data-act="key"','data-act="amend-key"')+'</div>';
@@ -589,9 +593,10 @@ function amendConflict(id,c){
 function setAmendment(id,raw,unit){
  const a=currentAmendment();
  if(!a||!canAmend()||a.saving||!product(id))return;
+ const editing=liveAmendInput(a,id);if(editing)editing.raw=raw;
  if(a.changes[id]?.raw===raw&&a.changes[id]?.unit===unit)return;
  a.requestId=null;
- const base=a.changes[id]?.base||confirmedAmount(id);
+ const base=a.changes[id]?.base||editing?.base||confirmedAmount(id);
  const value=amendAmount(raw),now=confirmedAmount(id);
  if((value===now.amount||raw===''&&now.amount===0)&&unit===now.unit)delete a.changes[id];
  else a.changes[id]={base,raw,unit};
@@ -620,7 +625,7 @@ function amendmentSummary(){
 }
 function amendmentEditor(p){
  const a=currentAmendment(),c=a?.changes[p.id],now=confirmedAmount(p.id);
- const value=c?c.raw:C.textQuantity(now.amount),unit=c?c.unit:now.unit;
+ const value=liveAmendInput(a,p.id)?.raw??(c?c.raw:C.textQuantity(now.amount)),unit=c?c.unit:now.unit;
  const disabled=a?.saving?'disabled':'';
  if(amendmentCell!==p.id)return '<button type="button" class="num" data-act="amend-open" data-id="'+E(p.id)+'" aria-label="'+E(p.name+' 订货数量')+'" '+disabled+'>'+E(value||'—')+E(unit)+'</button>';
  const choices=C.units.choices[p.id];
@@ -1030,7 +1035,7 @@ function selectUnit(id,which,value){
 }
 document.body.addEventListener('change',e=>{
  const id=e.target.dataset?.amendUnit;
- if(id){setAmendment(id,currentAmendment()?.changes[id]?.raw??C.textQuantity(order.quantities[id]),e.target.value);return;}
+ if(id){setAmendment(id,liveAmendInput(currentAmendment(),id)?.raw??currentAmendment()?.changes[id]?.raw??C.textQuantity(order.quantities[id]),e.target.value);return;}
  if(!e.target.dataset?.unit||releaseLocked)return;
  try{if(busy)throw Error('正在保存，请稍后再选择');interactionFeedback.play(e);selectUnit(e.target.dataset.unit,e.target.dataset.field,e.target.value);}
  catch(err){toast(err.message);render();}
@@ -2132,7 +2137,7 @@ document.body.addEventListener('click',async e=>{
     amendment=null;loadAmendment(order);reconcileAmendment(order);render();return;
    }
    if(act==='amend-open'||act==='amend-name'){
-    blurFind();amendReplace=/^\d+(?:\.\d{1,3})?$/.test(qtyOf(id));amendmentCell=id;render();
+    blurFind();amendReplace=/^\d+(?:\.\d{1,3})?$/.test(qtyOf(id));amendmentCell=id;amendInput={owner:a,id,raw:qtyOf(id),base:a.changes[id]?.base||confirmedAmount(id)};render();
     productSpeech.speak(Flow.largeName(product(id)),e);return;
    }
    if(act==='amend-close'){amendmentCell=null;render();return;}
