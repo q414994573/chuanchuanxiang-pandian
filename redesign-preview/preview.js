@@ -1575,7 +1575,7 @@ function countHtml(){
  if(!canCount())return `<div class="card"><h1>请先打开订单</h1><p>打开已提交订单后，定稿前双方都可以修改库存和订货数量。</p><button class="primary" type="button" data-act="goto-order">去订单</button></div>`;
  try{ensureDraft();}catch(e){toast(e.message);}
  if(!draft)return `<div class="card">${backupStatusHtml()}<p>原内容仍保留。请下载备份后再处理，不要清除网站数据。</p></div>`;
- return `<div class="bar">${pinnedStatusHtml()}${countNotice()}<div class="cats">${catButtonsHtml()}</div>${textBar()}<div class="gap-actions"><button class="gap ${allSeen()?'primary':''}" type="button" data-act="next-gap">${allSeen()?'看订单':'下一个没盘的'}</button>${draft.scope&&!allSeen()?'<button class="gap" aria-pressed="'+onlyMissing+'" data-act="scope-filter">只显示没盘的 · '+catalog().filter(p=>!seen(p.id)).length+'</button>':''}</div>${searchBar('可连搜多种：大葱腐竹虾丸')}${countColumns()}</div><div id="rows">${countRows()}</div>${keypad&&!textMode?countPad():''}`;
+ return `<div class="bar">${pinnedStatusHtml()}${countNotice()}<div class="cats">${catButtonsHtml()}</div>${textBar()}<div class="gap-actions"><button class="gap ${allSeen()?'primary':''}" type="button" data-act="next-gap">${allSeen()?'看订单':'下一个没盘的'}</button>${draft.scope?'<button class="gap" aria-pressed="'+onlyMissing+'" data-act="scope-filter">只显示没盘的 · '+catalog().filter(p=>!seen(p.id)).length+'</button>':''}</div>${searchBar('可连搜多种：大葱腐竹虾丸')}${countColumns()}</div><div id="rows">${countRows()}</div>${keypad&&!textMode?countPad():''}`;
 }
 function catButtonsHtml(){
  const counts=query&&(draft||sharedCount())?Flow.searchHitCounts(sharedCount()?catalog():draft.catalog,matchesSearch):null;
@@ -2137,10 +2137,10 @@ document.body.addEventListener('click',async e=>{
  if(actSkipped()&&(act==='open'||act==='edit'||act==='speak-product'||act==='hot-find'||act==='clear-find'||act==='cancel-find'))return;
  try{
   if(act==='scope-backup'){if(!canCount()||!member)return;const k=b.dataset.key;if(!k.startsWith(KEY+':before-shared:'))return;const v=localStorage.getItem(k);if(!v)throw Error('副本不存在');const a=document.createElement('a'),u=URL.createObjectURL(new Blob([v],{type:'application/json'}));a.href=u;a.download='川川香-保留副本.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);return;}
-  if(act==='scope-adjust'||act==='scope-new'){const adjust=act==='scope-adjust';setup84={adjust,id:draft?.id,date:adjust?draft.date:today(),scope:adjust?[...draft.scope]:defaults84(today()),manual:false};render();return;}
+  if(act==='scope-adjust'||act==='scope-new'){const adjust=act==='scope-adjust';setup84={adjust,id:draft?.id,original:adjust?JSON.stringify(draft.scope):null,date:adjust?draft.date:today(),scope:adjust?[...draft.scope]:defaults84(today()),manual:false};render();return;}
   if(act==='scope-cancel'){setup84=null;render();return;}
   if(act==='scope-start'){const f=setup84;if(!f?.scope.length||!/^\d{4}-\d{2}-\d{2}$/.test(f.date))return;
-   if(f.adjust){requirePeerDraft();if(draft.id!==f.id)throw Error('当前单已更换');const removed=draft.catalog.filter(p=>draft.scope.includes(Flow.catOf(p))&&!f.scope.includes(Flow.catOf(p))&&(draft.items[p.id].decision!=='pending'||draft.items[p.id].quantity||draft.deferred?.[p.id]));if(removed.length&&!confirm('移出范围将清除 '+removed.length+' 项本单决定，包括 '+removed.slice(0,3).map(p=>p.name).join('、')+'。确定？'))return;for(const p of removed){Core().edit(draft,p.id,'decision','pending');if(draft.seen)delete draft.seen[p.id];if(draft.deferred)delete draft.deferred[p.id];}draft.scope=[...f.scope];draft.contentVersion++;persistLocal();await peerSave();}
+   if(f.adjust){requirePeerDraft();if(draft.id!==f.id||JSON.stringify(draft.scope)!==f.original)throw Error('当前单或范围已更换，请重新打开范围选择');const removed=draft.catalog.filter(p=>draft.scope.includes(Flow.catOf(p))&&!f.scope.includes(Flow.catOf(p))&&(draft.items[p.id].decision!=='pending'||draft.items[p.id].quantity||draft.deferred?.[p.id]));if(removed.length&&!confirm('移出范围将清除 '+removed.length+' 项本单决定，包括 '+removed.slice(0,3).map(p=>p.name).join('、')+'。确定？'))return;for(const p of removed){Core().edit(draft,p.id,'decision','pending');if(draft.seen)delete draft.seen[p.id];if(draft.deferred)delete draft.deferred[p.id];}draft.scope=[...f.scope];draft.contentVersion++;persistLocal();await peerSave();if(cloudConflict||peerDirty())throw Error('范围保存在本机，云端尚未确认，请查看同步提示');}
    else{busy=true;await peerNewBlank(f);}setup84=null;render();return;}
   if(act==='scope-filter'){onlyMissing=!onlyMissing;render();return;}
   if(act==='scope-skip'){requirePeerDraft();const p=draft.catalog[pos];Core().edit(draft,p.id,'decision','skip');markSeen(p.id,true);nextCell();if(moduleEnd)closePad();return;}
@@ -2223,7 +2223,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='draft-archive'){busy=true;await openPeerArchive(b.dataset.id);return;}
   if(act==='draft-archive-close'){peerArchiveDetail=null;render();return;}
   if(act==='draft-archive-download'){downloadPeerArchive();return;}
-  if(act==='peer-remote'){await peerUseRemote();return;}
+  if(act==='peer-remote'){busy=true;await peerUseRemote();return;}
   if(act==='backup-retry'&&peerEnabled){if(!peerApi)throw Error('共享连接尚未建立，请保留本机备份并刷新重试');if(!peerBase){await peerStart();return;}peerConflict='';cloudConflict=false;await peerSave();return;}
   if(act==='backup-retry'){if(localBlocked||localConflict){toast('请先下载备份，再重新打开页面读取已保存版本');return;}saveLocalEnvelope();cloudReady=false;await pullDraft();return;}
   if(act==='backup-remote'){if(!confirm('将先保留一份本机恢复副本，再读取云端草稿。继续吗？'))return;await pullDraft(true);return;}
@@ -2286,7 +2286,7 @@ document.body.addEventListener('click',async e=>{
 });
 document.body.addEventListener('input',e=>{
  const id=e.target.dataset?.amendQty;
- if(id){amendReplace=false;setAmendment(id,e.target.value,currentAmendment()?.changes[id]?.unit??order.units[id]);return;}
+ if(id){amendReplace=false;e.target.classList.remove('replace-value');e.target.classList.add('append-value');setAmendment(id,e.target.value,currentAmendment()?.changes[id]?.unit??order.units[id]);return;}
  if(e.target.classList.contains('plain')){
   clearKeySelection();
   if(orderStageWriting){toast('正在确认订单状态，请稍后修改');render();return;}
