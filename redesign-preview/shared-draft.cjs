@@ -12,6 +12,13 @@ function merge(base,local,remote){
  next.date=choose('日期',base.date,local.date,remote.date);
  for(const p of base.catalog){
   const id=p.id;
+  if(base.scope||local.scope||remote.scope){
+   // A quantity decision and its hold flag describe one choice. Combining
+   // concurrent, different choices can silently revive a hold or cancel an order.
+   const choice=d=>[d.items[id].quantity,d.items[id].unit,d.items[id].decision,!!d.deferred?.[id]];
+   const a=choice(base),b=choice(local),c=choice(remote);
+   if(!eq(a,b)&&!eq(a,c)&&!eq(b,c))conflicts.push(id+':订货决定');
+  }
   for(const keys of [['stock','stockUnit','stockStatus'],['quantity','unit','decision'],['physical','acknowledged','processed']]){
    const pick=d=>keys.map(k=>d.items[id][k]??null);
    const values=choose(id+':'+keys[0],pick(base),pick(local),pick(remote));

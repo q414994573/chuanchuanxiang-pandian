@@ -75,5 +75,37 @@ try{
  await a.save(lastHead,complete);const toFinalize=await a.read();complete.status='reviewed';complete.reviewedAt=new Date().toISOString();const done=await b.finalize(toFinalize,complete);
  const archiveCount=(await a.archives()).records.length;const finalBlank=await a.newBlank(Core.create(source,'2026-10-26','count-final-blank'),done);
  assert.equal(finalBlank.draft.items['kr:43'].stock,'');assert.equal((await oa.read(done.orderId)).orderStage,'finalized');assert.equal((await a.archives()).records.length,archiveCount);
+ // Normal shelf work, two separate signed-in clients, and the exact saved order after a fridge check.
+ const shelf=Core.create(source,'2026-12-07','count-scoped-shelf-two-members');
+ shelf.scope=['drinks'];shelf.seen={};shelf.deferred={};
+ const ids=shelf.catalog.filter(p=>Core.inScope(shelf,p)).map(p=>p.id);
+ assert.equal(ids.length,5);
+ const record=await a.newBlank(shelf,finalBlank),af=structuredClone(record.draft),bf=structuredClone(record.draft);
+ function decide(d,id,qty){delete d.deferred[id];d.seen[id]=true;Core.edit(d,id,qty?'quantity':'decision',qty||'skip');}
+ function hold(d,id){d.deferred[id]=true;d.seen[id]=false;d.items[id].processed=false;}
+ decide(af,ids[0],'');hold(af,ids[1]);decide(bf,ids[2],'1.05');hold(bf,ids[3]);decide(bf,ids[4],'');
+ await Promise.all([a.save(record,af),b.save(record,bf)]);
+ const atFridge=await b.read(),saved=(await a.read()).draft;
+ assert.deepEqual(saved.items,atFridge.draft.items);assert.deepEqual(ids.filter(id=>saved.deferred[id]),[ids[1],ids[3]]);
+ assert.equal(Object.values(saved.items).filter(r=>r.decision==='skip').length,2);
+ const premature=structuredClone(saved);premature.status='reviewed';assert.equal(Core.validate(premature,source),false);
+ const left=structuredClone(saved),right=structuredClone(saved);decide(left,ids[1],'');decide(right,ids[3],'2');
+ await Promise.all([a.save(atFridge,left),b.save(atFridge,right)]);
+ const ready2=await a.read(),conflictingA=structuredClone(ready2.draft),conflictingB=structuredClone(ready2.draft);
+ hold(conflictingA,ids[0]);decide(conflictingB,ids[0],'4');
+ await a.save(ready2,conflictingA);
+ await assert.rejects(b.save(ready2,conflictingB),e=>e.code==='shared/conflict');
+ const resolve=await b.read(),resolved=structuredClone(resolve.draft);assert.equal(resolved.deferred[ids[0]],true);decide(resolved,ids[0],'');
+ const sync=await b.save(resolve,resolved),review=structuredClone(sync.draft);
+ for(const p of review.catalog.filter(p=>Core.inScope(review,p)))Core.finish(review,p.id,review.items[p.id].decision==='skip');
+ review.status='reviewed';const archived=await b.finalize(sync,review);
+ const [oaRead,obRead]=await Promise.all([oa.read(archived.orderId),ob.read(archived.orderId)]);
+ assert.deepEqual(oaRead.quantities,obRead.quantities);
+ assert.deepEqual(ids.map(id=>oaRead.quantities[id]),[0,0,1050,2000,0]);
+ assert.equal(Object.values(oaRead.quantities).filter(q=>q>0).length,2);
+ const afterReopen=await a.reopen(archived);
+ assert.equal(afterReopen.stage,'draft');assert.equal((await ob.read(archived.orderId)).orderStage,'pending');
+ assert.deepEqual(ids.map(id=>afterReopen.draft.items[id].decision),['skip','skip','order','order','skip']);
+ console.log('PASS v88 two members: shelf, fridge revisit, explicit conflict, finalized quantities and reopen');
  console.log('PASS equal roles, singleton race, independent-cell merge, same-cell conflict, stale finalization, atomic finalize/reopen, legacy bypass denied, anonymous/disabled denied, history preserved, new blank atomic archives, archive tamper denied, stale and concurrent new blank protected');
 }finally{await env.cleanup();}

@@ -28,3 +28,17 @@ for(const [name,a,b,set,get] of fields)for(const mode of ['local-only','remote-o
  }
  assert.equal(JSON.stringify([base,local,remote]),before,'merge must not mutate any input');
 });
+for(const initial of ['empty','one','skip','hold'])for(const left of ['one','two','skip','hold'])for(const right of ['one','two','skip','hold']){
+ test('scoped same-product decision conflict matrix '+[initial,left,right].join('/'),()=>{
+  const d=make(),id='other:20';d.scope=['drinks'];d.deferred={};d.seen={};
+  function edit(d,v){const r=d.items[id];if(v==='empty')return;
+   if(v==='hold'){d.deferred[id]=true;d.seen[id]=false;r.processed=false;return;}
+   delete d.deferred[id];d.seen[id]=true;
+   if(v==='skip')Core.edit(d,id,'decision','skip');else Core.edit(d,id,'quantity',v==='one'?'1':'2');
+  }
+  edit(d,initial);const l=clone(d),r=clone(d);edit(l,left);edit(r,right);
+  if(left!==right&&left!==initial&&right!==initial){assert.throws(()=>Shared.merge(d,l,r),e=>e.code==='shared/conflict');return;}
+  const selected=left===initial?r:l,m=Shared.merge(d,l,r);
+  assert.deepEqual([m.items[id].decision,m.items[id].quantity,!!m.deferred[id]],[selected.items[id].decision,selected.items[id].quantity,!!selected.deferred[id]]);
+ });
+}

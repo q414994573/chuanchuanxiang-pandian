@@ -92,3 +92,11 @@
 ## v87 发布及回退
 
 v86 回退点为 53e656c9d71ea2a6a25d463833be923ac8bef6a3。恢复界面代码和资源版本号即可；同一份草稿仍可读取，无需回退或改写门店数据。工作分支 work/v87-count-next-pending，正式发布后同一提交在 work/v87-live 回归。通过 GitHub Actions 的 Complete regression 和 Pages 部署记录区分测试完成和正式发布。实体 iPhone 的手感和声音不计作自动测试。
+
+### v87 正式验收
+
+程序版本 ec0b1a204e9354430c20197caa2e51e2b88498d7 通过[上线前完整回归](https://github.com/q414994573/chuanchuanxiang-pandian/actions/runs/47840903739)、[页面部署](https://github.com/q414994573/chuanchuanxiang-pandian/actions/runs/47844098718)和[上线后完整回归](https://github.com/q414994573/chuanchuanxiang-pandian/actions/runs/47844247507)。发布前程序检查 16,779 项、订货流程 19 项、双浏览器 5,196 项及云端模拟器 7 组。七个现网资源逐字节核对一致。另核对七种商品目录的 70 张模拟单、280 份供应商文字、4,016 行订货商品。
+
+## v88 发布及回退
+
+保留分支 backup/v87-before-inventory-audit，指向 ec0b1a204e9354430c20197caa2e51e2b88498d7。程序与既有云端草稿和历史订单相容。无需迁移或重写 Firebase 门店数据。更新只改变网页、共同草稿合并及测试。工作分支 work/v88-inventory-flow，正式部署核对后在 work/v88-live 复跑同一提交。还原程序不能使用覆盖门店单据或重置数据库的方式。

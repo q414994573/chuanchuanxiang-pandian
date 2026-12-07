@@ -4,12 +4,43 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 let prelude=fs.readFileSync(path.join(__dirname,'mobile-workflow.browser.cjs'),'utf8').split('(async()=>{\n const browser=')[0];
 prelude=prelude.replace(' state(){return {screen,',String.raw`
  scopedSetup(role){
-  this.setup(role,'draft');
+  window.history.replaceState(null,'','/ordering/');this.setup(role,'draft');onlyMissing=onlyHeld=false;
   draft=Core().create(source,'2026-12-07','count-v87-isolated');
   draft.scope=['drinks'];draft.seen={};screen='count';viewCat='drinks';onlyMissing=false;
   pos=draft.catalog.findIndex(p=>Core().inScope(draft,p));field='qty';
-  peerBase={...peerBase,localId:draft.id,draft:C.clone(draft)};peerLatest=peerBase;
+  peerBase={...peerBase,localId:draft.id,orderId:draft.id,draft:C.clone(draft)};peerLatest=peerBase;
   saveLocalEnvelope();render();return catalog().map(p=>p.id);
+ },
+ allGoods(role,full){
+  this.scopedSetup(role);onlyHeld=onlyMissing=false;draft.scope=['kr','cn','other','drinks'];
+  const notes={};const held=['kr:43','cn:9','other:8','other:20'];
+  for(const [ix,p] of draft.catalog.entries()){
+   const r=draft.items[p.id];if(!r.unit)r.unit=p.id==='cn:45'?'봉':'세트';
+   notes[p.id]={name:p.name,unit:r.unit,qty:full?String(ix+1)+'.05':'',cat:['other:18','other:19','other:20','other:21','other:22'].includes(p.id)?'drinks':p.cat};
+   if(full)Core().edit(draft,p.id,'quantity',notes[p.id].qty);
+   else if(held.includes(p.id)){
+    if(p.id==='cn:9')Core().edit(draft,p.id,'quantity','7');
+    draft.deferred={...draft.deferred,[p.id]:true};
+   }else if(ix%3!==0)Core().edit(draft,p.id,'decision','skip');
+  }
+  peerBase={...peerBase,draft:C.clone(draft)};peerLatest=peerBase;viewCat='kr';pos=0;saveLocalEnvelope();
+  this.scopedFinalApi();if(full)yellowOnly=true;return {notes,held};
+ },
+ reloadShelf(){const current=peerBase;draft=null;onlyHeld=onlyMissing=false;loadLocal();peerBase=current;peerLatest=current;keypad=false;screen='count';query='';render();},
+ scopedPeer(id,value){
+  const next=C.clone(peerBase);
+  if(value==='hold'){next.draft.deferred=next.draft.deferred||{};next.draft.deferred[id]=true;next.draft.seen[id]=false;}
+  else{delete (next.draft.deferred||{})[id];Core().edit(next.draft,id,value?'quantity':'decision',value||'skip');next.draft.seen[id]=true;}
+  next.revision++;peerReceive(next);
+ },
+ scopedFinalApi(){
+  peerApi.amend=()=>{throw Error('unexpected amendment');};
+  peerApi.finalize=async(base,reviewed)=>{
+   const payload=C.submission(reviewed,Core(),source);
+   this.finalOrder={...payload,id:reviewed.id,revision:1,orderStage:'finalized',updatedByName:member.name};
+   return {...base,orderId:reviewed.id,stage:'finalized',revision:base.revision+1,draft:C.clone(reviewed)};
+  };
+  api.read=async()=>C.clone(this.finalOrder);render();
  },
  scopedState(){
   return {active:keypad?draft.catalog[pos].id:null,all:allSeen(),missing:catalog().filter(p=>!seen(p.id)).map(p=>p.id),
@@ -44,7 +75,63 @@ const spec=String.raw`
    await key('2');await act('next');s=await read();assert.equal(s.all,true);assert.equal(s.outside,true);
    assert.deepEqual(s.states,[['skip','',false],['skip','',false],['order','1.05',false],['order','2',false],['skip','',false]]);
    assert.deepEqual(ids.map(id=>s.cached[id].quantity),['','','1.05','2','']);assert.equal(await page.locator('#rows .line').count(),0);
-  });}finally{await context.close();}
+  });
+  await runCase(role+' '+width+' peer edits, correct live gaps, confirmation and exact supplier clipboard',async()=>{
+   const ids=await page.evaluate(role=>{const x=window.__ccx,ids=x.scopedSetup(role);x.scopedFinalApi();return ids;},role);
+   const act=x=>page.locator('[data-act="'+x+'"]').click(),open=i=>page.locator('[data-act=open][data-field=qty][data-id="'+ids[i]+'"]').click();
+   const other=(i,v)=>page.evaluate(([id,v])=>window.__ccx.scopedPeer(id,v),[ids[i],v]);
+   await open(0);await other(1,'');await other(3,'2');
+   assert.match(await page.locator('[data-act=scope-filter]').innerText(),/3$/);
+   assert.match(await page.locator('[data-act=jumpcat][data-cat=drinks]').innerText(),/2\/5/);
+   await act('next');if(await page.locator('[data-act=close]').count())await act('close');await open(2);await act('defer');if(await page.locator('[data-act=close]').count())await act('close');
+   await page.locator('[data-tab=order]').click();
+   assert.match(await page.locator('[data-draft-progress]').innerText(),/已盘 3\/5.*1 项未盘.*1 项待定/);
+   assert.equal(await page.locator('[data-act=confirm]').count(),0);assert.equal(await page.locator('[data-act=copy]:enabled').count(),0);
+   await act('review-gap');await act('next');if(await page.locator('[data-act=close]').count())await act('close');
+   await page.locator('[data-tab=order]').click();assert.match(await page.locator('[data-act=review-gap]').innerText(),/剩余 1 项/);
+   await act('review-gap');await page.locator('[data-act=key][data-key="3"]').click();await act('next');if(await page.locator('[data-act=close]').count())await act('close');
+   await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=review-gap]').count(),0);
+   await act('confirm');await page.locator('[data-act=ordercat][data-cat=drinks]').click();
+   await page.locator('[data-act=copy]').click();
+   const actual=await page.evaluate(()=>window.__ccx.copied.at(-1));
+   const expected=await page.evaluate(ids=>{const o=window.__ccx.finalOrder,d=JSON.parse(o.snapshot);
+    return {q:ids.map(id=>o.quantities[id]),units:ids.map(id=>o.units[id]),names:ids.map(id=>d.catalog.find(p=>p.id===id).name),done:d.status,extra:Object.values(o.quantities).filter(q=>q>0).length};},ids);
+   assert.equal(expected.done,'reviewed');assert.equal(expected.extra,2);
+   assert.equal(expected.q[0],0);assert.equal(expected.q[1],0);assert.equal(expected.q[3],2000);
+   const third=expected.q.indexOf(3000);assert.ok(third===2||third===4);
+   const chosen=ids.map((_,i)=>i).filter(i=>i===third||i===3);
+   assert.equal(actual,'12/7 천천향 주문\n'+chosen.map(i=>expected.names[i]+' '+(i===third?'3':'2')+expected.units[i]).join('\n'));
+  });
+  await runCase(role+' '+width+' collect all four categories of holds and preserve tentative edits after reload',async()=>{
+   const {held}=await page.evaluate(role=>window.__ccx.allGoods(role,false),role);
+   const act=x=>page.locator('[data-act="'+x+'"]').click();
+   const list=()=>page.locator('#rows .line .who').evaluateAll(ns=>ns.map(n=>n.dataset.id));
+   await act('scope-held');assert.deepEqual(await list(),held);assert.match(await page.locator('#rows').innerText(),/全部分类/);
+   await page.locator('[data-act=open][data-field=qty][data-id="cn:9"]').click();await page.locator('[data-act=key][data-key="8"]').click();await act('close');
+   assert.deepEqual(await list(),held);
+   await page.evaluate(()=>window.__ccx.reloadShelf());await page.locator('[data-tab=order]').click();
+   await act('scope-held');assert.deepEqual(await list(),held);
+   await page.locator('[data-act=open][data-field=qty][data-id="kr:43"]').click();
+   await act('next');await act('next');await act('next');await act('next');
+   assert.equal((await list()).length,0);assert.match(await page.locator('#rows').innerText(),/全部分类都没有待定商品/);
+   await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=confirm]').count(),0);
+  });
+  await runCase(role+' '+width+' no omissions: 147 unique goods in order, supplier preview, clipboard and share',async()=>{
+   const {notes}=await page.evaluate(role=>window.__ccx.allGoods(role,true),role);
+   await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=copy]:enabled').count(),0);
+   await page.locator('[data-act=confirm]').click();const all=[];
+   for(const cat of ['kr','cn','other','drinks']){
+    await page.locator('[data-act=ordercat][data-cat="'+cat+'"]').click();
+    const expected=Object.entries(notes).filter(([id,p])=>p.cat===cat);
+    const rows=await page.locator('#rows .order').evaluateAll(ns=>ns.map(n=>n.dataset.id));assert.deepEqual(rows,expected.map(([id])=>id));all.push(...rows);
+    const lines='12/7 천천향 주문\n'+expected.map(([,p])=>p.name+' '+p.qty+p.unit).join('\n');
+    await page.locator('[data-act=preview]').click();assert.equal(await page.locator('textarea[readonly]').inputValue(),lines);
+    await page.locator('[data-act=export-copy]').click();await page.locator('[data-act=export-share]').click();
+    assert.deepEqual(await page.evaluate(()=>[window.__ccx.copied.at(-1),window.__ccx.shared.at(-1)]),[lines,lines]);
+   }
+   assert.equal(all.length,147);assert.equal(new Set(all).size,147);
+  });
+  }finally{await context.close();}
  }}finally{await browser.close();}
  report.passed=report.cases.filter(c=>c.pass).length;report.failed=report.cases.length-report.passed;
  fs.writeFileSync(path.join(outputDir,'scope-next-report.json'),JSON.stringify(report,null,2));

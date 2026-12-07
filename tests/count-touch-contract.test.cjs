@@ -57,3 +57,33 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
   assert.equal(h.run("draft.items[draft.catalog[pos].id].decision"),'pending');
  });
 }
+for(const role of ['owner','editor'])test(role+' scoped order search Next commits a blank product, while a direct row switch does not',()=>{
+ const h=setup(role,'drinks');
+ h.run("closePad();draft.scope=['drinks'];screen='order';orderCat='drinks';query='콜라';globalThis.found=orderNavigationCells();globalThis.one=found[0].id;globalThis.two=found[1].id;openOrderKey(one);openOrderKey(two);");
+ assert.equal(h.run('seen(one)'),false);
+ h.run('openOrderKey(one);advanceOrder()');
+ assert.equal(h.run('draft.items[one].decision'),'skip');assert.equal(h.run('seen(one)'),true);assert.equal(h.run('editId'),h.run('two'));
+});
+// This oracle follows the operator's decisions. It does not use the app's
+// progress, quantity formatting, merge or summary routines to predict a result.
+for(const role of ['owner','editor'])for(const route of ['count','order-search']){
+ const actions=['next','hold','enter','erase-and-leave','open-and-leave'];
+ for(const a of actions)for(const b of actions)test('shelf oracle '+[role,route,a,b].join('/'),()=>{
+  const h=setup(role,'drinks'),isCount=route==='count';
+  h.run("closePad();draft.scope=['drinks'];screen="+JSON.stringify(isCount?'count':'order')+";query='콜라';orderCat='drinks';globalThis.i=draft.catalog.findIndex(p=>p.id==='other:20');globalThis.one=draft.catalog[i].id;");
+  let decision='pending',held=false,q='';
+  for(const op of [a,b]){
+   h.run(isCount?'openCount(i,"qty")':'openOrderKey(one)');
+   const key=k=>(isCount?'typeKey':'typeOrderKey')+'('+JSON.stringify(k)+')',next=isCount?'nextCell()':'advanceOrder()';
+   if(op==='next'){h.run(next);decision=q?'order':'skip';held=false;}
+   if(op==='hold'){h.run('deferActive()');held=true;}
+   if(op==='enter'){h.run(key('4')+';'+next);decision='order';q='4';held=false;}
+   if(op==='erase-and-leave'){h.run(key('4')+';'+key('del')+';closePad()');decision='pending';q='';}
+   if(op==='open-and-leave')h.run('closePad()');
+   const actual=JSON.parse(h.run('JSON.stringify([draft.items[one].decision,draft.items[one].quantity,deferred(one),seen(one)])'));
+   assert.deepEqual(actual,[decision,q,held,decision!=='pending'&&!held]);
+   assert.equal(h.run("seenIn('drinks')"),decision!=='pending'&&!held?1:0);
+   assert.equal(h.run('catalog().length'),5);
+  }
+ });
+}
