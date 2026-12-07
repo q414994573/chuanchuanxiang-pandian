@@ -1,6 +1,8 @@
 """Read public Pages assets only. Compare the complete bytes with this checkout."""
 import concurrent.futures
+import email.utils
 import hashlib
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -34,7 +36,28 @@ def check(name):
     print('MISMATCH OR UNREACHABLE', name, flush=True)
     return False
 
+def check_clock():
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(BASE + 'ordering/firebase-config.json?clock=' + str(time.time_ns()),
+                                         method='HEAD', headers={'Cache-Control': 'no-cache'})
+            with urllib.request.urlopen(req, timeout=10) as res:
+                stamp = email.utils.parsedate_to_datetime(res.headers['Date']).timestamp()
+                age = int(res.headers.get('Age', 0))
+                if 0 <= age <= 5 and abs(stamp + age - time.time()) < 25:
+                    print('Public Pages clock verified', res.headers['Date'], 'age', age, flush=True)
+                    return True
+        except (OSError, TypeError, ValueError) as err:
+            print('Clock', type(err).__name__, flush=True)
+        if attempt < 3:
+            time.sleep(2)
+    return False
+
 if __name__ == '__main__':
+    if not check_clock():
+        raise SystemExit('No usable public server date')
+    if '--clock-only' in sys.argv:
+        raise SystemExit(0)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         checked = list(pool.map(check, ASSETS))
     print('Verified', sum(checked), 'of', len(checked))

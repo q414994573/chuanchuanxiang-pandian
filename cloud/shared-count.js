@@ -21,7 +21,12 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
   }
  }
  async function read(){return unpack(await getDocFromServer(head));}
- function watch(next,error){return onSnapshot(head,{includeMetadataChanges:true},s=>{if(!s.metadata.hasPendingWrites&&!s.metadata.fromCache)try{next(unpack(s));}catch(e){error(e);}},error);}
+ function watch(next,error,onCache){
+  return onSnapshot(head,{includeMetadataChanges:true},s=>{
+   if(s.metadata.fromCache){onCache?.();return;}
+   if(!s.metadata.hasPendingWrites)try{next(unpack(s));}catch(e){error(e);}
+  },error);
+ }
  async function start(candidate,expectedId=null){
   valid(candidate);if(candidate.status!=='draft')throw Error('新盘货必须是草稿');
   const mutationId=crypto.randomUUID();

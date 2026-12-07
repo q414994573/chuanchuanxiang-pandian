@@ -209,8 +209,15 @@ function peerReceive(record,force=false){
 }
 function peerSubscribe(epoch){
  if(peerStop)peerStop();
- watchFailure=null;
- peerStop=peerApi.watch(record=>{if(epoch===sessionEpoch)peerReceive(record);},e=>{if(epoch!==sessionEpoch)return;cloudPhase='failed';peerConflict=e.message;if(shopLive()){watchFailure={client:peerApi,epoch};wakeNeeded=true;updateSupplierNetworkNotes();}paintBackupStatus();});
+ watchFailure=null;cachedHead=null;
+ const client=peerApi;
+ peerStop=client.watch(record=>{
+  if(epoch!==sessionEpoch||peerApi!==client)return;
+  const recovered=cachedHead===client;cachedHead=null;peerReceive(record);
+  if(recovered)updateSupplierNetworkNotes();
+ },e=>{if(epoch!==sessionEpoch)return;cloudPhase='failed';peerConflict=e.message;if(shopLive()){watchFailure={client:peerApi,epoch};wakeNeeded=true;updateSupplierNetworkNotes();}paintBackupStatus();},()=>{
+  if(epoch===sessionEpoch&&client===peerApi&&shopLive()&&cachedHead!==client){cachedHead=client;updateSupplierNetworkNotes();}
+ });
 }
 async function openSharedSession(authEpoch){
       // Private cloud backups are read only on explicit request from History.
@@ -781,9 +788,10 @@ function supplierOrderSuperseded(){
  if(peerLatest.orderId!==order.id)return peerViewing;
  return peerLatest.stage!=='finalized'||Boolean(peerLatest.mutationId&&peerLatest.mutationId!==order.mutationId);
 }
-let wakeNeeded=false,wakeRead=null,wakeFailed=null,watchFailure=null;
+let wakeNeeded=false,wakeRead=null,wakeFailed=null,watchFailure=null,cachedHead=null;
 function wakeGate(){
  if(!peerEnabled||sample||!peerViewing||entryOrderId()||!peerApi||exportOffline())return '';
+ if(cachedHead===peerApi)return '暂时只读到本机缓存，正在核对门店当前单。';
  if(wakeRead?.client===peerApi&&wakeRead.epoch===sessionEpoch)return '正在核对门店当前共同单，核对后即可复制或分享。';
  if((wakeFailed?.client===peerApi&&wakeFailed.epoch===sessionEpoch)||(watchFailure?.client===peerApi&&watchFailure.epoch===sessionEpoch))return '未能核对当前共同单，请重试后再复制或分享。';
  return '';
@@ -799,6 +807,7 @@ function recheckOnReturn(){
    const [head]=await Promise.all([Promise.race([req.client.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('读取超时')),12000);})]),shopLive()?syncShopClock(true):Promise.resolve()]);
    if(req.epoch!==sessionEpoch||req.client!==peerApi||req!==wakeRead)return;
    if(!head)throw Error('未读到当前共同单');
+   if(cachedHead===req.client)cachedHead=null;
    if(watchFailure?.client===req.client&&watchFailure.epoch===req.epoch)peerSubscribe(req.epoch);
    if(shopLive()&&req.archive&&order?.id===req.archive&&!peerViewing&&!dirtyCount()){followCurrentEntry();peerViewing=true;peerBase=null;order=null;preparedExport=null;}
    if(peerViewing&&!entryOrderId())peerReceive(head,head.stage==='finalized'&&(!order||order.id!==head.orderId||order.mutationId!==head.mutationId));
@@ -839,7 +848,7 @@ function updateSupplierNetworkNotes(){
  if(canAmend()||amendLocked())refreshAmendmentControls();
  if(!order&&screen==='order'&&peerApi?.amend){const confirmBtn=document.querySelector('[data-act="confirm"]');if(confirmBtn)confirmBtn.disabled=busy||exportOffline();const note=document.querySelector('[data-confirm-network]');if(note)note.hidden=!exportOffline();}
  if(sample||order?.orderStage!=='finalized')return;
- const retry=document.querySelector('[data-act="wake-retry"]');if(retry)retry.hidden=!((wakeFailed||watchFailure)&&wakeGate()||shopLive()&&clockErr);
+ const retry=document.querySelector('[data-act="wake-retry"]');if(retry)retry.hidden=!((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&clockErr);
  for(const btn of document.querySelectorAll('[data-act="copy"],[data-act="share"],[data-act="preview"],[data-act="export-copy"],[data-act="export-share"]'))btn.disabled=!!dispatchBlock()||!!wakeGate()||amendLocked()||supplierOrderSuperseded();
  const note=document.querySelector('.order-export-note');
  if(note)note.textContent=finalizedSupplierNote();
@@ -1904,7 +1913,7 @@ function blockHtml(cat){
  const empty=yellowOnly&&changes.size?'这一块没有她改的。':'本分类暂无订货商品。';
  const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||!!dispatchBlock()||!!wakeGate()||supplierOrderSuperseded()||amendLocked());
  const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote():'定稿后可复制订货文字。'):'共同盘货草稿；任一方定稿后，双方都可复制、分享订货文字。';
- return `<div class="card"><p class="muted order-export-note" role="status" aria-live="polite">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+((wakeFailed||watchFailure)&&wakeGate()||shopLive()&&clockErr?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
+ return `<div class="card"><p class="muted order-export-note" role="status" aria-live="polite">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&clockErr?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
 }
 function searchHits(countView=false){
  return catalog().filter(p=>(!countView||query||Flow.catOf(p)===viewCat)&&matchesSearch(p)).map((p,i)=>{

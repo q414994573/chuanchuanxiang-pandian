@@ -99,3 +99,14 @@ test('a temporarily unreadable finalized order recovers through a foreground ref
  await assert.rejects(h.run("supplierExport('drinks')"));h.run('api.read=async()=>C.clone(mon.order);wakeNeeded=true');await h.run('recheckOnReturn()');await settle();
  assert.equal(h.run('order.date'),'2026-12-07');await h.run("supplierExport('drinks')");
 });
+test('Wi-Fi stays connected but Firebase serves only its cache; the same server version can unlock again',async()=>{
+ const {h,copies}=entry('editor');await start(h);h.run("peerApi.watch=(ok,bad,cache)=>{globalThis.server=ok;globalThis.cache=cache;return ()=>{};};peerSubscribe(sessionEpoch);supplierPreview('drinks');cache()");
+ assert.equal(h.ctx.navigator.onLine,true);await assert.rejects(h.run("deliverPrepared(false)"),/缓存/);assert.deepEqual(copies,[]);
+ h.run('server(sun.head)');await h.run("supplierExport('drinks')");assert.equal(copies.length,1);
+});
+test('two different finalized orders share a business date: an older detail arriving late never restores old text',async()=>{
+ const {h,copies}=entry('owner');await start(h,'sun');h.run("globalThis.late=null;api.read=id=>id===sun.order.id?new Promise(resolve=>globalThis.late=resolve):Promise.resolve(C.clone(mon.order));mon.head.date=mon.order.date=mon.head.draft.date=sun.order.date;");
+ const pending=h.run('openOrder(sun.order.id,true)');h.run('arrival(mon.head)');await settle();
+ await h.run("supplierExport('drinks')");assert.match(copies.at(-1),/5박스$/);
+ h.run('late(sun.order)');await pending;await h.run("supplierExport('drinks')");assert.match(copies.at(-1),/5박스$/);assert.equal(h.run('order.id'),'count-entry-07');
+});
