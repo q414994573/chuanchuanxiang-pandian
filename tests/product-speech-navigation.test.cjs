@@ -227,12 +227,12 @@ for(const role of ['owner','editor'])for(const mode of [modes.find(m=>m.name==='
 }
 
 for(const role of ['owner','editor'])for(const enabled of [true,false]){
- test('v85 scoped skip, destination, last row and scope controls '+role+'/'+enabled,async()=>{
+ test('v87 scoped blank Next, destination, last row and scope controls '+role+'/'+enabled,async()=>{
   const h=navSetup(modes.find(m=>m.name==='shared-count'),role,{enabled});
-  h.run("draft.scope=['cn']");h.open(firstId,'qty');await click(h,'scope-skip');
+  h.run("draft.scope=['cn'];Core().edit(draft,'cn:9','quantity','')");h.open(firstId,'qty');await click(h,'next');
   assert.equal(cursor(h).id,secondId);assert.equal(h.run('draft.items["cn:9"].decision'),'skip');
   assert.deepEqual(h.spoken.map(s=>s.name),enabled?[byId.get(secondId).name]:[]);assert.equal(h.tones.length,enabled?0:1);
-  h.end();h.open(countIds.at(-1),'qty');let n=h.tones.length;await click(h,'scope-skip');
+  h.end();h.open(countIds.at(-1),'qty');let n=h.tones.length;await click(h,'next');
   assert.equal(h.tones.length,n+1);assert.equal(h.spoken.length,Number(enabled));assert.equal(cursor(h).keypad,false);
   for(const act of ['scope-filter','scope-new','scope-cancel']){n=h.tones.length;await click(h,act);assert.equal(h.tones.length,n+1);}
  });

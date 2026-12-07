@@ -931,9 +931,9 @@ test('new blank rejects outstanding historical edits and preserves in-flight loc
  h.run(`peerEnabled=true;member={role:'owner'};peerBase={localId:draft.id,revision:4,stage:'draft',draft:C.clone(draft)};peerLatest=peerBase;peerApi={read:async()=>peerBase,newBlank:(next)=>new Promise(resolve=>globalThis.finishBlank=()=>resolve({localId:next.id,revision:5,stage:'draft',draft:next}))};`);
  const creating=h.run('peerNewBlank()');await new Promise(resolve=>setImmediate(resolve));h.run(`Core().edit(draft,'kr:43','stock','8');finishBlank()`);await assert.rejects(creating,/新建期间有新输入/);assert.equal(h.run(`draft.items['kr:43'].stock`),'8');assert.equal(h.run('cloudConflict'),true);
 });
-for(const role of ['owner','editor'])test('v84 '+role+' blank tap and keyboard Next both retain pending until explicit decision',()=>{
+for(const role of ['owner','editor'])test('v87 '+role+' tap leaves blank pending and keyboard Next explicitly skips it',()=>{
  const h=harness();h.run(`draft.scope=['kr'];draft.seen={};member={role:'${role}'};peerEnabled=false;pos=0;field='qty';openCount(0);openCount(1);nextCell();`);
- assert.equal(h.run('pos'),2);assert.equal(h.run('field'),'qty');assert.equal(h.run('seen(draft.catalog[0].id)||seen(draft.catalog[1].id)'),false);
+ assert.equal(h.run('pos'),2);assert.equal(h.run('field'),'qty');assert.equal(h.run('seen(draft.catalog[0].id)'),false);assert.equal(h.run('seen(draft.catalog[1].id)'),true);assert.equal(h.run('draft.items[draft.catalog[1].id].decision'),'skip');
  h.run("typeKey('1');typeKey('.');typeKey('0');typeKey('5');nextCell()");
  assert.equal(h.run('draft.items[draft.catalog[2].id].quantity'),'1.05');assert.equal(h.run('seen(draft.catalog[2].id)'),true);
  assert.equal(h.run('allSeen()'),false);assert.equal(h.run('catalog().length'),51);

@@ -957,7 +957,7 @@ function typeKey(key){
  try{Core().edit(draft,p.id,field==='stock'?'stock':'quantity',next);}catch(e){toast(e.message);return;}
  if(field==='stock'&&key!=='del')StockRepair.adoptEntered(draft,p.id,next);
  clearKeySelection();
- if(next&&!next.endsWith('.'))markSeen(p.id,!!draft.scope);
+ if(draft.scope ? Flow.isNumericQty(next)&&!!r.unit : next&&!next.endsWith('.'))markSeen(p.id,!!draft.scope);
  try{persistLocal();}finally{render();scrollActive();}
 }
 function writeCell(value,explicit=false){
@@ -983,7 +983,7 @@ function finishTyping(){
  const p=draft.catalog[pos],r=draft.items[p.id];
  const cur=field==='stock'?r.stock:r.quantity;
  if(cur==='.'||/^\d+\.$/.test(cur)){toast('数量还没写完');return false;}
- if(field==='qty'&&/^\d+(?:\.\d{1,3})?$/.test(cur)&&Number(cur)===0){Core().edit(draft,p.id,'quantity','');persistLocal();toast(draft.scope?'已留空，仍算未盘；确定不订请点“本次不订”':'订货写 0 不算订，留空就是不订');}
+ if(field==='qty'&&/^\d+(?:\.\d{1,3})?$/.test(cur)&&Number(cur)===0){Core().edit(draft,p.id,'quantity','');persistLocal();toast(draft.scope?'数量已留空':'订货写 0 不算订，留空就是不订');}
  return true;
 }
 function countNavigationCells(){
@@ -992,12 +992,31 @@ function countNavigationCells(){
 }
 function nextCell(direction=1){
  if(!draft||draft.status!=='draft')return;
+ const scopedNext=!!draft.scope&&direction>0;
+ if(scopedNext){
+  if(screen!=='count'||order||!keypad||field!=='qty'||orderStageWriting||!Core().inScope(draft,draft.catalog[pos]))return;
+  requirePeerDraft();
+ }
  if(!finishTyping()){textMode=false;keypad=true;render();scrollActive();return;}
  const cells=countNavigationCells(),at=cells.findIndex(c=>c.i===pos&&c.which===field),target=cells[at+direction];
  if(at<0)return;
- leaveCountCell();
- if(direction>0&&field==='qty'&&(!draft.scope||seen(draft.catalog[pos].id)))markSeen(draft.catalog[pos].id,true);
- if(!target){moduleEnd=direction>0&&!query;persistLocal();render();scrollActive();if(direction>0)toast('已到本列表最后一格');return;}
+ const id=draft.catalog[pos].id,r=draft.items[id];
+ if(scopedNext&&r.quantity.trim()){
+  if(!Flow.isNumericQty(r.quantity)){toast('请核对订货数量，或点待定');return;}
+  if(!r.unit.trim()){toast('请先选择订货单位，或点待定');return;}
+ }
+ if(leaveCountCell()===false)return;
+ if(scopedNext){
+  // Only the explicit forward key commits an empty scoped row. Tapping a
+  // different product, closing the pad, going back and finding gaps do not.
+  if(!r.quantity.trim()&&r.decision!=='skip')Core().edit(draft,id,'decision','skip');
+  markSeen(id,true);
+ }else if(direction>0&&field==='qty')markSeen(id,true);
+ if(!target){
+  moduleEnd=direction>0&&!query;
+  if(scopedNext){keypad=false;textMode=false;}
+  persistLocal();render();scrollActive();if(direction>0)toast(scopedNext?'已到本列表最后一项':'已到本列表最后一格');return;
+ }
  const previous=pos;
  pos=target.i;field=target.which;moduleEnd=false;
  captureEntered(true);persistLocal();if(previous!==pos)flushCloud();render();scrollActive();
@@ -1137,7 +1156,7 @@ function commitOrderEdit(){
  if(!editId)return;
  if(localSaveFailed)persistLocal();
  if(editRaw==='.'||/^\d+\.$/.test(editRaw||'')||order&&unfinishedOrderInput()){toast('数量还没写完');return false;}
- if(!order&&editField==='qty'&&/^\d+(?:\.\d{1,3})?$/.test(editRaw||'')&&Number(editRaw)===0){applyQty(editId,'');editRaw='';toast(draft.scope?'已留空，仍算未盘；确定不订请点“本次不订”':'订货写 0 不算订，留空就是不订');}
+ if(!order&&editField==='qty'&&/^\d+(?:\.\d{1,3})?$/.test(editRaw||'')&&Number(editRaw)===0){applyQty(editId,'');editRaw='';toast(draft.scope?'数量已留空':'订货写 0 不算订，留空就是不订');}
  const now=orderValue(editId,editField);
  const unitChanged=!order&&editField==='stock'&&editStockUnit!==null&&draft.items[editId].stockUnit!==editStockUnit;
  if(now!==editSnap||unitChanged){const p=product(editId);showUndo({where:'order',id:editId,field:editField,value:editSnap,...(!order&&editField==='stock'&&editStockUnit!==null?{stockUnit:editStockUnit}:{}),label:labelFor(p,editField,now)});}
@@ -1174,7 +1193,7 @@ function typeOrderKey(key){
   if(!order&&draft?.contentVersion!==previousVersion){editRaw=zero?'':next;clearKeySelection();render();scrollActive();}
   throw error;
  }
- if(zero){clearKeySelection();editRaw='';toast(draft.scope?'已留空，仍算未盘；确定不订请点“本次不订”':'订货写 0 不算订，留空就是不订');render();return;}
+ if(zero){clearKeySelection();editRaw='';toast(draft.scope?'数量已留空':'订货写 0 不算订，留空就是不订');render();return;}
  editRaw=next;clearKeySelection();
  render();scrollActive();
 }
@@ -1291,7 +1310,7 @@ function navigationButtons(shared){
  return `<div class="cell-navigation"><button class="go" type="button" data-act="${shared?'order-prev':'prev'}" ${at<=0?'disabled':''}>上一格</button><button class="go" type="button" data-act="${shared?'order-next':'next'}">下一格</button></div>`;
 }
 function countPad(){
- if(draft?.scope)return '<div class="pad"><div class="padbar"><button data-act="defer">待定</button><button data-act="scope-skip">本次不订</button><button class="fold" data-act="close">收起</button></div>'+undoHtml()+endNote('pad')+keysHtml()+navigationButtons(false).replace('上一格','上一项').replace('下一格','下一项')+'</div>';
+ if(draft?.scope)return '<div class="pad"><div class="padbar"><button data-act="defer">待定</button><button class="fold" data-act="close">收起</button></div>'+undoHtml()+endNote('pad')+keysHtml()+navigationButtons(false).replace('上一格','上一项').replace('下一格','下一项')+'</div>';
  return `<div class="pad">${padBar()}${undoHtml()}${endNote('pad')}${keysHtml()}${navigationButtons(false)}</div>`;
 }
 function orderPad(){
@@ -1520,10 +1539,6 @@ function activateProduct(b,event){
 }
 function productNavigationAction(b){
  switch(b.dataset.act){
-  case 'scope-skip':return ()=>{
-   requirePeerDraft();const p=draft.catalog[pos];Core().edit(draft,p.id,'decision','skip');markSeen(p.id,true);
-   const id=nextCell();if(moduleEnd)closePad();return id;
-  };
   case 'review-gap':return ()=>{
    screen='count';query='';const i=firstGap();if(i<0){render();return;}
    viewCat=Flow.catOf(draft.catalog[i]);return openCount(i,'stock');
@@ -2027,13 +2042,13 @@ function readPlain(){
  if(orderEditing()&&editId){
   try{
    if(value==='.'||/^\d+\.$/.test(value))throw Error('数量还没写完');
-   if(value==='0'&&editField==='qty'){applyQty(editId,'');editRaw='';toast(draft.scope?'已留空，仍算未盘；确定不订请点“本次不订”':'订货写 0 不算订，留空就是不订');}
+   if(value==='0'&&editField==='qty'){applyQty(editId,'');editRaw='';toast(draft.scope?'数量已留空':'订货写 0 不算订，留空就是不订');}
    else{applyOrderValue(editId,editField,value);editRaw=value;}
   }catch(e){toast(e.message);return false;}
   return true;
  }
  if(draft&&keypad){
-  if(field==='qty'&&value==='0'){writeCell('');toast(draft.scope?'已留空，仍算未盘；确定不订请点“本次不订”':'订货写 0 不算订，留空就是不订');}
+  if(field==='qty'&&value==='0'){writeCell('');toast(draft.scope?'数量已留空':'订货写 0 不算订，留空就是不订');}
   else writeCell(value);
  }
  return true;

@@ -29,3 +29,31 @@ for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks
   const h=setup(role,cat);h.run(`openCount(first,'stock');typeKey('0');openCount(target);`);assert.equal(h.run('seen(id)'),true);assert.equal(h.run('draft.items[id].stock'),'0');assert.equal(h.run('draft.items[id].quantity'),'');
  });
 }
+for(const role of ['owner','editor'])for(const cat of ['kr','cn','other','drinks']){
+ function start(){
+  const h=setup(role,cat);h.run("closePad();draft.scope=[viewCat];openCount(first,'qty')");return h;
+ }
+ test(role+'/'+cat+' scoped Next resolves deferred without replacing a positive quantity',()=>{
+  const h=start();h.run("typeKey('2');deferActive();openCount(first,'qty');closePad()");
+  assert.equal(h.run('deferred(id)'),true);assert.equal(h.run('seen(id)'),false);
+  h.run("openCount(first,'qty');nextCell()");assert.equal(h.run('seen(id)'),true);
+  assert.equal(h.run("draft.items[id].decision+'/'+draft.items[id].quantity"),'order/2');
+ });
+ test(role+'/'+cat+' scoped gap navigation and refresh leave a blank choice undecided',()=>{
+  const h=start();h.run("deferActive();openCount(first,'qty');productNavigationAction({dataset:{act:'next-gap'}})();closePad()");
+  const saved=JSON.parse(h.saved.get(h.run('KEY'))).draft,id=h.run('id');assert.equal(saved.deferred[id],true);assert.equal(saved.items[id].decision,'pending');
+  h.run("openCount(first,'qty');nextCell()");assert.equal(h.run('draft.items[id].decision'),'skip');assert.equal(h.run('deferred(id)'),false);
+ });
+ test(role+'/'+cat+' unfinished decimal, invalid amount or missing unit never become a skip',()=>{
+  const h=start();h.run("typeKey('.');nextCell()");assert.equal(h.run('pos'),h.run('first'));assert.equal(h.run('draft.items[id].quantity'),'0.');
+  assert.equal(h.run('seen(id)'),false);h.run("Core().edit(draft,id,'quantity','9000000');nextCell()");
+  assert.equal(h.run('pos'),h.run('first'));assert.equal(h.run('seen(id)'),false);
+  h.run("Core().edit(draft,id,'quantity','5');Core().edit(draft,id,'unit','');nextCell()");
+  assert.equal(h.run('seen(id)'),false);assert.equal(h.run('pos'),h.run('first'));assert.equal(h.run('draft.items[id].quantity'),'5');
+ });
+ test(role+'/'+cat+' blank Next respects sync conflict and does not count outside current scope',()=>{
+  const h=start();h.run("cloudConflict=true");assert.throws(()=>h.run("nextCell()"),/同步/);
+  assert.equal(h.run('draft.items[id].decision'),'pending');h.run("cloudConflict=false;pos=draft.catalog.findIndex(p=>!Core().inScope(draft,p));nextCell()");
+  assert.equal(h.run("draft.items[draft.catalog[pos].id].decision"),'pending');
+ });
+}
