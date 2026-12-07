@@ -29,6 +29,20 @@ const spec=String.raw`
   const result=await page.evaluate(()=>[window.__ccx.copied,window.__ccx.shared,window.tapReads]);
   const line='12/7 천천향 주문\n코카콜라 5박스';assert.deepEqual(result,[[line],[line],0]);assert.match(await page.locator('.shop-order-date').innerText(),/周一/);
  });
+ await runCase(role+' final review labels empty amounts without a unit and preserves the edit target and supplier text',async()=>{
+  await open(root,'mon','2026-12-07');await button.click();
+  assert.equal(await page.evaluate(()=>window.__ccx.copied.at(-1)),'12/7 천천향 주문\n코카콜라 5박스');
+  await page.locator('[data-tab=count]').click();await page.locator('[data-act=jumpcat][data-cat=drinks]').click();
+  const zero=page.locator('[data-act=amend-open][data-id="other:19"]'),one=page.locator('[data-act=amend-open][data-id="other:20"]');
+  assert.equal((await zero.innerText()).trim(),'未订');assert.equal((await one.innerText()).trim(),'5박스');
+  assert.match(await zero.getAttribute('aria-label'),/未订/);assert.ok((await zero.boundingBox()).height>=44);
+  const dim=zero.locator('.final-quantity-status');
+  assert.ok(await dim.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=15&&parseFloat(getComputedStyle(el).fontSize)<parseFloat(getComputedStyle(el.parentElement).fontSize)));
+  await zero.click();await page.locator('[data-amend-qty="other:19"]').waitFor({state:'visible'});
+  assert.equal(await page.locator('[data-amend-qty="other:19"]').inputValue(),'');
+  await page.locator('[data-act=amend-close]').click();
+  assert.equal((await zero.innerText()).trim(),'未订');
+ });
  await runCase(role+' on Monday a Sunday order is view-only until the desktop icon restores the current order',async()=>{
   await open(root,'sun','2026-12-07');assert.ok(await button.isDisabled());assert.match(await notice.innerText(),/周一.*周日/);
   await page.evaluate(()=>{window.__ccx.holdReturn();window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));});

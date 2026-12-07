@@ -54,7 +54,7 @@ def run(engine):
         if len(reports) == 1:
             data = json.loads(reports[0].read_text())
             entry.update(report=str(reports[0]), passed=data.get('passed'),
-                         failed=data.get('failed'), pageErrors=data.get('errors', []),
+                         failed=data.get('failed'), pageErrors=data.get('errors', []) + data.get('pageErrors', []),
                          browserVersion=data.get('browserVersion'))
         entry['ok'] = (code == 0 and entry['sourceUnchanged'] and len(reports) == 1
                        and isinstance(entry.get('passed'), int) and entry['passed'] > 0

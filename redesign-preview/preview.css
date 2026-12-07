@@ -294,3 +294,5 @@ body.compact-keyboard .bar{min-height:0}
 input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
 
 .gap-actions{display:flex;gap:6px}.gap-actions>.gap{flex:1}.compact-keyboard .bar .gap-actions{display:none}
+
+.final-quantity-status{color:#514a43;font-size:0.9375rem;font-weight:500;white-space:nowrap}

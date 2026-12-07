@@ -77,9 +77,15 @@ const scenarios=[
     await page.screenshot({path:path.join(output,'production-login.png')});
    }
    if(scenario.mode==='normal'){
+    // An old sample link must never select demo data at a production URL.
+    await page.goto('https://ccx.invalid/ordering/?sample=order');
+    await page.waitForFunction(()=>document.querySelector('#app')?.textContent.includes('请登录'));
+    assert.equal(new URL(page.url()).search,'');
+    assert.equal(await page.locator('.order .num').count(),0);
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),saved);
     for(const [width,height] of [[393,660],[440,956]]){
      await page.setViewportSize({width,height});
-     await page.goto('https://ccx.invalid/ordering/?sample=order');
+     await page.goto('https://ccx.invalid/redesign-preview/?test=1&sample=order');
      await page.locator('.order .num').first().click();
      await page.waitForFunction(()=>{
       const top=document.querySelector('.bar').getBoundingClientRect().bottom;
