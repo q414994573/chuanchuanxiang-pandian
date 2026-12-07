@@ -362,7 +362,7 @@ function scopeOf(){return order?currentProgressRecord()?.scope:draft?.scope;}
 function defaults84(date){const day=new Date(date+'T12:00:00Z').getUTCDay();return day===0?CATS.map(c=>c[0]):[1,3,5].includes(day)?['kr']:[];}
 function categories84(){const scope=scopeOf();return scope?CATS.filter(c=>scope.includes(c[0])):CATS;}
 function setupHtml84(){const f=setup84;if(!f)return '';const n=source.products.filter(p=>f.scope.includes(Flow.catOf(p))).length;return '<section class="card"><h2>'+ (f.adjust?'调整本单范围':'新建盘货')+'</h2><label>盘货日期<input id="scope-date" type="date" value="'+E(f.date)+'" '+(f.adjust?'disabled':'')+'></label><fieldset><legend>本次盘哪些货？</legend>'+CATS.map(([v,,name])=>'<label><input type="checkbox" data-scope-cat="'+v+'" '+(f.scope.includes(v)?'checked':'')+'> '+name+'</label>').join('')+'</fieldset><button data-act="scope-start" class="primary" '+(!n?'disabled':'')+'>'+(f.adjust?'保存范围':'开始盘货')+' · '+n+' 项</button><button data-act="scope-cancel">取消</button></section>';}
-document.body.addEventListener('change',e=>{if(!setup84)return;if(e.target.id==='scope-date'){setup84.date=e.target.value;if(!setup84.manual)setup84.scope=defaults84(setup84.date);render();}else if(e.target.dataset.scopeCat){setup84.manual=true;setup84.scope=CATS.filter(c=>c[0]===e.target.dataset.scopeCat?e.target.checked:setup84.scope.includes(c[0])).map(c=>c[0]);render();}});
+document.body.addEventListener('change',e=>{if(!setup84)return;if(e.target.id==='scope-date'){interactionFeedback.play(e);setup84.date=e.target.value;if(!setup84.manual)setup84.scope=defaults84(setup84.date);render();}else if(e.target.dataset.scopeCat){interactionFeedback.play(e);setup84.manual=true;setup84.scope=CATS.filter(c=>c[0]===e.target.dataset.scopeCat?e.target.checked:setup84.scope.includes(c[0])).map(c=>c[0]);render();}});
 function backupList84(){try{return Object.keys(localStorage).filter(k=>k.startsWith(KEY+':before-shared:')).sort().reverse().map(k=>'<button data-act="scope-backup" data-key="'+E(k)+'">下载保留副本 · '+E(new Date(Number(k.split(':').pop())).toLocaleString())+'</button>').join('');}catch{return '';}}
 function catalog(){return rawCatalog().filter(p=>!scopeOf()||scopeOf().includes(Flow.catOf(p))).map(p=>p.id==='kr:59'?{...p,name:'고추장(1kg)'}:p);}
 function rawCatalog(){if(order)return JSON.parse(order.snapshot).catalog;if(draft)return draft.catalog;return source.products.map(p=>({id:p.id,name:p.name,alias:p.alias||'',cat:p.cat,category:p.category,hasStock:!!p.hasStock,unit:p.unit||'',referenceStock:p.stock,referenceOrder:p.order}));}
@@ -1046,7 +1046,7 @@ function selectUnit(id,which,value){
 }
 document.body.addEventListener('change',e=>{
  const id=e.target.dataset?.amendUnit;
- if(id){setAmendment(id,liveAmendInput(currentAmendment(),id)?.raw??currentAmendment()?.changes[id]?.raw??C.textQuantity(order.quantities[id]),e.target.value);return;}
+ if(id){interactionFeedback.play(e);setAmendment(id,liveAmendInput(currentAmendment(),id)?.raw??currentAmendment()?.changes[id]?.raw??C.textQuantity(order.quantities[id]),e.target.value);return;}
  if(!e.target.dataset?.unit||releaseLocked)return;
  try{if(busy)throw Error('正在保存，请稍后再选择');interactionFeedback.play(e);selectUnit(e.target.dataset.unit,e.target.dataset.field,e.target.value);}
  catch(err){toast(err.message);render();}
@@ -1500,6 +1500,19 @@ function activateProduct(b,event){
 }
 function productNavigationAction(b){
  switch(b.dataset.act){
+  case 'scope-skip':return ()=>{
+   requirePeerDraft();const p=draft.catalog[pos];Core().edit(draft,p.id,'decision','skip');markSeen(p.id,true);
+   const id=nextCell();if(moduleEnd)closePad();return id;
+  };
+  case 'review-gap':return ()=>{
+   screen='count';query='';const i=firstGap();if(i<0){render();return;}
+   viewCat=Flow.catOf(draft.catalog[i]);return openCount(i,'stock');
+  };
+  case 'amend-open':case 'amend-name':return ()=>{
+   const a=currentAmendment(),id=b.dataset.id;if(!a||a.saving||!canAmend())return;
+   blurFind();amendReplace=/^\d+(?:\.\d{1,3})?$/.test(qtyOf(id));amendmentCell=id;
+   amendInput={owner:a,id,raw:qtyOf(id),base:a.changes[id]?.base||confirmedAmount(id)};render();return id;
+  };
   case 'next':return ()=>nextCell();
   case 'prev':return ()=>nextCell(-1);
   case 'order-next':return ()=>advanceOrder();
@@ -2136,51 +2149,6 @@ document.body.addEventListener('click',async e=>{
  const act=b.dataset.act;
  if(actSkipped()&&(act==='open'||act==='edit'||act==='speak-product'||act==='hot-find'||act==='clear-find'||act==='cancel-find'))return;
  try{
-  if(act==='scope-backup'){if(!canCount()||!member)return;const k=b.dataset.key;if(!k.startsWith(KEY+':before-shared:'))return;const v=localStorage.getItem(k);if(!v)throw Error('副本不存在');const a=document.createElement('a'),u=URL.createObjectURL(new Blob([v],{type:'application/json'}));a.href=u;a.download='川川香-保留副本.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);return;}
-  if(act==='scope-adjust'||act==='scope-new'){const adjust=act==='scope-adjust';setup84={adjust,id:draft?.id,original:adjust?JSON.stringify(draft.scope):null,date:adjust?draft.date:today(),scope:adjust?[...draft.scope]:defaults84(today()),manual:false};render();return;}
-  if(act==='scope-cancel'){setup84=null;render();return;}
-  if(act==='scope-start'){const f=setup84;if(!f?.scope.length||!/^\d{4}-\d{2}-\d{2}$/.test(f.date))return;
-   if(f.adjust){requirePeerDraft();if(draft.id!==f.id||JSON.stringify(draft.scope)!==f.original)throw Error('当前单或范围已更换，请重新打开范围选择');const removed=draft.catalog.filter(p=>draft.scope.includes(Flow.catOf(p))&&!f.scope.includes(Flow.catOf(p))&&(draft.items[p.id].decision!=='pending'||draft.items[p.id].quantity||draft.deferred?.[p.id]));if(removed.length&&!confirm('移出范围将清除 '+removed.length+' 项本单决定，包括 '+removed.slice(0,3).map(p=>p.name).join('、')+'。确定？'))return;for(const p of removed){Core().edit(draft,p.id,'decision','pending');if(draft.seen)delete draft.seen[p.id];if(draft.deferred)delete draft.deferred[p.id];}draft.scope=[...f.scope];draft.contentVersion++;persistLocal();await peerSave();if(cloudConflict||peerDirty())throw Error('范围保存在本机，云端尚未确认，请查看同步提示');}
-   else{busy=true;await peerNewBlank(f);}setup84=null;render();return;}
-  if(act==='scope-filter'){onlyMissing=!onlyMissing;render();return;}
-  if(act==='scope-skip'){requirePeerDraft();const p=draft.catalog[pos];Core().edit(draft,p.id,'decision','skip');markSeen(p.id,true);nextCell();if(moduleEnd)closePad();return;}
-  if(act==='review-gap'){
-   screen='count';query='';const gap=firstGap();if(gap>=0){viewCat=Flow.catOf(draft.catalog[gap]);openCount(gap,'stock');}else render();return;
-  }
-  if(act.startsWith('amend-')){
-   const a=currentAmendment(),id=b.dataset.id;if(!a||a.saving||!canAmend()&&!['amend-discard','amend-expand','amend-read','amend-drop-unread'].includes(act))return;
-   if(act==='amend-read'||act==='amend-drop-unread'){
-    if(!a.unread)return;
-    if(act==='amend-drop-unread'){
-     if(!confirm('放弃这台手机上无法读取的修改，使用云端已确认的订单？'))return;
-     try{sessionStorage.removeItem(a.key);}catch{toast('本机存储仍不可用，请保留页面后重试');return;}
-    }
-    amendment=null;loadAmendment(order);reconcileAmendment(order);render();return;
-   }
-   if(act==='amend-open'||act==='amend-name'){
-    blurFind();amendReplace=/^\d+(?:\.\d{1,3})?$/.test(qtyOf(id));amendmentCell=id;amendInput={owner:a,id,raw:qtyOf(id),base:a.changes[id]?.base||confirmedAmount(id)};render();
-    productSpeech.speak(Flow.largeName(product(id)),e);return;
-   }
-   if(act==='amend-close'){amendmentCell=null;render();return;}
-   if(act==='amend-key'){
-    const input=app.querySelector('[data-amend-qty]'),key=b.dataset.key;
-    if(!input||input.dataset.amendQty!==amendmentCell)return;
-    let raw=amendReplace?'':input.value;
-    if(key==='del')raw=raw.slice(0,-1);
-    else if(key==='.'){if(raw.includes('.'))return;raw=(raw||'0')+'.';}
-    else if(/^\d$/.test(key)&&raw.length<16)raw+=key;else return;
-    amendReplace=false;input.className="append-value";input.value=raw;
-    setAmendment(amendmentCell,raw,currentAmendment().changes[amendmentCell]?.unit??order.units[amendmentCell]);return;
-   }
-   if(act==='amend-zero'){if(id!==amendmentCell)return;setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendReplace=true;render();return;}
-   if(act==='amend-save'){await saveAmendments();return;}
-   if(['amend-discard','amend-mine','amend-theirs'].includes(act))a.requestId=null;
-   if(act==='amend-discard'){a.changes={};a.error='';a.expanded=false;amendmentCell=null;}
-   if(act==='amend-expand')a.expanded=!a.expanded;
-   if(act==='amend-theirs'){delete a.changes[id];a.error='';}
-   if(act==='amend-mine'&&a.changes[id]){a.changes[id].base=confirmedAmount(id);a.error='';}
-   rememberAmendment(a);render();return;
-  }
   if(act==='feedback-toggle'){
    const kind=b.dataset.kind;
    if(kind!=='sound'&&kind!=='vibration')return;
@@ -2203,6 +2171,43 @@ document.body.addEventListener('click',async e=>{
   // activation required by iPhone clipboard/share. It is not a saved signal.
   interactionFeedback.play(e);
   if(act==='feedback-test')return;
+  if(act==='scope-backup'){if(!canCount()||!member)return;const k=b.dataset.key;if(!k.startsWith(KEY+':before-shared:'))return;const v=localStorage.getItem(k);if(!v)throw Error('副本不存在');const a=document.createElement('a'),u=URL.createObjectURL(new Blob([v],{type:'application/json'}));a.href=u;a.download='川川香-保留副本.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);return;}
+  if(act==='scope-adjust'||act==='scope-new'){const adjust=act==='scope-adjust';setup84={adjust,id:draft?.id,original:adjust?JSON.stringify(draft.scope):null,date:adjust?draft.date:today(),scope:adjust?[...draft.scope]:defaults84(today()),manual:false};render();return;}
+  if(act==='scope-cancel'){setup84=null;render();return;}
+  if(act==='scope-start'){const f=setup84;if(!f?.scope.length||!/^\d{4}-\d{2}-\d{2}$/.test(f.date))return;
+   if(f.adjust){requirePeerDraft();if(draft.id!==f.id||JSON.stringify(draft.scope)!==f.original)throw Error('当前单或范围已更换，请重新打开范围选择');const removed=draft.catalog.filter(p=>draft.scope.includes(Flow.catOf(p))&&!f.scope.includes(Flow.catOf(p))&&(draft.items[p.id].decision!=='pending'||draft.items[p.id].quantity||draft.deferred?.[p.id]));if(removed.length&&!confirm('移出范围将清除 '+removed.length+' 项本单决定，包括 '+removed.slice(0,3).map(p=>p.name).join('、')+'。确定？'))return;for(const p of removed){Core().edit(draft,p.id,'decision','pending');if(draft.seen)delete draft.seen[p.id];if(draft.deferred)delete draft.deferred[p.id];}draft.scope=[...f.scope];draft.contentVersion++;persistLocal();await peerSave();if(cloudConflict||peerDirty())throw Error('范围保存在本机，云端尚未确认，请查看同步提示');}
+   else{busy=true;await peerNewBlank(f);}setup84=null;render();return;}
+  if(act==='scope-filter'){onlyMissing=!onlyMissing;render();return;}
+  if(act.startsWith('amend-')){
+   const a=currentAmendment(),id=b.dataset.id;if(!a||a.saving||!canAmend()&&!['amend-discard','amend-expand','amend-read','amend-drop-unread'].includes(act))return;
+   if(act==='amend-read'||act==='amend-drop-unread'){
+    if(!a.unread)return;
+    if(act==='amend-drop-unread'){
+     if(!confirm('放弃这台手机上无法读取的修改，使用云端已确认的订单？'))return;
+     try{sessionStorage.removeItem(a.key);}catch{toast('本机存储仍不可用，请保留页面后重试');return;}
+    }
+    amendment=null;loadAmendment(order);reconcileAmendment(order);render();return;
+   }
+   if(act==='amend-close'){amendmentCell=null;render();return;}
+   if(act==='amend-key'){
+    const input=app.querySelector('[data-amend-qty]'),key=b.dataset.key;
+    if(!input||input.dataset.amendQty!==amendmentCell)return;
+    let raw=amendReplace?'':input.value;
+    if(key==='del')raw=raw.slice(0,-1);
+    else if(key==='.'){if(raw.includes('.'))return;raw=(raw||'0')+'.';}
+    else if(/^\d$/.test(key)&&raw.length<16)raw+=key;else return;
+    amendReplace=false;input.className="append-value";input.value=raw;
+    setAmendment(amendmentCell,raw,currentAmendment().changes[amendmentCell]?.unit??order.units[amendmentCell]);return;
+   }
+   if(act==='amend-zero'){if(id!==amendmentCell)return;setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendReplace=true;render();return;}
+   if(act==='amend-save'){await saveAmendments();return;}
+   if(['amend-discard','amend-mine','amend-theirs'].includes(act))a.requestId=null;
+   if(act==='amend-discard'){a.changes={};a.error='';a.expanded=false;amendmentCell=null;}
+   if(act==='amend-expand')a.expanded=!a.expanded;
+   if(act==='amend-theirs'){delete a.changes[id];a.error='';}
+   if(act==='amend-mine'&&a.changes[id]){a.changes[id].base=confirmedAmount(id);a.error='';}
+   rememberAmendment(a);render();return;
+  }
   if(act==='backup-export'){backupRecovery();return;}
   if(act==='storage-inspect'){busy=true;await inspectStorage();return;}
   if(act==='storage-clean'){cleanStorage();return;}
