@@ -75,6 +75,7 @@ try{
  await a.save(lastHead,complete);const toFinalize=await a.read();complete.status='reviewed';complete.reviewedAt=new Date().toISOString();const done=await b.finalize(toFinalize,complete);
  const archiveCount=(await a.archives()).records.length;const finalBlank=await a.newBlank(Core.create(source,'2026-10-26','count-final-blank'),done);
  assert.equal(finalBlank.draft.items['kr:43'].stock,'');assert.equal((await oa.read(done.orderId)).orderStage,'finalized');assert.equal((await a.archives()).records.length,archiveCount);
+ {
  // Normal shelf work, two separate signed-in clients, and the exact saved order after a fridge check.
  const shelf=Core.create(source,'2026-12-07','count-scoped-shelf-two-members');
  shelf.scope=['drinks'];shelf.seen={};shelf.deferred={};
@@ -107,5 +108,6 @@ try{
  assert.equal(afterReopen.stage,'draft');assert.equal((await ob.read(archived.orderId)).orderStage,'pending');
  assert.deepEqual(ids.map(id=>afterReopen.draft.items[id].decision),['skip','skip','order','order','skip']);
  console.log('PASS v88 two members: shelf, fridge revisit, explicit conflict, finalized quantities and reopen');
+ }
  console.log('PASS equal roles, singleton race, independent-cell merge, same-cell conflict, stale finalization, atomic finalize/reopen, legacy bypass denied, anonymous/disabled denied, history preserved, new blank atomic archives, archive tamper denied, stale and concurrent new blank protected');
 }finally{await env.cleanup();}
