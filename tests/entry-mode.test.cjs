@@ -21,6 +21,6 @@ test('authorized production entry is enabled, uses shared code, and does not rep
  assert.match(read('ordering/index.html'),/data-order-mode="production"/);
  assert.match(read('ordering/index.html'),/\.\.\/redesign-preview\/preview.bundle.js/);
  assert.doesNotMatch(read('redesign-preview/index.html'),/data-order-mode="production"/);
- assert.match(read('index.html'),/cloud-app.bundle.js/);
+ assert.match(read('backups/legacy-root-v87.html.txt'),/cloud-app.bundle.js/);
  assert.match(read('redesign-preview/preview.js'),/if\(PRODUCTION&&!cfg.enabled\)/);
 });

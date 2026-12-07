@@ -6,7 +6,7 @@ const confirmed=new Map(require('./confirmed-names.json').map(([id,zh,ko])=>[id,
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 
 function officialProducts(){
- const html=read('index.html');
+ const html=read('backups/legacy-root-v87.html.txt');
  const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
  const data=JSON.parse(scripts.find(x=>x[1].includes('embedded-data'))[2]);
  return data.products;

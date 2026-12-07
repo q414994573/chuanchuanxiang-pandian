@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const root=path.join(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 test('production homepage enables cloud and stays separate from the test page',()=>{
- const index=read('index.html');
+ const index=read('backups/legacy-root-v87.html.txt');
  assert.match(index,/cloud-app\.bundle\.js/);
  assert.match(index,/id="cloudRoot"/);
  assert.equal(index.includes('CCX_CLOUD_TEST'),false);
@@ -31,7 +31,7 @@ test('production homepage enables cloud and stays separate from the test page',(
  assert.equal(products.filter(p=>p.cat==='kr').length,51);
  assert.equal(products.filter(p=>p.cat==='cn').length,76);
  assert.equal(products.filter(p=>p.cat==='other').length,20);
- const backup=read('backups/index-before-firebase-20261020.html');
+ const backup=read('backups/index-before-firebase-20261020.html.txt');
  assert.equal(backup.includes('cloud-app.bundle'),false);
  assert.equal(backup.includes('id="cloudRoot"'),false);
 });

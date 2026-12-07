@@ -8,7 +8,7 @@ prelude=prelude.replace(' state(){return {screen,',String.raw`
   draft=Core().create(source,'2026-12-07','count-v87-isolated');
   draft.scope=['drinks'];draft.seen={};screen='count';viewCat='drinks';onlyMissing=false;
   pos=draft.catalog.findIndex(p=>Core().inScope(draft,p));field='qty';
-  peerBase={...peerBase,localId:draft.id,orderId:draft.id,draft:C.clone(draft)};peerLatest=peerBase;
+  peerBase={...peerBase,localId:draft.id,orderId:draft.id,date:draft.date,draft:C.clone(draft)};peerLatest=peerBase;
   saveLocalEnvelope();render();return catalog().map(p=>p.id);
  },
  allGoods(role,full){
@@ -34,11 +34,14 @@ prelude=prelude.replace(' state(){return {screen,',String.raw`
   next.revision++;peerReceive(next);
  },
  scopedFinalApi(){
+  shopEpoch=sessionEpoch;
+  clockAnchor={epoch:sessionEpoch,ms:Date.parse(draft.date+'T03:00:00Z'),tick:clockTick(),slack:1000};clockErr=false;
+  peerApi.read=async()=>C.clone(peerLatest);
   peerApi.amend=()=>{throw Error('unexpected amendment');};
   peerApi.finalize=async(base,reviewed)=>{
    const payload=C.submission(reviewed,Core(),source);
-   this.finalOrder={...payload,id:reviewed.id,revision:1,orderStage:'finalized',updatedByName:member.name};
-   return {...base,orderId:reviewed.id,stage:'finalized',revision:base.revision+1,draft:C.clone(reviewed)};
+   this.finalOrder={...payload,id:reviewed.id,revision:1,orderStage:'finalized',mutationId:'test-v88-final',updatedByName:member.name};
+   return {...base,orderId:reviewed.id,date:reviewed.date,mutationId:'test-v88-final',stage:'finalized',revision:base.revision+1,draft:C.clone(reviewed)};
   };
   api.read=async()=>C.clone(this.finalOrder);render();
  },
