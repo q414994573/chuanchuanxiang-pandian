@@ -1,6 +1,6 @@
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {readFileSync} from 'node:fs';
-import {doc,setDoc} from 'firebase/firestore';
+import {doc,setDoc,getDocFromServer} from 'firebase/firestore';
 import assert from 'node:assert/strict';
 import {sharedCountStore} from '../cloud/shared-count.js';
 import Core from '../count-core.js';
@@ -35,6 +35,13 @@ try{
   const scopedFinal=await api.finalize(head,saved);assert.deepEqual(scopedFinal.draft.scope,['kr']);
   assert.equal(scopedFinal.draft.items[kr[0].id].quantity,'1.05');assert.equal(scopedFinal.draft.items['cn:3'].decision,'pending');
   const again=await api.reopen(scopedFinal);assert.deepEqual(again.draft.scope,['kr']);assert.equal(again.draft.items['cn:3'].decision,'pending');
+  const privateDraft=Core.create(JSON.parse(readFileSync('catalog-legacy.json')),'2026-10-21','count-private-old');
+  const bytes=JSON.stringify({draft:privateDraft});
+  await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await setDoc(doc(db,'liveCountDrafts','a'),{body:bytes});await setDoc(doc(db,'members','b'),{role:'editor',name:'同事',active:true});});
+  const ownerDb=env.authenticatedContext('a').firestore(),editorDb=env.authenticatedContext('b').firestore();
+  assert.equal((await getDocFromServer(doc(ownerDb,'liveCountDrafts','a'))).data().body,bytes);
+  await assert.rejects(getDocFromServer(doc(editorDb,'liveCountDrafts','a')),e=>e.code==='permission-denied');
+  for(const [db,id,name] of [[ownerDb,'a','大伟'],[editorDb,'b','同事']]){const current=await sharedCountStore(db,id,name,Core,source).read();assert.equal(current.date,'2026-12-07');assert.equal(current.revision,again.revision);assert.deepEqual(current.draft.scope,['kr']);}
   assert.equal(watchError,null);console.log('PASS 5 live-watch finalize/reopen/new-blank cycles with immediate result assertions and archives');
  }finally{stop();}
 }finally{await env.cleanup();}

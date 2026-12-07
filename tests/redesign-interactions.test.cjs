@@ -677,7 +677,7 @@ test('order search moves backward through editable cells and skips shared read-o
 test('peer roles share count rights and current draft status, keeping history open on updates',()=>{
  const h=harness();h.run(`peerEnabled=true;member={role:'owner'};peerApi={};peerBase={localId:draft.id,revision:1,stage:'draft',draft:C.clone(draft)};`);
  assert.equal(h.run('canCount()'),true);h.run(`member={role:'editor'}`);assert.equal(h.run('canCount()'),true);
- assert.match(h.run('currentStageText()'),/双方实时同步/);
+ assert.doesNotMatch(h.run('currentStageText()'),/双方实时同步/);h.run('cloudReady=true');assert.match(h.run('currentStageText()'),/共同盘货中/);
  h.run(`peerViewing=false;globalThis.before=C.clone(draft);globalThis.remote={...peerBase,revision:2,draft:C.clone(draft)};remote.draft.items['kr:43'].stock='8';peerReceive(remote)`);
  assert.equal(h.run(`draft.items['kr:43'].stock`),'');assert.equal(h.run('peerLatest.revision'),2);
 });
@@ -938,4 +938,17 @@ for(const role of ['owner','editor'])test('v84 '+role+' blank tap and keyboard N
  assert.equal(h.run('draft.items[draft.catalog[2].id].quantity'),'1.05');assert.equal(h.run('seen(draft.catalog[2].id)'),true);
  assert.equal(h.run('allSeen()'),false);assert.equal(h.run('catalog().length'),51);
  assert.deepEqual(JSON.parse(h.run("JSON.stringify([defaults84('2026-12-06'),defaults84('2026-12-07'),defaults84('2026-12-08')])")),[['kr','cn','other','drinks'],['kr'],[]]);
+});
+for(const role of ['owner','editor'])test('v86 clean login reads shared head without private restore or write '+role,async()=>{
+ const h=harness();h.run(`globalThis.head={localId:draft.id,date:draft.date,stage:'draft',revision:1404,draft:C.clone(draft)};draft=null;db={};user={uid:'fixture'};peerEnabled=true;member={role:'${role}'};peerApi={read:async()=>head,watch:()=>()=>{}};globalThis.sharedCountStore=()=>peerApi;pullDraft=()=>{throw Error('unexpected private read')};`);
+ await h.run('openSharedSession(sessionEpoch)');assert.equal(h.run('draft.id'),h.run('head.localId'));assert.equal(h.run('cloudPending'),false);
+ assert.match(h.run('entryHtml()'),/当前共同盘货/);assert.equal(h.run('moreHtml().includes("private-history-download")'),role==='owner');
+});
+test('v86 private archive download uses owner path and leaves live draft unchanged',async()=>{
+ const h=harness();h.run("user={uid:'a'};member={role:'owner'};db={};globalThis.raw=JSON.stringify(draft);globalThis.doc=(db,c,id)=>id;globalThis.getDocFromServer=async id=>{if(id!=='a')throw Error('wrong owner');return {exists:()=>true,data:()=>({body:JSON.stringify({draft}),pos:0,field:'qty'})}};globalThis.Blob=class {};globalThis.URL={createObjectURL:()=> 'backup'};document.createElement=()=>({click(){globalThis.download=this.download}})");
+ await h.run('privateHistory86()');assert.match(h.run('download'),/私人旧草稿/);assert.equal(h.run('JSON.stringify(draft)'),h.run('raw'));h.run("member.role='editor'");await assert.rejects(h.run('privateHistory86()'),/负责人/);
+});
+test('v86 refresh merges two offline/peer changes and resumes upload without opening private history',async()=>{
+ const h=harness();h.run(`peerEnabled=true;member={role:'owner',name:'测试'};user={uid:'a'};draft.date='2026-12-07';draft.scope=['kr'];peerSavedBase={localId:draft.id,date:draft.date,revision:7,stage:'draft',draft:C.clone(draft)};globalThis.head=C.clone(peerSavedBase);head.revision++;Core().edit(head.draft,'kr:6','quantity','3');Core().edit(draft,'kr:7','quantity','1.05');globalThis.sharedCountStore=()=>({read:async()=>head,watch:()=>()=>{},save:async(b,d)=>({...head,revision:9,draft:C.clone(d)})});pullDraft=()=>{throw Error('private restore forbidden')};`);
+ await h.run('openSharedSession(sessionEpoch)');assert.equal(h.run('cloudConflict'),false);assert.equal(h.run("draft.items['kr:7'].quantity"),'1.05');assert.equal(h.run("draft.items['kr:6'].quantity"),'3');await h.run('peerSave()');assert.equal(h.run('peerBase.revision'),9);assert.equal(h.run('cloudPending'),false);
 });
