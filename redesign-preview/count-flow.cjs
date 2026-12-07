@@ -101,6 +101,7 @@ function sheetRows(products) {
 // Reuse the original count-workflow progress rule in every view. Quantities,
 // inventory status and finalization are separate facts, not substitutes for seen.
 function progressSeen(record, id) {
+  if(record?.scope){const r=record.items?.[id];return !!r&&!record.deferred?.[id]&&(r.decision==="skip"||r.decision==="order"&&isNumericQty(r.quantity)&&!!r.unit);}
   return !!(record && record.seen && record.seen[id] && !record.deferred?.[id]);
 }
 

@@ -99,7 +99,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
    let changed=false;
    for(const {id,base,quantity,unit} of changes){
     const row=reviewed.items[id];
-    if(!row||!base)throw Error('商品不属于当前订单');
+    if(!row||!base||reviewed.scope&&!Core.inScope(reviewed,reviewed.catalog.find(p=>p.id===id)))throw Error('商品不属于当前订单');
     const amount=C.quantity(quantity),original=C.quantity(row.quantity);
     if(amount===original&&unit===row.unit)continue;
     if(original!==base.amount||row.unit!==base.unit)throw Shared.failure('同一商品已被修改，请核对双方数量');

@@ -907,8 +907,8 @@ test('both roles always have adjacent count shortcuts above date, with separate 
  const h=harness();h.run(`peerEnabled=true;user={uid:'same'};member={role:'owner',name:'成员'};`);
  for(const state of ['draft','reviewed']){
   h.run(`draft.status='${state}';member.role='owner'`);const a=h.run('moreHtml()');h.run(`member.role='editor'`);assert.equal(h.run('moreHtml()'),a);
-  assert.ok(a.indexOf('count-shortcuts')<a.indexOf('盘货日期'));assert.ok(a.indexOf('data-act="peer-current"')<a.indexOf('data-act="new-blank"'));
-  assert.match(a,/新建空白盘货/);assert.match(a,/未定稿内容会先确认并保留/);assert.equal((a.match(/data-act="new-blank"/g)||[]).length,1);assert.doesNotMatch(a,/作废与重新填写/);
+  assert.ok(a.indexOf('count-shortcuts')<a.indexOf('盘货日期'));assert.ok(a.indexOf('data-act="peer-current"')<a.indexOf('data-act="scope-new"'));
+  assert.match(a,/新建空白盘货/);assert.match(a,/未定稿内容会先确认并保留/);assert.equal((a.match(/data-act="scope-new"/g)||[]).length,1);assert.doesNotMatch(a,/作废与重新填写/);
  }
 });
 test('new blank confirmation can cancel without a cloud write',async()=>{
@@ -930,4 +930,12 @@ test('new blank rejects outstanding historical edits and preserves in-flight loc
  const h=harness();h.ctx.crypto={randomUUID:()=> 'blank-input'};h.ctx.confirm=()=>true;
  h.run(`peerEnabled=true;member={role:'owner'};peerBase={localId:draft.id,revision:4,stage:'draft',draft:C.clone(draft)};peerLatest=peerBase;peerApi={read:async()=>peerBase,newBlank:(next)=>new Promise(resolve=>globalThis.finishBlank=()=>resolve({localId:next.id,revision:5,stage:'draft',draft:next}))};`);
  const creating=h.run('peerNewBlank()');await new Promise(resolve=>setImmediate(resolve));h.run(`Core().edit(draft,'kr:43','stock','8');finishBlank()`);await assert.rejects(creating,/新建期间有新输入/);assert.equal(h.run(`draft.items['kr:43'].stock`),'8');assert.equal(h.run('cloudConflict'),true);
+});
+for(const role of ['owner','editor'])test('v84 '+role+' blank tap and keyboard Next both retain pending until explicit decision',()=>{
+ const h=harness();h.run(`draft.scope=['kr'];draft.seen={};member={role:'${role}'};peerEnabled=false;pos=0;field='qty';openCount(0);openCount(1);nextCell();`);
+ assert.equal(h.run('pos'),2);assert.equal(h.run('field'),'qty');assert.equal(h.run('seen(draft.catalog[0].id)||seen(draft.catalog[1].id)'),false);
+ h.run("typeKey('1');typeKey('.');typeKey('0');typeKey('5');nextCell()");
+ assert.equal(h.run('draft.items[draft.catalog[2].id].quantity'),'1.05');assert.equal(h.run('seen(draft.catalog[2].id)'),true);
+ assert.equal(h.run('allSeen()'),false);assert.equal(h.run('catalog().length'),51);
+ assert.deepEqual(JSON.parse(h.run("JSON.stringify([defaults84('2026-12-06'),defaults84('2026-12-07'),defaults84('2026-12-08')])")),[['kr','cn','other','drinks'],['kr'],[]]);
 });

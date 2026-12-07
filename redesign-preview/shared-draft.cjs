@@ -8,6 +8,7 @@ function merge(base,local,remote){
  if(!eq(base.catalog,local.catalog)||!eq(base.catalog,remote.catalog))throw failure('商品目录已改变，已停止自动合并');
  const next=copy(remote),conflicts=[];
  const choose=(path,a,b,c)=>{if(eq(b,a))return copyValue(c);if(eq(c,a)||eq(b,c))return copyValue(b);conflicts.push(path);return copyValue(c);};
+ if(base.scope||local.scope||remote.scope)next.scope=choose("盘货范围",base.scope,local.scope,remote.scope);
  next.date=choose('日期',base.date,local.date,remote.date);
  for(const p of base.catalog){
   const id=p.id;
@@ -27,5 +28,5 @@ function merge(base,local,remote){
  next.savedAt=local.savedAt;return next;
 }
 function copyValue(x){return x===undefined?undefined:copy(x);}
-function signature(d){if(!d)return '';return JSON.stringify([d.id,d.date,d.status,d.items,d.seen||{},d.stockText||{},d.ackWrong||{},d.deferred||{}]);}
+function signature(d){if(!d)return '';return JSON.stringify([d.id,d.date,d.scope||null,d.status,d.items,d.seen||{},d.stockText||{},d.ackWrong||{},d.deferred||{}]);}
 module.exports={merge,signature,failure};

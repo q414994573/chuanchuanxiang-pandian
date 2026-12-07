@@ -282,3 +282,15 @@ body.compact-keyboard .bar{min-height:0}
 .amend-editor input{width:4ch;min-width:1ch;flex:1;border:0;outline:0;color:inherit;background:transparent;font:inherit;text-align:right}
 .amend-editor select{width:auto;max-width:65%}
 .amend-pad .fold{margin-left:auto}
+
+.search-cell .num{font-size:18px;font-weight:700;color:var(--ink);min-height:44px;background:transparent;border:0}
+.amend-editor input.replace-value{background:#cfe4ff}
+.amend-editor .replace-value+.amend-caret{display:none}
+.qty-only :is(.count-columns,.line,.line.nostock,.line.search-hit){grid-template-columns:minmax(0,1fr) minmax(72px,25%)}
+.qty-only .hot-stock{display:none}
+.qty-only .gap{width:auto;min-height:44px}
+.qty-only .gap[aria-pressed=true]{color:white;background:var(--red)}
+#scope-date{max-width:100%;min-width:0}
+input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
+
+.gap-actions{display:flex;gap:6px}.gap-actions>.gap{flex:1}.compact-keyboard .bar .gap-actions{display:none}

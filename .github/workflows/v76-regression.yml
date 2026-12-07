@@ -1,7 +1,7 @@
 name: Complete regression
 on:
   push:
-    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit, work/v81-keyboard-fit, work/v81-published-regression, work/v82-unified-keypad, work/v82-published-regression, work/v83-decimal-audit]
+    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit, work/v81-keyboard-fit, work/v81-published-regression, work/v82-unified-keypad, work/v82-published-regression, work/v83-decimal-audit, work/v84-order-scope, work/v84-live]
 permissions:
   contents: read
 jobs:

@@ -28,6 +28,13 @@ try{
    assert.equal(head.localId,candidate.id,'newBlank must acknowledge new draft');assert.equal(head.revision,reopened.revision+1);
    assert.equal((await api.archive(reopened.orderId)).localId,reopened.localId);
   }
+  const scoped=Core.create(source,'2026-12-07','count-scope-transitions');scoped.scope=['kr'];head=await api.newBlank(scoped,head);
+  const saved=structuredClone(head.draft);const kr=saved.catalog.filter(p=>Core.inScope(saved,p));assert.equal(kr.length,51);
+  for(const p of kr){if(p===kr[0])Core.edit(saved,p.id,'quantity','1.05');Core.finish(saved,p.id,p!==kr[0]);}
+  head=await api.save(head,saved);saved.status='reviewed';saved.reviewedAt=new Date().toISOString();
+  const scopedFinal=await api.finalize(head,saved);assert.deepEqual(scopedFinal.draft.scope,['kr']);
+  assert.equal(scopedFinal.draft.items[kr[0].id].quantity,'1.05');assert.equal(scopedFinal.draft.items['cn:3'].decision,'pending');
+  const again=await api.reopen(scopedFinal);assert.deepEqual(again.draft.scope,['kr']);assert.equal(again.draft.items['cn:3'].decision,'pending');
   assert.equal(watchError,null);console.log('PASS 5 live-watch finalize/reopen/new-blank cycles with immediate result assertions and archives');
  }finally{stop();}
 }finally{await env.cleanup();}

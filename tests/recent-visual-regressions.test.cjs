@@ -1,4 +1,5 @@
 'use strict';
+const scopePins=require('./v84-scope-pins.json');
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p));
 const v77Approved=new Set(['redesign-preview/preview.js','redesign-preview/preview.bundle.js']);
@@ -10,7 +11,7 @@ for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
   continue;
  }
  if(v77Approved.has(file))continue; // These two files are intentionally changed by v77.
- test('v76 preserve unrelated production file '+file,()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),hash));
+ test('v76 preserve unrelated production file '+file,()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),scopePins[file]||hash));
 }
 test('v77 intentional production source changes retain approved scope',()=>{
  const js=read('redesign-preview/preview.js').toString();

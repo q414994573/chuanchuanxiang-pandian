@@ -25,11 +25,11 @@ const run=String.raw`
   const context=await browser.newContext({viewport:{width:430,height:932},isMobile:true,hasTouch:true});const page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));
   await page.route('**/*',r=>r.request().url()==='https://ccx.invalid/ordering/'?r.fulfill({contentType:'text/html',body:html}):r.abort());await page.goto('https://ccx.invalid/ordering/');
   await runCase(role+' '+mode+' new blank via visible button',async()=>{
-   await page.evaluate(({role,mode})=>window.__ccx.quotaSetup(role,mode),{role,mode});await page.locator('[data-act="new-blank"]').click();
+   await page.evaluate(({role,mode})=>window.__ccx.quotaSetup(role,mode),{role,mode});await page.locator('[data-act="scope-new"]').click();await page.locator("#scope-date").fill("2026-12-07");await page.locator('[data-act="scope-start"]').click();
    await page.waitForFunction(()=>window.__ccx.quotaState().calls===1);await settle(page);
    const state=await page.evaluate(()=>window.__ccx.quotaState()),toast=await page.locator('#toast').innerText();assert.equal(state.archives,1);
    if(mode==='all-writes'){assert.equal(state.failed,true);assert.ok(toast.includes('云端已新建'));assert.ok(toast.includes('本机保存失败'));assert.ok(!toast.includes('已打开新的共同盘货'));}
-   else{assert.equal(state.failed,false);assert.equal(state.id,state.saved);assert.equal(state.blank,true);assert.ok(toast.includes('已打开新的共同盘货'));if(mode==='native-full')assert.equal(state.quotaName,'QuotaExceededError');}
+   else{assert.equal(state.failed,false);assert.equal(state.id,state.saved);assert.equal(state.blank,true);assert.equal(await page.locator("[data-act=jumpcat]").count(),1);assert.equal(await page.locator("#rows .line").count(),51);assert.equal(await page.locator("#rows [data-field=stock]").count(),0);assert.ok(toast.includes('已打开新的共同盘货'));if(mode==='native-full')assert.equal(state.quotaName,'QuotaExceededError');}
   });await context.close();
  }}finally{await browser.close();}
  report.passed=report.cases.filter(c=>c.pass).length;report.failed=report.cases.length-report.passed;fs.writeFileSync(path.join(outputDir,'storage-quota-report.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({engine:report.engine,passed:report.passed,failed:report.failed,errors:report.errors}));if(report.failed||report.errors.length)process.exitCode=1;
