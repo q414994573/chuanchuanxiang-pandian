@@ -115,9 +115,18 @@ function peerKeepLocal(confirmed=null){
  }
 }
 function peerLocalToken(){return JSON.stringify([Shared.signature(draft),editId,editRaw,Auto.values(order||{})]);}
+function entryOrderId(){return new URLSearchParams(location.search).get('order');}
+function followCurrentEntry(){if(!entryOrderId())return;const url=new URL(location.href);url.searchParams.delete('order');historyReplace(url);}
 function peerReceive(record,force=false){
  if(record&&peerLatest&&record.revision<peerLatest.revision)return;
- peerLatest=record;if(!record||!peerViewing||peerFlight||peerRestoreFlight||cloudConflict&&!peerBase)return;
+ peerLatest=record;if(!record||peerFlight||peerRestoreFlight||cloudConflict&&!peerBase)return;
+ const pinned=entryOrderId();
+ if(pinned&&pinned!==record.orderId&&order?.id===pinned){
+  peerViewing=false;
+  if(!keypad&&!textMode)render();
+  return;
+ }
+ if(!peerViewing)return;
  if(!force&&peerBase?.revision===record.revision&&peerBase.localId===record.localId)return;
  try{
   let next=record.draft;
@@ -148,7 +157,7 @@ function peerReceive(record,force=false){
   }else{
    keypad=false;textMode=false;editId=null;editRaw=null;
    // The finalized order is read through the existing verified export path.
-   openOrder(record.orderId,false,order?.id===record.orderId).catch(e=>{status=e.message;render();});
+   if(!pinned||pinned===record.orderId)openOrder(record.orderId,!pinned,order?.id===record.orderId).catch(e=>{status=e.message;render();});
   }
   pos=Math.min(pos||0,draft.catalog.length-1);saveLocalEnvelope();
   // Replacing rows removes the native input and its composition/caret state.
@@ -165,9 +174,9 @@ function peerSubscribe(epoch){
 async function openSharedSession(authEpoch){
       // Private cloud backups are read only on explicit request from History.
       if(authEpoch!==sessionEpoch)return;
+      const requested=entryOrderId();
       peerApi=sharedCountStore(db,user.uid,member.name,Core(),source,MODE.test);await peerStart();
       if(authEpoch!==sessionEpoch)return;
-      const requested=new URLSearchParams(location.search).get('order');
       if(requested&&requested!==peerLatest?.orderId)await openOrder(requested);
       render();
 }
@@ -235,12 +244,12 @@ async function peerOpenCurrent(){
  if(readPlain()===false||commitOrderEdit()===false)return;
  if(dirtyCount()||peerDirty()&&cloudConflict)throw Error('请先保存或下载当前修改备份');
  await peerSave();if(peerDirty()||cloudConflict)throw Error('请先保存当前盘货修改');
- const token=peerLocalToken(),record=await peerApi.read();if(epoch!==sessionEpoch)return;if(token!==peerLocalToken())throw Error('读取期间内容发生变化，已保留当前输入，请重新打开');peerViewing=true;peerBase=null;order=null;peerReceive(record);screen=record?.stage==='finalized'?'order':'count';query='';render();
+ const token=peerLocalToken(),record=await peerApi.read();if(epoch!==sessionEpoch)return;if(token!==peerLocalToken())throw Error('读取期间内容发生变化，已保留当前输入，请重新打开');if(!record)throw Error('尚未读取当前共同单');followCurrentEntry();peerViewing=true;peerBase=null;order=null;peerReceive(record);screen=record?.stage==='finalized'?'order':'count';query='';render();
 }
 async function peerUseRemote(){
 
  const epoch=sessionEpoch,token=peerLocalToken(),offered=peerLatest?.localId;peerKeepLocal();
- const record=await peerApi.read();if(!record)throw Error('未读到共同盘货，已保留本机副本');if(epoch!==sessionEpoch)return;if(token!==peerLocalToken())throw Error('读取期间本机输入发生变化，已保留当前输入，请重新核对');if(offered&&record.localId!==offered||peerLatest?.revision>record.revision){if(!peerLatest||record.revision>=peerLatest.revision)peerLatest=record;paintBackupStatus();throw Error('盘货已变化，本机副本已保留，请核对日期后重新打开');}peerBase=null;peerSavedBase=null;cloudConflict=false;peerConflict='';peerViewing=true;peerReceive(record);
+ const record=await peerApi.read();if(!record)throw Error('未读到共同盘货，已保留本机副本');if(epoch!==sessionEpoch)return;if(token!==peerLocalToken())throw Error('读取期间本机输入发生变化，已保留当前输入，请重新核对');if(offered&&record.localId!==offered||peerLatest?.revision>record.revision){if(!peerLatest||record.revision>=peerLatest.revision)peerLatest=record;paintBackupStatus();throw Error('盘货已变化，本机副本已保留，请核对日期后重新打开');}followCurrentEntry();peerBase=null;peerSavedBase=null;cloudConflict=false;peerConflict='';peerViewing=true;peerReceive(record);
 }
 function orderKey(){return user?.uid&&order?KEY+':order-edit:'+user.uid+':'+order.id:null;}
 function editorRecord(){return editId&&editRaw!==null&&unfinishedOrderInput()?{id:editId,field:editField,raw:String(editRaw)}:null;}
@@ -1646,7 +1655,9 @@ function currentStageText(){
 }
 function pinnedStatusHtml(head=currentStageText()){
  const saved=order&&!sample?`<div class="backup-status" role="status">${E((amendLocked()?'本机正在修改已确认的订单':'')||orderSaveMessage()||(dirtyCount()?'有修改，等待保存到云端':'已读取云端订单'))}</div>`:backupStatusHtml();
- return `${saved}<p class="muted count-stage">${scopeOf()?E(categories84().map(c=>c[2]).join("、"))+" · ":""}${head}</p>`;
+ const older=order&&entryOrderId()===order.id&&peerLatest?.orderId&&peerLatest.orderId!==order.id;
+ const historyNote=older?'<div class="alert" role="status">正在看历史订单 '+E(order.date)+' · 当前共同单 '+E(peerLatest.date||peerLatest.draft?.date||'')+' <button type="button" class="ghost" data-act="peer-current">打开当前盘货</button></div>':'';
+ return `${historyNote}${saved}<p class="muted count-stage">${scopeOf()?E(categories84().map(c=>c[2]).join("、"))+" · ":""}${head}</p>`;
 }
 function countColumns(){if(scopeOf())return '<div class="count-columns"><span>商品</span><span>订货</span></div>';return `<div class="count-columns"><span>商品</span><span>库存</span><span>订货</span></div>`;}
 function peerLoginHtml(){return `<div class="card"><h1>登录后共同盘货</h1><p>两个账号一起盘货，盘完确认整单。确认后，双方都可以直接调整订货数量。</p><p>${E(status)}</p><button class="primary" type="button" data-act="tab" data-tab="more">去登录</button></div>`;}
@@ -2023,7 +2034,7 @@ async function resumeReviewedOrder(){
  if(sample||order||draft?.status!=='reviewed')return;
  screen='order';keypad=false;textMode=false;editId=null;editRaw=null;
  if(!api){status='请先登录并联网，再读取云端订单';render();return;}
- try{await openOrder(C.cloudOrderId(draft.id,MODE.test));}
+ try{await openOrder(C.cloudOrderId(draft.id,MODE.test),!entryOrderId());}
  catch(e){status='云端订单暂未打开：'+(e.message||'读取失败');render();}
 }
 async function openOrder(id,fixed=false,preserveView=false){
