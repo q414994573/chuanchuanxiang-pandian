@@ -43,3 +43,25 @@ for(const role of ['owner','editor']){
   h.run("remote=mon;arrival(C.clone(mon.head))");await settle();assert.equal(h.run('order.date'),'2026-12-07');assert.equal(h.ctx.location.search,'');
  });
 }
+for(const role of ['owner','editor']){
+ test(role+' waking the home screen waits for Monday, including a slow read and repeated resume events',async()=>{
+  const {h,copies}=entry(role);await h.run('openSharedSession(sessionEpoch)');await settle();
+  h.run("globalThis.nread=0;peerApi.read=()=>{nread++;return new Promise(r=>globalThis.replyHead=r);};wakeNeeded=true;");
+  const w=h.run('recheckOnReturn()');h.run('wakeNeeded=true;recheckOnReturn()');assert.equal(h.run('nread'),1);
+  await assert.rejects(h.run("supplierExport('drinks')"),/正在核对/);assert.equal(copies.length,0);
+  h.run('replyHead(mon.head)');await w;await settle();assert.equal(h.run('order.date'),'2026-12-07');await h.run("supplierExport('drinks')");assert.equal(copies.at(-1),'12/7 천천향 주문\n코카콜라 5박스');assert.equal(h.run('nread'),1);
+ });
+ test(role+' failed foreground check protects live copy until retry, offline cache stays explicitly labeled',async()=>{
+  const {h,copies}=entry(role);await h.run('openSharedSession(sessionEpoch)');await settle();
+  await h.run("peerApi.read=async()=>{throw Error('unavailable');};wakeNeeded=true;recheckOnReturn()");
+  await assert.rejects(h.run("supplierExport('drinks')"),/未能核对/);assert.equal(copies.length,0);
+  h.ctx.navigator.onLine=false;assert.match(h.run('finalizedSupplierNote()'),/离线/);
+  h.ctx.navigator.onLine=true;await h.run("peerApi.read=async()=>mon.head;recheckOnReturn()");await settle();
+  await h.run("supplierExport('drinks')");assert.match(copies.at(-1),/12\/7/);assert.equal(h.run('wakeGate()'),'');
+ });
+ test(role+' deliberately pinned old order is unaffected by home resume checks',async()=>{
+  const {h}=entry(role,'https://example.test/ordering/?order=count-entry-06');h.run('remote=mon');await h.run('openSharedSession(sessionEpoch)');await settle();
+  await h.run("peerApi.read=()=>{throw Error('unexpected fetch for historical link');};wakeNeeded=true;recheckOnReturn()");
+  assert.equal(h.run('wakeGate()'),'');assert.equal(h.run('order.date'),'2026-12-06');
+ });
+}

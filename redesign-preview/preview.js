@@ -676,7 +676,7 @@ function refreshAmendmentControls(){
  document.body.classList.toggle('amending-order',amendLocked());
  for(const dock of document.querySelectorAll('[data-amend-summary]'))dock.innerHTML=amendmentSummary();
  for(const b of document.querySelectorAll('[data-act="copy"],[data-act="share"],[data-act="preview"],[data-act="export-copy"],[data-act="export-share"]')){
-  b.disabled=amendLocked()||supplierOrderSuperseded();
+  b.disabled=!!wakeGate()||amendLocked()||supplierOrderSuperseded();
  }
  const stage=document.querySelector('.count-stage');if(stage)stage.textContent=currentStageText();
  const saved=document.querySelector('.backup-status');
@@ -687,7 +687,7 @@ function refreshAmendmentControls(){
  const preview=document.querySelector('[data-supplier-preview-network]');
  if(preview){
   const area=preview.closest?.('[role="region"]')?.querySelector('textarea');
-  if(area){area.hidden=amendLocked();area.disabled=amendLocked();}
+  if(area){area.hidden=area.disabled=amendLocked()||!!wakeGate();}
  }
  if(preview)preview.textContent=amendLocked()?'　保存修改后可复制。':supplierPreviewNetworkNote();
 }
@@ -724,7 +724,7 @@ async function saveAmendments(){
 
 function exportPanel(){
  const p=preparedExport;if(!p||!order||p.id!==order.id||p.revision!==order.revision||p.epoch!==sessionEpoch)return '';
- if(p.kind==='supplier'&&(supplierOrderSuperseded()||p.cat!==orderCat||p.signature!==exportSignature()))return '';
+ if(p.kind==='supplier'&&(wakeGate()||supplierOrderSuperseded()||p.cat!==orderCat||p.signature!==exportSignature()))return '';
  const note=p.kind==='link'?'这是订单链接，可以发送给另一位已授权成员。':'这是当前已确认的定稿订单文字。';
  const category=p.kind==='supplier'?` · ${E(Flow.NAMES[p.cat])}`:'';
  return `<div class="card" role="region" aria-label="订货文字预览"><strong>${E(order.date)}${category} · 第 ${p.revision} 版 · ${p.kind==='link'?'已提交，链接已准备好':'已定稿'}</strong><p>${note}复制、分享不会自动发送给供货商。${p.kind==='supplier'?`<span data-supplier-preview-network>${supplierPreviewNetworkNote()}</span>`:''}</p><textarea readonly ${p.kind==='supplier'&&amendLocked()?'hidden disabled':''} aria-label="待发送订货文字" style="width:100%;min-height:160px;box-sizing:border-box">${E(p.text)}</textarea><div class="pair"><button data-act="export-copy" ${p.kind==='supplier'&&amendLocked()?'disabled':''}>复制这份文字</button><button data-act="export-share" ${p.kind==='supplier'&&amendLocked()?'disabled':''}>分享这份文字</button></div><button class="ghost" data-act="export-close">收起</button></div>`;
@@ -739,7 +739,35 @@ function supplierOrderSuperseded(){
  if(peerLatest.orderId!==order.id)return peerViewing;
  return peerLatest.stage!=='finalized'||Boolean(peerLatest.mutationId&&peerLatest.mutationId!==order.mutationId);
 }
+let wakeNeeded=false,wakeRead=null,wakeFailed=null;
+function wakeGate(){
+ if(!peerEnabled||sample||!peerViewing||entryOrderId()||!peerApi||exportOffline())return '';
+ if(wakeRead?.client===peerApi&&wakeRead.epoch===sessionEpoch)return '正在核对门店当前共同单，核对后即可复制或分享。';
+ if(wakeFailed?.client===peerApi&&wakeFailed.epoch===sessionEpoch)return '未能核对当前共同单，请重试后再复制或分享。';
+ return '';
+}
+function recheckOnReturn(){
+ if(!wakeNeeded||!peerEnabled||sample||!user||!peerViewing||entryOrderId()||!peerApi?.read||exportOffline())return;
+ if(wakeRead?.client===peerApi&&wakeRead.epoch===sessionEpoch)return wakeRead.task;
+ const req={client:peerApi,epoch:sessionEpoch};wakeNeeded=false;wakeFailed=null;wakeRead=req;
+ updateSupplierNetworkNotes();
+ req.task=(async()=>{
+  let timer;
+  try{
+   const head=await Promise.race([req.client.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('读取超时')),12000);})]);
+   if(req.epoch!==sessionEpoch||req.client!==peerApi||req!==wakeRead)return;
+   if(!head)throw Error('未读到当前共同单');
+   if(peerViewing&&!entryOrderId())peerReceive(head);
+  }catch{
+   if(req.epoch===sessionEpoch&&req.client===peerApi&&req===wakeRead){wakeFailed=req;wakeNeeded=true;}
+  }finally{
+   clearTimeout(timer);
+   if(wakeRead===req){wakeRead=null;if(req.epoch===sessionEpoch&&req.client===peerApi)updateSupplierNetworkNotes();}
+  }
+ })();return req.task;
+}
 function finalizedSupplierNote(){
+ if(wakeGate())return wakeGate();
  if(currentAmendment()?.unread)return currentAmendment().error;
  if(currentAmendment()?.saving)return '正在保存…';
  if(amendLocked()&&amendmentEntries().some(([id,c])=>amendConflict(id,c)))return '同一商品有不同修改，请核对后保存。';
@@ -748,12 +776,15 @@ function finalizedSupplierNote(){
  return exportOffline()?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。';
 }
 function supplierPreviewNetworkNote(){
+ if(wakeGate())return wakeGate();
  return exportOffline()?'当前离线，以下为本机已确认的定稿版本。':'';
 }
 function updateSupplierNetworkNotes(){
  if(canAmend()||amendLocked())refreshAmendmentControls();
  if(!order&&screen==='order'&&peerApi?.amend){const confirmBtn=document.querySelector('[data-act="confirm"]');if(confirmBtn)confirmBtn.disabled=busy||exportOffline();const note=document.querySelector('[data-confirm-network]');if(note)note.hidden=!exportOffline();}
  if(sample||order?.orderStage!=='finalized')return;
+ const retry=document.querySelector('[data-act="wake-retry"]');if(retry)retry.hidden=!wakeFailed||!wakeGate();
+ for(const btn of document.querySelectorAll('[data-act="copy"],[data-act="share"],[data-act="preview"],[data-act="export-copy"],[data-act="export-share"]'))btn.disabled=!!wakeGate()||amendLocked()||supplierOrderSuperseded();
  const note=document.querySelector('.order-export-note');
  if(note)note.textContent=finalizedSupplierNote();
  const preview=document.querySelector('[data-supplier-preview-network]');
@@ -762,6 +793,7 @@ function updateSupplierNetworkNotes(){
 function requireConfirmedSupplierOrder(){
  if(!sample&&!order)throw Error('请先完成盘货并定稿后，再复制或分享订货文字');
  if(sample)return;
+ if(wakeGate())throw Error(wakeGate());
  if(amendLocked())throw Error(finalizedSupplierNote());
  if(orderFlight||orderStageWriting||orderAutoBlocked||orderLocalFailed||dirtyCount())throw Error('请先完成保存并解决冲突，再复制或分享');
  if(order.orderStage!=='finalized')throw Error('请先定稿后，再复制或分享给供货商');
@@ -1805,9 +1837,9 @@ function blockHtml(cat){
  };
  const body=[...active,...gray].map(row).join('');
  const empty=yellowOnly&&changes.size?'这一块没有她改的。':'本分类暂无订货商品。';
- const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||supplierOrderSuperseded()||amendLocked());
+ const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||!!wakeGate()||supplierOrderSuperseded()||amendLocked());
  const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote():'定稿后可复制订货文字。'):'共同盘货草稿；任一方定稿后，双方都可复制、分享订货文字。';
- return `<div class="card"><p class="muted order-export-note">${exportNote}</p><div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
+ return `<div class="card"><p class="muted order-export-note">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+(wakeFailed&&wakeGate()?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
 }
 function searchHits(countView=false){
  return catalog().filter(p=>(!countView||query||Flow.catOf(p)===viewCat)&&matchesSearch(p)).map((p,i)=>{
@@ -2310,6 +2342,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='all-orders'){const input=document.getElementById('orderDate');if(input)input.value='';await findOrders();return;}
   if(act==='older-orders'){await findOrders(directoryDate,true);return;}
   if(act==='latest-order'){if(dirtyCount()||editId){toast('请先保存当前修改并收起键盘，再打开最新订单');return;}busy=true;const latest=await checkLatest();if(dirtyCount()||editId){toast('已保留刚才的输入，请保存后再打开');return;}if(latest)await openOrder(latest.id,true);return;}
+  if(act==='wake-retry'){wakeNeeded=true;await recheckOnReturn();return;}
   if(act==='peer-current'){busy=true;await peerOpenCurrent();return;}
   if(act==='new-blank'){busy=true;await peerNewBlank();return;}
   if(act==='draft-archives'||act==='draft-archives-more'){busy=true;await loadPeerArchives(act==='draft-archives-more');return;}
@@ -2462,12 +2495,13 @@ document.body.addEventListener('submit',async e=>{
  if(e.target.id==='pass'){e.preventDefault();const form=e.target;const problem=A.passwordChangeError(form.elements.current.value,form.elements.next.value,form.elements.confirm.value);if(problem){toast(problem);return;}try{await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,form.elements.current.value));await updatePassword(user,form.elements.next.value);toast('密码已改');}catch(err){toast(A.authErrorText(err.code,err.message,'password')||err.message);}finally{form.reset();}}
 });
 window.addEventListener('beforeunload',e=>{if(amendLocked()||localSaveFailed||orderDirty||editId&&editRaw!==orderValue(editId,editField)){e.preventDefault();e.returnValue='';}});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();}});
-window.addEventListener('pagehide',()=>{productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();});
-window.addEventListener('online',()=>{updateSupplierNetworkNotes();flushOrder();if(cloudPending)flushCloud();paintBackupStatus();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){wakeNeeded=true;productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();}});
+window.addEventListener('pagehide',()=>{wakeNeeded=true;productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();});
+window.addEventListener('pageshow',e=>{if(e.persisted){wakeNeeded=true;recheckOnReturn();}});
+window.addEventListener('online',()=>{recheckOnReturn();updateSupplierNetworkNotes();flushOrder();if(cloudPending)flushCloud();paintBackupStatus();});
 window.addEventListener('offline',()=>{updateSupplierNetworkNotes();cloudPending=true;paintBackupStatus();});
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!==lastLocalRaw){localConflict=true;clearTimeout(cloudTimer);paintBackupStatus();}});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cloudPending)flushCloud();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){recheckOnReturn();if(cloudPending)flushCloud();}});
 
 async function loadList(){
  const box=document.getElementById('cloudList');if(!box||!api)return;
