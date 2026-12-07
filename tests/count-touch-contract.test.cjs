@@ -87,3 +87,10 @@ for(const role of ['owner','editor'])for(const route of ['count','order-search']
   }
  });
 }
+for(const role of ['owner','editor'])test(role+' legacy draft gathers cross-category holds and preserves stock/quantity navigation',()=>{
+ const h=setup(role,'kr');h.run("closePad();globalThis.ids=['kr:43','cn:9','other:20'];draft.deferred=Object.fromEntries(ids.map(id=>[id,true]));toggleReview('held');");
+ assert.deepEqual(Array.from(h.run("Array.from(countRows().matchAll(/class=\"who\"[^>]*data-id=\"([^\"]+)\"/g),m=>m[1])")),['kr:43','cn:9','other:20']);
+ h.run("openCount(draft.catalog.findIndex(p=>p.id==='kr:43'),'stock');nextCell()");
+ assert.equal(h.run("draft.catalog[pos].id"),'kr:43');assert.equal(h.run('field'),'qty');assert.equal(h.run("deferred('kr:43')"),true);
+ h.run('nextCell()');assert.equal(h.run("deferred('kr:43')"),false);assert.equal(h.run("seen('kr:43')"),true);assert.equal(h.run('heldCount()'),2);
+});

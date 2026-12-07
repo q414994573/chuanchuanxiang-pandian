@@ -15,6 +15,11 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm run test:order-sequences
+      - name: Check every last-held item and compare supplier slips independently
+        if: startsWith(github.ref_name, 'work/v88-')
+        run: |
+          node tests/last-held.audit.cjs
+          node tests/supplier-copies.audit.cjs
       - name: Verify the production bundle matches its source
         if: github.ref_name != 'work/v76-regression'
         run: |

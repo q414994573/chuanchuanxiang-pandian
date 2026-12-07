@@ -986,12 +986,12 @@ function finishTyping(){
  if(field==='qty'&&/^\d+(?:\.\d{1,3})?$/.test(cur)&&Number(cur)===0){Core().edit(draft,p.id,'quantity','');persistLocal();toast(draft.scope?'数量已留空':'订货写 0 不算订，留空就是不订');}
  return true;
 }
-function globalReview(){return !!draft?.scope&&!order&&(onlyMissing||onlyHeld);}
+function globalReview(){return !!draft&&!order&&(onlyHeld||!!draft.scope&&onlyMissing);}
 function matchesReview(p,i,editing){
  return !globalReview()||editing&&i===pos||(onlyHeld?deferred(p.id):!seen(p.id));
 }
 function toggleReview(kind){
- if(order||!draft?.scope||draft.status!=='draft')return;
+ if(order||!draft||draft.status!=='draft'||kind!=='held'&&!draft.scope)return;
  if(keypad&&!closePad())return;
  const wasCount=screen==='count',wasOn=wasCount&&(kind==='held'?onlyHeld:onlyMissing);
  if(!wasCount){tryLeave('count');if(screen!=='count')return;}
@@ -1481,7 +1481,7 @@ function rememberSearchOrigin(){
  if(searchScroll==null)searchScroll=window.scrollY;
 }
 function refreshDraftProgress(){
- if(!draft?.scope||order||draft.status!=='draft')return;
+ if(!draft||order||draft.status!=='draft')return;
  if(screen==='count'){
   syncCatButtons();
   const gap=document.querySelector('.gap-actions');if(gap)gap.innerHTML=countGapButtons();
@@ -1652,7 +1652,7 @@ function countColumns(){if(scopeOf())return '<div class="count-columns"><span>�
 function peerLoginHtml(){return `<div class="card"><h1>登录后共同盘货</h1><p>两个账号一起盘货，盘完确认整单。确认后，双方都可以直接调整订货数量。</p><p>${E(status)}</p><button class="primary" type="button" data-act="tab" data-tab="more">去登录</button></div>`;}
 function heldCount(){return catalog().filter(p=>deferred(p.id)).length;}
 function heldButton(n){return '<button type="button" class="gap" data-act="scope-held" aria-pressed="'+(screen==='count'&&onlyHeld)+'">'+(onlyHeld&&screen==='count'?'退出待定清单':'集中看待定')+' · '+n+'</button>';}
-function countGapButtons(){return `<button class="gap ${allSeen()?'primary':''}" type="button" data-act="next-gap">${allSeen()?'看订单':onlyHeld&&heldCount()?'下一个待定':'下一个没盘的'}</button>${draft.scope?'<button class="gap" aria-pressed="'+onlyMissing+'" data-act="scope-filter">'+(onlyMissing?'退出未盘清单':'只显示没盘的')+' · '+catalog().filter(p=>!seen(p.id)).length+'</button>'+heldButton(heldCount()):''}`;}
+function countGapButtons(){return `<button class="gap ${allSeen()?'primary':''}" type="button" data-act="next-gap">${allSeen()?'看订单':onlyHeld&&heldCount()?'下一个待定':'下一个没盘的'}</button>${draft.scope?'<button class="gap" aria-pressed="'+onlyMissing+'" data-act="scope-filter">'+(onlyMissing?'退出未盘清单':'只显示没盘的')+' · '+catalog().filter(p=>!seen(p.id)).length+'</button>'+heldButton(heldCount()):(heldCount()||onlyHeld?heldButton(heldCount()):'')}`;}
 function countHtml(){
  if(peerEnabled&&!sample&&!canCount())return peerLoginHtml();
  if(sharedCount())return `<div class="bar">${pinnedStatusHtml()}${textBar()}<div class="cats">${catButtonsHtml()}</div>${searchBar('可连搜多种：大葱腐竹虾丸')}${countColumns()}</div><div id="rows">${countRows()}</div>${sharedPadHtml()}${dockHtml()}`;
@@ -1721,7 +1721,7 @@ function draftDockContent(save=''){
   const totals=categories84().map(([cat,short])=>{const n=draft.catalog.filter(p=>Flow.catOf(p)===cat&&confirmedOrderRow(p)).length;return short+(n?' '+n:'不订');});
   const count=catalog().filter(confirmedOrderRow).length;
   const note=missing.length?'已盘 '+(catalog().length-missing.length)+'/'+catalog().length+' · '+(missing.length-held)+' 项未盘'+(held?' · '+held+' 项待定':''):'本次订 '+count+' 种 · '+totals.join(' · ');
-  return '<p>'+E(note)+'</p>'+save+(draft.scope&&held?heldButton(held):'')+(missing.length?'<button class="primary" data-act="review-gap">去核对剩余 '+missing.length+' 项</button>':'<span data-confirm-network '+(exportOffline()?'':'hidden')+'>当前离线，联网后可确认整单</span><button class="primary" data-act="confirm" '+(busy||exportOffline()?'disabled':'')+'>确认整单</button>');
+  return '<p>'+E(note)+'</p>'+save+(held?heldButton(held):'')+(missing.length?'<button class="primary" data-act="review-gap">去核对剩余 '+missing.length+' 项</button>':'<span data-confirm-network '+(exportOffline()?'':'hidden')+'>当前离线，联网后可确认整单</span><button class="primary" data-act="confirm" '+(busy||exportOffline()?'disabled':'')+'>确认整单</button>');
 }
 function draftOrderHtml(){
  if(draft.status==='reviewed')return `<div class="card"><h2>${E(draft.date)} · 云端订单尚未打开</h2><p>这份盘货已完成本机复核，当前尚未读到对应的云端订单。请打开云端订单后修改数量；本机记录仍保留。</p><p>${E(status)}</p><button class="primary" data-act="resume-order">打开这次盘货的云端订单</button><p>如果上次提交失败，可重试提交同一份盘货，不会用本机旧数量覆盖已有云端订单。</p><button class="ghost" data-act="confirm">重试提交</button></div>`;

@@ -70,7 +70,7 @@ test('redesign preview stays off the production pages and only writes test order
  assert.match(js,/>123</);
  assert.match(js,/viewCat===cat/);
  assert.match(js,/cat!==viewCat/);
- assert.match(js,/query\?null:viewCat/);
+ assert.match(js,/visibleCountIndexes\(draft\.catalog,query\|\|globalReview\(\)\?null:viewCat/);
  assert.match(css,/body\.count-search \.bar \.cats/);
  assert.match(js,/searchCat/);
  assert.match(js,/搜到/);
