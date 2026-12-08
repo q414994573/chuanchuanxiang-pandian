@@ -1957,15 +1957,16 @@ function searchHits(countView=false){
   const stock=!scopeOf()&&p.hasStock?searchInput(p,'stock'):'';
   const change=bossChanges().find(c=>c.id===p.id);
   const hint=p.name==='고수'?'香菜：再看一次冰箱。':String(p.name).startsWith('감자수제비')?'土豆面片按大包记，1大包＝2小包。':'';
-  return `<div class="line search-hit ${p.hasStock?'':'nostock'} ${Flow.stripe(i)} ${change?'yellow':''} ${keypad&&editId===p.id?'on':''}" data-id="${E(p.id)}"><div class="who">${spokenNameHtml(p,true)}${deferredBadge(p.id)}<small>${E(cat?cat[2]:'')}${Flow.smallName(p)?' · '+E(Flow.smallName(p)):''}</small>${change?`<small>${E(changeNote(change))}</small>`:''}</div>${stock}${searchInput(p,'qty')}</div>${hint?`<p class="warn">${E(hint)}</p>`:''}`;
+  return `<div class="line search-hit ${p.hasStock?'':'nostock'} ${Flow.stripe(i)} ${change?'yellow':''} ${keypad&&editId===p.id?'on':''}" data-id="${E(p.id)}"><div class="who">${spokenNameHtml(p,true)}${deferredBadge(p.id)}<small>${E(cat?cat[2]:'')}${Flow.smallName(p)?' · '+E(Flow.smallName(p)):''}</small>${change?`<small>${E(changeNote(change))}</small>`:''}</div>${stock}${searchInput(p,'qty',countView&&order?.orderStage==='finalized')}</div>${hint?`<p class="warn">${E(hint)}</p>`:''}`;
  }).join('')||'<p>没有匹配的商品。</p>';
 }
-function searchInput(p,which){
+function searchInput(p,which,omitHeading=false){
  const stock=which==='stock',label=stock?'库存':'订货';
- if(!stock&&canAmend())return '<div class="search-cell"><small>订货</small>'+amendmentEditor(p)+'</div>';
+ const heading=readonly=>omitHeading?'':'<small>'+label+(readonly?' · 只读':'')+'</small>';
+ if(!stock&&canAmend())return '<div class="search-cell">'+heading(false)+amendmentEditor(p)+'</div>';
  if(!stock&&order?.orderStage==='finalized'){
   const display=finalQuantityDisplay(p);
-  if(display.muted)return '<div class="search-cell"><small>订货 · 只读</small><div class="cell" aria-disabled="true" aria-label="'+E(p.name+' 订货数量，'+display.label)+'">'+finalQuantityHtml(display)+'</div></div>';
+  if(display.muted)return '<div class="search-cell">'+heading(true)+'<div class="cell" aria-disabled="true" aria-label="'+E(p.name+' 订货数量，'+display.label)+'">'+finalQuantityHtml(display)+'</div></div>';
  }
  const readonly=historicalShopOrder()||order?.orderStage==='finalized'||stock&&(screen==='order'&&!!order||!canEditStock(p));
  const on=keypad&&editId===p.id&&editField===which&&!readonly;
@@ -1973,7 +1974,7 @@ function searchInput(p,which){
  const unit=stock?((stockUnitOf(p))||''):((order?order.units[p.id]:draft?.items[p.id]?.unit||p.unit)||'');
  const inner=on&&textMode?`<input class="plain" aria-label="${E(p.name+' '+label)}" value="${E(value)}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:keypadValueHtml(value,on,'order',p.id,which);
  const attrs=readonly?'aria-disabled="true"':`data-act="edit" data-search="true" data-id="${E(p.id)}" data-field="${which}"`;
- return `<div class="search-cell"><small>${label}${readonly?' · 只读':''}</small><div class="cell ${on?'on':''}" ${attrs} role="button" ${readonly?'':'tabindex="0"'} aria-label="${E(p.name+' '+label)}">${inner}${unit?`<small>${E(unit)}</small>`:''}</div>${stock&&order&&screen==='order'?'':unitPicker(p,which)}</div>`;
+ return `<div class="search-cell">${heading(readonly)}<div class="cell ${on?'on':''}" ${attrs} role="button" ${readonly?'':'tabindex="0"'} aria-label="${E(p.name+' '+label)}">${inner}${unit?`<small>${E(unit)}</small>`:''}</div>${stock&&order&&screen==='order'?'':unitPicker(p,which)}</div>`;
 }
 function orderSaveMessage(){
  if(orderLocalFailed&&order)return '本机备份失败；自动保存已暂停，请保留页面并下载当前订单备份。';

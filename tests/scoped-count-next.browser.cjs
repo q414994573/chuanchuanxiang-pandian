@@ -103,6 +103,11 @@ const spec=String.raw`
    assert.equal(expected.q[0],0);assert.equal(expected.q[1],0);assert.equal(expected.q[3],2000);
    const third=expected.q.indexOf(3000);assert.ok(third===2||third===4);
    const chosen=ids.map((_,i)=>i).filter(i=>i===third||i===3);
+   await page.locator('[data-tab=count]').click();
+   assert.equal(await page.locator('.count-columns').getByText('订货',{exact:true}).count(),1);
+   assert.equal(await page.locator('#rows .search-cell > small').count(),0);
+   assert.ok(await page.locator('#rows').getByText('未订',{exact:true}).count()>0);
+   assert.ok(await page.locator('#rows [aria-label*="订货数量"]').count()>0);
    assert.equal(actual,'12/7 천천향 주문\n'+chosen.map(i=>expected.names[i]+' '+(i===third?'3':'2')+expected.units[i]).join('\n'));
   });
   await runCase(role+' '+width+' collect all four categories of holds and preserve tentative edits after reload',async()=>{
