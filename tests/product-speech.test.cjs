@@ -390,3 +390,12 @@ for(const product of products){
   assert.equal(JSON.stringify(product),before);d.start();d.end();assert.equal(d.controller.active(),false);assert.equal(d.timers.size,0);
  });
 }
+test('hold speech shuffles each group and remembers its independent device switch',()=>{
+ const d=device(),c=d.controller;assert.equal(c.holdEnabled(),false);c.setHold(true);
+ assert.equal(Speech.create(d.win,{key:'speech'}).holdEnabled(),true);assert.equal(device().controller.holdEnabled(),false);
+ const lines=[];for(let i=0;i<80;i++){assert.equal(c.speakHold(tap()),true);lines.push(d.spoken.at(-1).text);d.end();}
+ for(let i=0;i<80;i++){if(i)assert.notEqual(lines[i],lines[i-1]);if(i%4===0)assert.equal(new Set(lines.slice(i,i+4)).size,4);}
+ c.set(true);c.speakHold(tap(),()=>'白菜');d.end();assert.equal(d.spoken.at(-1).text,'白菜');
+ c.speakHold(tap(),()=>'过期');const late=d.spoken.at(-1).onend;c.stopHold();c.speak('新商品',tap());late();assert.equal(d.spoken.at(-1).text,'新商品');
+ c.setHold(false);assert.equal(c.speakHold(tap()),false);assert.equal(c.settings().enabled,true);
+});

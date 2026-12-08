@@ -236,6 +236,17 @@ async function nativeCapability(browser){
      await ready(page,role,mode);await tab(page,'order');await resetSpeech(page);const result=await expectNarration(page,()=>tap(page.locator('[data-act="warn"][data-id="kr:7"]')),'kr:7','qty');return {destination:result};
     });
     if(mode==='draft'){
+     await runCase(prefix+' accepted hold plays a phrase before the next name and a new tap interrupts it',async()=>{
+      await ready(page,role,mode);await tab(page,'more');const toggle=action(page,'hold-speech-toggle');
+      await tap(toggle);
+      try{
+       await tab(page,'count');await tap(countCell(page,'kr:7','stock'));await resetSpeech(page);
+       await tap(action(page,'defer'));assert.equal(await page.evaluate(()=>window.__ccx.deferred('kr:7')),true);
+       let spoken=(await metrics(page)).speech.texts;assert.equal(spoken.length,1);assert.ok(['这项先待定','稍后再核对','留着回头定','这项待会儿看'].includes(spoken[0]));
+       await finishSpeech(page);assert.equal((await metrics(page)).speech.texts.length,2);
+       await tap(action(page,'defer'));await tap(action(page,'next'));assert.ok((await metrics(page)).speech.cancels>0);
+      }finally{await tab(page,'more');await tap(toggle);}
+     });
      await runCase(prefix+' defer narrates the next product in counting and search without changing the deferred values',async()=>{
       const results=[];
       for(const where of ['count','search']){

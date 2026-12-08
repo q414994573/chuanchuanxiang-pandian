@@ -1448,7 +1448,7 @@ function keysHtml(){
 }
 function undoHtml(){return undo?`<div class="undo"><span>${E(undo.label)} ·</span><button type="button" data-act="undo">撤销</button></div>`:'';}
 function canDefer(){return !order&&draft?.status==='draft'&&canCount();}
-function deferActive(){
+function deferActive(onAccepted){
  requirePeerDraft();
  if(!canDefer()||orderStageWriting)throw Error('只有当前未定稿盘货可以标为待定');
  const inCount=screen==='count',id=inCount?draft.catalog[pos]?.id:editId;
@@ -1464,7 +1464,7 @@ function deferActive(){
  if(target)selected=inCount?openCount(target.i,target.which):openOrderKey(target.id,target.which);
  else{keypad=false;moduleEnd=false;render();}
  toast(draft.scope?'已保留在全部分类的待定清单':target?'已标为待定，稍后从“下一个没盘的”找回':'已标为待定，已到本列表最后一个商品');
- return selected;
+ onAccepted?.(selected);return selected;
 }
 function padBar(){return `<div class="padbar"><button type="button" data-act="mode" data-mode="text">文字</button><button type="button" data-act="defer" ${canDefer()?'':'disabled'}>待定</button><button class="fold" type="button" data-act="close">⌄ 收起</button></div>`;}
 function textBar(){return textMode?`<div class="textbar"><button type="button" data-act="mode" data-mode="num">123</button><span>点完成保存并到下一格</span><button class="fold" type="button" data-act="close">⌄ 收起</button></div>`:'';}
@@ -1707,6 +1707,7 @@ function performProductAction(action,event){
  // Every explicit way of selecting a product returns its accepted destination.
  // Failed validation and list boundaries return nothing, so they cannot announce
  // a product that was never selected. Background/programmatic movement is silent.
+ productSpeech.stopHold?.();
  const id=action(),p=id&&product(id);
  // Speak in this same trusted gesture, before a click tone. No promise or
  // rendering/network callback can hold up the input, clipboard, or share path.
@@ -2000,7 +2001,7 @@ function dirtyCount(){
 function feedbackHtml(){
  const supported=interactionFeedback.support(),settings=interactionFeedback.settings(),speech=productSpeech.settings();
  const toggle=(kind,label)=>`<button class="ghost" type="button" data-act="feedback-toggle" data-kind="${kind}" aria-pressed="${settings[kind]}" ${supported[kind]?'':'disabled'}>${label}：${supported[kind]?(settings[kind]?'开':'关'):'不支持'}</button>`;
- return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">开关记在这部手机上。播报商品名时暂停按键提示音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>试一下</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p></div>`;
+ return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">开关记在这部手机上。播报商品名时暂停按键提示音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>试一下</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p></div>`;
 }
 function moreHtml(){
  const who=member?`<div class="card"><h1>账号 · ${E(member.name)}</h1><p class="muted">${peerEnabled?'共同盘货成员':member.role==='owner'?'盘货负责人':'订单编辑者'}</p></div>`:`<div class="card"><h1>登录</h1><p class="muted">填账号。大伟用 dawei，老板娘用 laobanniang。</p><form id="login"><label>账号<input name="account" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">登录</button></form></div>`;
@@ -2385,6 +2386,7 @@ document.body.addEventListener('click',async e=>{
  if(!b){if(amendmentCell&&e.target.closest('#rows')&&!e.target.closest('.pad')){amendmentCell=null;render();return;}if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
  if(busy||b.disabled)return;
  const act=b.dataset.act;
+ productSpeech.stopHold?.();
  if(actSkipped()&&(act==='open'||act==='edit'||act==='speak-product'||act==='hot-find'||act==='clear-find'||act==='cancel-find'))return;
  try{
   if(act==='feedback-toggle'){
@@ -2394,6 +2396,16 @@ document.body.addEventListener('click',async e=>{
    interactionFeedback.play(e);
    const card=document.querySelector('[data-feedback]');if(card)card.outerHTML=feedbackHtml();
    return;
+  }
+  if(act==='hold-speech-toggle'){
+   productSpeech.setHold(!productSpeech.holdEnabled());const card=document.querySelector('[data-feedback]');if(card)card.outerHTML=feedbackHtml();return;
+  }
+  if(act==='defer'&&productSpeech.holdEnabled?.()){
+   deferActive(selected=>{
+    const origin=draft.id,epoch=sessionEpoch,view=screen;
+    productSpeech.speakHold(e,()=>sessionEpoch===epoch&&draft?.id===origin&&screen===view&&keypad&&selected&&(screen==='count'?draft.catalog[pos]?.id:editId)===selected?Flow.largeName(product(selected)):'');
+    interactionFeedback.play(e);
+   });return;
   }
   if(act==='speech-toggle'){
    productSpeech.set(!productSpeech.settings().enabled);

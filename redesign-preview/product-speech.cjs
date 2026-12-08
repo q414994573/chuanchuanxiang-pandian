@@ -39,6 +39,21 @@ function create(win,options={}){
  try{storage=win?.localStorage;}catch(e){}
  let enabled=false;
  try{enabled=available&&JSON.parse(storage?.getItem(key)||'null')?.enabled===true;}catch(e){}
+ let hold=false,bag=[],last='';
+ try{hold=available&&storage?.getItem(key+':hold')==='on';}catch(e){}
+ function setHold(on){hold=available&&on===true;if(!hold)stopHold();try{storage?.setItem(key+':hold',hold?'on':'off');}catch(e){}}
+ function stopHold(){if(flight?.hold)stop();}
+ function speakHold(event,after){
+  if(!hold||!event?.isTrusted||!visible()||events.has(event))return false;
+  if(!bag.length){
+   bag=['这项先待定','稍后再核对','留着回头定','这项待会儿看'];
+   for(let i=3;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]];}
+   if(bag[3]===last)[bag[0],bag[3]]=[bag[3],bag[0]];
+  }
+  const line=bag.at(-1);
+  if(!speak(line,event,true,after))return false;
+  last=bag.pop();return true;
+ }
  let flight=null,generation=0;
  const events=new WeakSet();
  const support=()=>available;
@@ -77,7 +92,7 @@ function create(win,options={}){
  }
  function watchCompletion(item){
   if(flight!==item)return;
-  if(!enabled||!visible()){finish(item,true);return;}
+  if(!(item.hold?hold:enabled)||!visible()){finish(item,true);return;}
   if(item.started)return;
   item.started=true;
   clearTimer(item.startTimer);item.startTimer=null;
@@ -90,9 +105,10 @@ function create(win,options={}){
   try{storage?.setItem(key,JSON.stringify({enabled}));}catch(e){}
   return settings();
  }
- function speak(name,event){
+ function speak(name,event,isHold=false,after=null){
+  const allowed=()=>isHold?hold:enabled;
   try{
-   if(!available||!enabled||!event||event.isTrusted!==true)return false;
+   if(!available||!allowed()||!event||event.isTrusted!==true)return false;
    if(!visible()){stop();return false;}
    if(typeof name!=='string')return false;
    const text=name.trim();
@@ -101,7 +117,7 @@ function create(win,options={}){
    events.add(event);
    stop();
    // stop() may notify the host, so recheck a preference changed by that hook.
-   if(flight||!enabled||!visible())return false;
+   if(flight||!allowed()||!visible())return false;
    const utterance=new Utterance(text),lang=languageOf(text);
    utterance.lang=lang;utterance.rate=1;utterance.pitch=1;utterance.volume=1;
    let voices=[];
@@ -109,13 +125,13 @@ function create(win,options={}){
    const voice=voiceFor(voices,lang);if(voice)utterance.voice=voice;
    // Empty/later-loaded voice lists are valid: explicit lang lets the platform
    // choose. Re-read voices on the next tap; never replay a tap on voiceschanged.
-   const item={id:++generation,utterance,started:false,startTimer:null,endTimer:null};
+   const item={hold:isHold,id:++generation,utterance,started:false,startTimer:null,endTimer:null};
    flight=item;
    utterance.onstart=()=>watchCompletion(item);
-   utterance.onend=()=>finish(item);
+   utterance.onend=()=>{if(flight!==item)return;finish(item);if(isHold&&hold&&enabled&&visible()&&!flight&&after){try{const name=after();if(name){events.delete(event);speak(name,event);}}catch(e){}}};
    utterance.onerror=()=>finish(item);
    notify(true);
-   if(flight!==item||!enabled||!visible()){if(flight===item)finish(item,true);return false;}
+   if(flight!==item||!allowed()||!visible()){if(flight===item)finish(item,true);return false;}
    try{
     item.startTimer=timer(()=>{
      if(flight!==item||item.started)return;
@@ -130,9 +146,9 @@ function create(win,options={}){
     // cancel() and speak() need not clear a platform's paused state. Recover
     // only this fresh visible gesture, after its utterance has been queued.
     try{
-     if(flight===item&&enabled&&visible()&&synth.paused===true){
+     if(flight===item&&allowed()&&visible()&&synth.paused===true){
       const resume=synth.resume;
-      if(typeof resume==='function'&&flight===item&&enabled&&visible())resume.call(synth);
+      if(typeof resume==='function'&&flight===item&&allowed()&&visible())resume.call(synth);
      }
     }catch(e){}
     return true;
@@ -143,7 +159,7 @@ function create(win,options={}){
  // currently editing a row. Events never cause speech to start or resume.
  try{win?.document?.addEventListener?.('visibilitychange',()=>{if(!visible())stop();});}catch(e){}
  try{win?.addEventListener?.('pagehide',stop);}catch(e){}
- return {support,settings,set,speak,stop,active};
+ return {support,settings,set,speak,stop,active,speakHold,setHold,stopHold,holdEnabled:()=>hold};
 }
 
 module.exports={create,languageOf,voiceFor,START_TIMEOUT_MS,SPEAK_TIMEOUT_MS,MAX_NAME_LENGTH};
