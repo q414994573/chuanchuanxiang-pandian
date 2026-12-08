@@ -197,7 +197,7 @@ function peerReceive(record,force=false){
   }else{
    keypad=false;textMode=false;editId=null;editRaw=null;
    // The finalized order is read through the existing verified export path.
-   if(!pinned||pinned===record.orderId)openOrder(record.orderId,!pinned,order?.id===record.orderId).catch(e=>{status=e.message;if(shopLive()&&peerLatest?.mutationId===record.mutationId){wakeFailed={client:peerApi,epoch:sessionEpoch};wakeNeeded=true;}render();});
+   if(!pinned||pinned===record.orderId)openOrder(record.orderId,!pinned,order?.id===record.orderId).catch(e=>{status=e.message;if(shopLive()&&peerLatest?.mutationId===record.mutationId){failedDetail={id:record.orderId,mutation:record.mutationId,epoch:sessionEpoch};wakeFailed={client:peerApi,epoch:sessionEpoch};wakeNeeded=true;}render();});
   }
   pos=Math.min(pos||0,draft.catalog.length-1);saveLocalEnvelope();
   // Replacing rows removes the native input and its composition/caret state.
@@ -210,13 +210,14 @@ function peerReceive(record,force=false){
 function peerSubscribe(epoch){
  if(peerStop)peerStop();
  watchFailure=null;cachedHead=null;
- const client=peerApi;
+ const client=peerApi,subscription=++subscriptionId;
+ const active=()=>subscription===subscriptionId&&epoch===sessionEpoch&&peerApi===client;
  peerStop=client.watch(record=>{
-  if(epoch!==sessionEpoch||peerApi!==client)return;
+  if(!active())return;
   const recovered=cachedHead===client;cachedHead=null;peerReceive(record);
   if(recovered)updateSupplierNetworkNotes();
- },e=>{if(epoch!==sessionEpoch)return;cloudPhase='failed';peerConflict=e.message;if(shopLive()){watchFailure={client:peerApi,epoch};wakeNeeded=true;updateSupplierNetworkNotes();}paintBackupStatus();},()=>{
-  if(epoch===sessionEpoch&&client===peerApi&&shopLive()&&cachedHead!==client){cachedHead=client;updateSupplierNetworkNotes();}
+ },e=>{if(!active())return;cloudPhase='failed';peerConflict=e.message;if(shopLive()){watchFailure={client,epoch};wakeNeeded=true;updateSupplierNetworkNotes();}paintBackupStatus();},()=>{
+  if(active()&&shopLive()){cacheNotice++;cachedHead=client;updateSupplierNetworkNotes();}
  });
 }
 async function openSharedSession(authEpoch){
@@ -800,7 +801,7 @@ function supplierOrderSuperseded(){
  if(peerLatest.orderId!==order.id)return peerViewing;
  return peerLatest.stage!=='finalized'||Boolean(peerLatest.mutationId&&peerLatest.mutationId!==order.mutationId);
 }
-let wakeNeeded=false,wakeRead=null,wakeFailed=null,watchFailure=null,cachedHead=null;
+let wakeNeeded=false,wakeRead=null,wakeFailed=null,watchFailure=null,cachedHead=null,cacheNotice=0,subscriptionId=0;
 function wakeGate(){
  if(!peerEnabled||sample||!peerViewing||entryOrderId()||!peerApi||exportOffline())return '';
  if(cachedHead===peerApi)return '暂时只读到本机缓存，正在核对门店当前单。';
@@ -808,28 +809,50 @@ function wakeGate(){
  if((wakeFailed?.client===peerApi&&wakeFailed.epoch===sessionEpoch)||(watchFailure?.client===peerApi&&watchFailure.epoch===sessionEpoch))return '未能核对当前共同单，请重试后再复制或分享。';
  return '';
 }
-function recheckOnReturn(){
+function recheckOnReturn(trailing=false){
  if(!wakeNeeded||!peerEnabled||sample||!user||!peerApi?.read||exportOffline()||(!shopLive()&&(!peerViewing||entryOrderId())))return;
- if(wakeRead?.client===peerApi&&wakeRead.epoch===sessionEpoch)return wakeRead.task;
- const req={client:peerApi,epoch:sessionEpoch,archive:!peerViewing?order?.id:null};wakeNeeded=false;wakeFailed=null;wakeRead=req;
+ const supersedes=!!wakeRead&&wakeRead.client===peerApi&&wakeRead.epoch===sessionEpoch;
+ // An explicit new return invalidates the earlier result. Queue one fresh read
+ // when the first settles; a further return may replace that queued read.
+ if(supersedes&&!wakeRead.trailing){wakeRead.outdated=true;return wakeRead.task;}
+ const req={client:peerApi,epoch:sessionEpoch,cacheNotice,trailing,archive:!peerViewing?order?.id:null};wakeNeeded=false;wakeFailed=null;wakeRead=req;
  updateSupplierNetworkNotes();
  req.task=(async()=>{
   let timer;
   try{
    const [head]=await Promise.all([Promise.race([req.client.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('读取超时')),12000);})]),shopLive()?syncShopClock(true):Promise.resolve()]);
-   if(req.epoch!==sessionEpoch||req.client!==peerApi||req!==wakeRead)return;
+   if(req.epoch!==sessionEpoch||req.client!==peerApi||req!==wakeRead||req.outdated)return;
    if(!head)throw Error('未读到当前共同单');
-   if(cachedHead===req.client)cachedHead=null;
-   if(watchFailure?.client===req.client&&watchFailure.epoch===req.epoch)peerSubscribe(req.epoch);
+   if(cachedHead===req.client&&cacheNotice===req.cacheNotice)cachedHead=null;
+   if(watchFailure?.client===req.client&&watchFailure.epoch===req.epoch&&cacheNotice===req.cacheNotice)peerSubscribe(req.epoch);
    if(shopLive()&&req.archive&&order?.id===req.archive&&!peerViewing&&!dirtyCount()){followCurrentEntry();peerViewing=true;peerBase=null;order=null;preparedExport=null;}
-   if(peerViewing&&!entryOrderId())peerReceive(head,head.stage==='finalized'&&(!order||order.id!==head.orderId||order.mutationId!==head.mutationId));
+   if(peerViewing&&!entryOrderId())peerReceive(head,head.stage==='finalized'&&(!order||order.id!==head.orderId||order.mutationId!==head.mutationId||detailNeedsRetry()));
   }catch{
    if(req.epoch===sessionEpoch&&req.client===peerApi&&req===wakeRead){wakeFailed=req;wakeNeeded=true;}
   }finally{
    clearTimeout(timer);
-   if(wakeRead===req){wakeRead=null;if(req.epoch===sessionEpoch&&req.client===peerApi)updateSupplierNetworkNotes();}
+   if(wakeRead===req){wakeRead=null;if(req.epoch===sessionEpoch&&req.client===peerApi){if(req.outdated){wakeNeeded=true;recheckOnReturn(true);}updateSupplierNetworkNotes();}}
   }
  })();return req.task;
+}
+// Validate a final against its own catalog, including older catalog revisions.
+let catalogTextForDispatch=null,catalogIdsForDispatch=null;
+function completeSupplierDetail(data){
+ try{
+  if(!catalogIdsForDispatch||catalogTextForDispatch!==data.snapshot){
+   const ids=JSON.parse(data.snapshot).catalog.map(p=>p.id);
+   if(!ids.length||ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)return false;
+   catalogIdsForDispatch=ids;catalogTextForDispatch=data.snapshot;
+  }
+  const ids=catalogIdsForDispatch,qty=data.quantities,units=data.units;
+  if(!qty||!units||Object.keys(qty).length!==ids.length||Object.keys(units).length!==ids.length)return false;
+  return ids.every(id=>Object.hasOwn(qty,id)&&Object.hasOwn(units,id)&&Number.isSafeInteger(qty[id])&&qty[id]>=0&&qty[id]<=1000000000&&(!qty[id]||typeof units[id]==='string'&&units[id].trim()));
+ }catch{return false;}
+}
+let failedDetail=null;
+function detailNeedsRetry(){
+ if(!order||order.orderStage!=='finalized')return false;
+ return !!(failedDetail&&failedDetail.epoch===sessionEpoch&&failedDetail.id===order.id&&failedDetail.mutation===peerLatest?.mutationId)||!completeSupplierDetail(order);
 }
 function dispatchBlock(){
  if(!shopLive())return '';
@@ -837,13 +860,14 @@ function dispatchBlock(){
  if(!peerLatest||!peerViewing||!order||peerLatest.orderId!==order.id)return '此单不能发送。请打开门店当前共同单。';
  if(peerLatest.stage!=='finalized'||order.orderStage!=='finalized')return '当前共同单还未定稿，不能复制或分享。';
  if(!peerLatest.mutationId||peerLatest.mutationId!==order.mutationId||peerLatest.date!==order.date)return '正在核对当前定稿的版本，载入后才能复制或分享。';
+ if(detailNeedsRetry())return '这份定稿的商品、数量或单位不完整，不能复制或分享。请重新读取并核对。';
  const day=verifiedDay();if(!day)return clockErr?'无法核实韩国今天的日期。只能查看，请联网重试。':'正在核对韩国日期，暂不能复制或分享。';
  if(order.date!==day)return '韩国今天是'+readableDay(day)+'，这张订单是'+readableDay(order.date)+'。不是当天定稿单，只能查看，不能复制或分享。';
  return '';
 }
 function finalizedSupplierNote(){
- if(dispatchBlock())return dispatchBlock();
  if(wakeGate())return wakeGate();
+ if(dispatchBlock())return dispatchBlock();
  if(currentAmendment()?.unread)return currentAmendment().error;
  if(currentAmendment()?.saving)return '正在保存…';
  if(amendLocked()&&amendmentEntries().some(([id,c])=>amendConflict(id,c)))return '同一商品有不同修改，请核对后保存。';
@@ -852,15 +876,15 @@ function finalizedSupplierNote(){
  return exportOffline()?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。';
 }
 function supplierPreviewNetworkNote(){
- if(dispatchBlock())return dispatchBlock();
  if(wakeGate())return wakeGate();
+ if(dispatchBlock())return dispatchBlock();
  return exportOffline()?'当前离线，以下为本机已确认的定稿版本。':'';
 }
 function updateSupplierNetworkNotes(){
  if(canAmend()||amendLocked())refreshAmendmentControls();
  if(!order&&screen==='order'&&peerApi?.amend){const confirmBtn=document.querySelector('[data-act="confirm"]');if(confirmBtn)confirmBtn.disabled=busy||exportOffline();const note=document.querySelector('[data-confirm-network]');if(note)note.hidden=!exportOffline();}
  if(sample||order?.orderStage!=='finalized')return;
- const retry=document.querySelector('[data-act="wake-retry"]');if(retry)retry.hidden=!((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&clockErr);
+ const retry=document.querySelector('[data-act="wake-retry"]');if(retry)retry.hidden=!((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&(clockErr||detailNeedsRetry()));
  for(const btn of document.querySelectorAll('[data-act="copy"],[data-act="share"],[data-act="preview"],[data-act="export-copy"],[data-act="export-share"]'))btn.disabled=!!dispatchBlock()||!!wakeGate()||amendLocked()||supplierOrderSuperseded();
  const note=document.querySelector('.order-export-note');
  if(note)note.textContent=finalizedSupplierNote();
@@ -874,8 +898,8 @@ function updateSupplierNetworkNotes(){
 function requireConfirmedSupplierOrder(){
  if(!sample&&!order)throw Error('请先完成盘货并定稿后，再复制或分享订货文字');
  if(sample)return;
- if(dispatchBlock())throw Error(dispatchBlock());
  if(wakeGate())throw Error(wakeGate());
+ if(dispatchBlock())throw Error(dispatchBlock());
  if(amendLocked())throw Error(finalizedSupplierNote());
  if(orderFlight||orderStageWriting||orderAutoBlocked||orderLocalFailed||dirtyCount())throw Error('请先完成保存并解决冲突，再复制或分享');
  if(order.orderStage!=='finalized')throw Error('请先定稿后，再复制或分享给供货商');
@@ -1925,7 +1949,7 @@ function blockHtml(cat){
  const empty=yellowOnly&&changes.size?'这一块没有她改的。':'本分类暂无订货商品。';
  const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||!!dispatchBlock()||!!wakeGate()||supplierOrderSuperseded()||amendLocked());
  const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote():'定稿后可复制订货文字。'):'共同盘货草稿；任一方定稿后，双方都可复制、分享订货文字。';
- return `<div class="card"><p class="muted order-export-note" role="status" aria-live="polite">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&clockErr?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
+ return `<div class="card"><p class="muted order-export-note" role="status" aria-live="polite">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&(clockErr||detailNeedsRetry())?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
 }
 function searchHits(countView=false){
  return catalog().filter(p=>(!countView||query||Flow.catOf(p)===viewCat)&&matchesSearch(p)).map((p,i)=>{
@@ -2181,6 +2205,7 @@ async function openOrder(id,fixed=false,preserveView=false){
  render();
 }
 function acceptOrder(data,preserveView=false){
+ if(data.orderStage==='finalized'&&failedDetail?.id===data.id&&data.mutationId===peerLatest?.mutationId&&completeSupplierDetail(data))failedDetail=null;
  if(order?.id!==data.id)yellowOnly=false;
  orderSaveNotice=null;
  if(!preserveView){screen='order';query='';}

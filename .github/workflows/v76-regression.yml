@@ -1,7 +1,7 @@
 name: Complete regression
 on:
   push:
-    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit, work/v81-keyboard-fit, work/v81-published-regression, work/v82-unified-keypad, work/v82-published-regression, work/v83-decimal-audit, work/v84-order-scope, work/v84-live, work/v85-sound, work/v85-live, work/v86-login, work/v86-live, work/v87-count-next-pending, work/v87-live, work/v88-inventory-flow, work/v88-live]
+    branches: [work/v76-regression, work/v78-compact-brand-copy, work/v79-confirm-order, work/v80-order-sequence-audit, work/v81-keyboard-fit, work/v81-published-regression, work/v82-unified-keypad, work/v82-published-regression, work/v83-decimal-audit, work/v84-order-scope, work/v84-live, work/v85-sound, work/v85-live, work/v86-login, work/v86-live, work/v87-count-next-pending, work/v87-live, work/v88-inventory-flow, work/v88-live, work/v89-verified-orders, work/v89-live]
 permissions:
   contents: read
 jobs:
@@ -15,14 +15,14 @@ jobs:
           node-version: '24'
       - run: npm ci
       - name: Verify the public clock used for the Korean business day
-        if: github.ref_name == 'work/v88-inventory-flow'
+        if: github.ref_name == 'work/v88-inventory-flow' || github.ref_name == 'work/v89-verified-orders'
         run: python3 scripts/verify-shop-pages.py --clock-only
       - name: Read back the deployed shop website
-        if: github.ref_name == 'work/v88-live'
+        if: github.ref_name == 'work/v88-live' || github.ref_name == 'work/v89-live'
         run: python3 scripts/verify-shop-pages.py
       - run: npm run test:order-sequences
       - name: Check every last-held item and compare supplier slips independently
-        if: startsWith(github.ref_name, 'work/v88-')
+        if: startsWith(github.ref_name, 'work/v88-') || startsWith(github.ref_name, 'work/v89-')
         run: |
           node tests/last-held.audit.cjs
           node tests/supplier-copies.audit.cjs
