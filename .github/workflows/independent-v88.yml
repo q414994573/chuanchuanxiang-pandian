@@ -2,7 +2,7 @@ name: V88 independent audit
 on:
   push:
     branches: [work/v88-independent-audit-dec08]
-    paths: ['tests/order-audit/independent-v88.cjs', 'tests/independent-v88.mobile.cjs', '.github/workflows/independent-v88.yml']
+    paths: ['tests/order-audit/independent-v88.cjs', 'tests/order-audit/session-isolation-v88.cjs', 'tests/independent-v88.mobile.cjs', '.github/workflows/independent-v88.yml']
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,14 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/order-audit/independent-v88.cjs
+  sessions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/order-audit/session-isolation-v88.cjs
   mobile:
     strategy:
       fail-fast: false
