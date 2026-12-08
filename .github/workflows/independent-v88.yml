@@ -1,0 +1,38 @@
+name: V88 independent audit
+on:
+  push:
+    branches: [work/v88-independent-audit-dec08]
+    paths: ['tests/order-audit/independent-v88.cjs', 'tests/independent-v88.mobile.cjs', '.github/workflows/independent-v88.yml']
+permissions:
+  contents: read
+jobs:
+  business:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/order-audit/independent-v88.cjs
+  mobile:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.56.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm install --no-save playwright@1.56.1
+      - run: node tests/independent-v88.mobile.cjs
+        env:
+          CCX_BROWSER_OUTPUT: ${{ github.workspace }}/audit-evidence
+          CCX_BROWSER_ENGINE: ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-mobile-${{ matrix.engine }}
+          path: audit-evidence/
