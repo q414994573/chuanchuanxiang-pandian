@@ -1,0 +1,140 @@
+{
+  "baseline": {
+    "commit": "4ec964eda9e5ed8e2464658792ac85144fdb7db7",
+    "run": 47955954746,
+    "program": 16993,
+    "sequences": 19,
+    "browser": 5236,
+    "suites": 38,
+    "emulatorGroups": 7,
+    "assetsVerified": 19
+  },
+  "additional": {
+    "commit": "7523ea19fbdab1f28374ff66fd0bd3fb4a7525ae",
+    "run": 47956640806,
+    "business": {
+      "passed": 24,
+      "failed": 10
+    },
+    "sessions": {
+      "passed": 12,
+      "failed": 0
+    },
+    "browsers": [
+      {
+        "engine": "chromium",
+        "version": "141.0.7390.37",
+        "passed": 2,
+        "failed": 8,
+        "pageErrors": [],
+        "cases": [
+          {
+            "name": "owner mobile overlap: app goes to background twice while the first read is pending",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: cache-only notification while an earlier server result waits for the clock",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: incomplete decoded data missing cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n这次不订'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: incomplete decoded data unit cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: launching an actual share and copying a complete result each deliver precisely one complete supplier slip",
+            "pass": true
+          },
+          {
+            "name": "editor mobile overlap: app goes to background twice while the first read is pending",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: cache-only notification while an earlier server result waits for the clock",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: incomplete decoded data missing cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n这次不订'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: incomplete decoded data unit cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: launching an actual share and copying a complete result each deliver precisely one complete supplier slip",
+            "pass": true
+          }
+        ]
+      },
+      {
+        "engine": "webkit",
+        "version": "26.0",
+        "passed": 2,
+        "failed": 8,
+        "pageErrors": [],
+        "cases": [
+          {
+            "name": "owner mobile overlap: app goes to background twice while the first read is pending",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: cache-only notification while an earlier server result waits for the clock",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: incomplete decoded data missing cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n这次不订'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: incomplete decoded data unit cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5'\n+ ]\n- []\n"
+          },
+          {
+            "name": "owner mobile: launching an actual share and copying a complete result each deliver precisely one complete supplier slip",
+            "pass": true
+          },
+          {
+            "name": "editor mobile overlap: app goes to background twice while the first read is pending",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: cache-only notification while an earlier server result waits for the clock",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5박스'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: incomplete decoded data missing cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n这次不订'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: incomplete decoded data unit cannot be copied",
+            "pass": false,
+            "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   '12/7 천천향 주문\\n코카콜라 5'\n+ ]\n- []\n"
+          },
+          {
+            "name": "editor mobile: launching an actual share and copying a complete result each deliver precisely one complete supplier slip",
+            "pass": true
+          }
+        ]
+      }
+    ]
+  }
+}
