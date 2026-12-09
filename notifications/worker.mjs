@@ -46,6 +46,25 @@ function valid(sub) {
     /^[\w-]{87}$/.test(sub.keys?.p256dh) && /^[\w-]{22}$/.test(sub.keys?.auth);
 }
 const fields = ['date','orderStage','revision','updatedAt','updatedBy','updatedByName','mutationId'];
+async function orderEvents(id,headers) {
+  const records=[];
+  let page;
+  do {
+    const url=new URL(root+'/orders/'+id+'/revisions');
+    url.searchParams.set('pageSize','100');
+    for (const field of fields) url.searchParams.append('mask.fieldPaths',field);
+    if (page) url.searchParams.set('pageToken',page);
+    const data=await json(url,{headers});
+    for(const doc of data.documents||[]) records.push(Object.fromEntries(fields.map(k=>[k,Object.values(doc.fields[k]||{})[0]])));
+    page=data.nextPageToken;
+  } while(page);
+  return messages(id,records);
+}
+async function enqueue(db,event) {
+  const time=new Date(event.time).toISOString();
+  await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
+    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id}),event.actor,time).run();
+}
 async function scan(env) {
   const db=env.DB;
   if (!await db.prepare('SELECT 1 FROM devices LIMIT 1').first()) return;
@@ -60,26 +79,15 @@ async function scan(env) {
     if (!document) continue;
     const id=document.name.split('/').pop();
     if (!/^count-[\w-]+$/.test(id)) continue;
-    const records=[];
-    let page;
-    do {
-      const url=new URL(root+'/orders/'+id+'/revisions');
-      url.searchParams.set('pageSize','100');
-      for (const field of fields) url.searchParams.append('mask.fieldPaths',field);
-      if (page) url.searchParams.set('pageToken',page);
-      const data=await json(url,{headers});
-      for(const doc of data.documents||[]) records.push(Object.fromEntries(fields.map(k=>[k,Object.values(doc.fields[k]||{})[0]])));
-      page=data.nextPageToken;
-    } while(page);
-    for(const event of messages(id,records)) {
-      const time=new Date(event.time).toISOString();
-      if(time<since) continue;
-      await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
-        .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id}),event.actor,time).run();
+    for(const event of await orderEvents(id,headers)) {
+      if(new Date(event.time).toISOString()>=since) await enqueue(db,event);
     }
   }
   await db.prepare("INSERT INTO state VALUES('cursor',?) ON CONFLICT(name) DO UPDATE SET value=max(value,excluded.value)").bind(end).run();
-  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? LIMIT 15').bind(Date.now()).all();
+  await deliver(db,env,headers);
+}
+async function deliver(db,env,headers,eventId=null) {
+  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) LIMIT 15').bind(Date.now(),eventId,eventId).all();
   for(const item of results) {
     const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(Date.now()+90000,item.endpoint,item.event,Date.now()).run();
     if (!locked.meta.changes) continue;
@@ -112,6 +120,18 @@ export default {
     if(!uid) return reply(403);
     const path=new URL(req.url).pathname;
     if(path==='/key') return reply(200,{key:env.VAPID_PUBLIC});
+    if(path==='/finalized') {
+      const data=await req.json().catch(()=>null);
+      if(typeof data?.orderId!=='string'||!/^count-[\w-]{1,150}$/.test(data.orderId)||
+         typeof data.mutationId!=='string'||!/^[-\w]{1,128}$/.test(data.mutationId)) return reply(400);
+      if(!await env.DB.prepare('SELECT 1 FROM devices LIMIT 1').first()) return reply(204);
+      const headers={Authorization:'Bearer '+await reader(env)};
+      const event=(await orderEvents(data.orderId,headers)).find(e=>e.actor===uid&&e.id===data.orderId+'/'+data.mutationId);
+      if(!event) return reply(409);
+      await enqueue(env.DB,event);
+      await deliver(env.DB,env,headers,event.id);
+      return reply(204);
+    }
     const sub=await req.json();
     if(!valid(sub)) return reply(400);
     if(path==='/subscribe') {

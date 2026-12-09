@@ -34,6 +34,7 @@ prelude=prelude.replace(' state(){return {screen,',String.raw`
   next.revision++;peerReceive(next);
  },
  scopedFinalApi(){
+  this.notifications=[];window.ccxPhone={finalized:(id,mutation)=>{this.notifications.push([id,mutation]);return new Promise(()=>{});}};
   shopEpoch=sessionEpoch;
   clockAnchor={epoch:sessionEpoch,ms:Date.parse(draft.date+'T03:00:00Z'),tick:clockTick(),slack:1000};clockErr=false;
   peerApi.read=async()=>C.clone(peerLatest);
@@ -94,7 +95,7 @@ const spec=String.raw`
    await page.locator('[data-tab=order]').click();assert.match(await page.locator('[data-act=review-gap]').innerText(),/剩余 1 项/);
    await act('review-gap');await page.locator('[data-act=key][data-key="3"]').click();await act('next');if(await page.locator('[data-act=close]').count())await act('close');
    await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=review-gap]').count(),0);
-   await act('confirm');await page.locator('[data-act=ordercat][data-cat=drinks]').click();
+   await act('confirm');assert.deepEqual(await page.evaluate(()=>window.__ccx.notifications),[['count-v87-isolated','test-v88-final']]);await page.locator('[data-act=ordercat][data-cat=drinks]').click();
    await page.locator('[data-act=copy]').click();
    const actual=await page.evaluate(()=>window.__ccx.copied.at(-1));
    const expected=await page.evaluate(ids=>{const o=window.__ccx.finalOrder,d=JSON.parse(o.snapshot);

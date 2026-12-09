@@ -322,7 +322,7 @@ async function peerFinalize(){
  C.submission(reviewed,Core(),source);
  if(!peerApi?.amend&&!confirm('确认这份盘货已核对完成？定稿后即可复制、分享订货文字。'))return;
  busy=true;
- try{const result=await client.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;peerReceive(result);screen='order';toast('已定稿，可以复制或分享订货文字');}
+ try{const result=await client.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;window.ccxPhone?.finalized?.(result.orderId,result.mutationId);peerReceive(result);screen='order';toast('已定稿，可以复制或分享订货文字');}
  finally{busy=false;render();}
 }
 async function peerOpenCurrent(){
@@ -2273,6 +2273,7 @@ async function changeOrderStage(stage){
  let data;orderStageWriting=true;clearTimeout(orderTimer);
  try{data=await client.finalize(current.id,current,crypto.randomUUID(),stage);}finally{orderStageWriting=false;}
  if(epoch!==sessionEpoch||order!==current)return;
+ if(stage==='finalized')window.ccxPhone?.finalized?.(current.id,data.mutationId);
  order=data;keypad=false;textMode=false;editId=null;orderBase=C.clone(data);orderObserved=Auto.values(order)+'|null';render();
  toast(stage==='finalized'?'已定稿，尚未代你发送给供货商':'已解除定稿');
  try{const versions=await client.history(data.id);if(epoch!==sessionEpoch||order?.id!==data.id)return;history=versions;render();}catch(e){if(epoch===sessionEpoch&&order?.id===data.id)toast('状态已保存，修改记录暂未读到');}

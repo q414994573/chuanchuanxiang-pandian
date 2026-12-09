@@ -42,11 +42,21 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
   };
   for(const [uid,device] of [['dawei','a'],['dawei','b'],['yu','c'],['boss','d']])assert.equal(await subscribe(uid,device),204);
   assert.equal(await subscribe('inactive','e'),403);
-  add('finalized','dawei');await worker.scheduled({},env);
+  const notify=async(uid,mutationId,id='count-isolated')=>(await worker.fetch(new Request('https://fixture.invalid/finalized',{
+    method:'POST',headers:{Origin:'https://q414994573.github.io',Authorization:'Bearer x.'+Buffer.from(JSON.stringify({sub:uid})).toString('base64url')+'.x'},
+    body:JSON.stringify({orderId:id,mutationId})}),env)).status;
+  add('finalized','dawei');
+  assert.equal(await notify('boss','m0'),409);
+  assert.equal(await notify('dawei','missing'),409);
+  assert.equal(await notify('dawei','m0','test-count-excluded'),400);
+  assert.deepEqual(sent,[]);
+  assert.equal(await notify('dawei','m0'),204);
+  assert.deepEqual(sent.slice().sort(),['/c','/d']);
+  await Promise.all([notify('dawei','m0'),worker.scheduled({},env)]);
   assert.deepEqual(sent.sort(),['/c','/d']);
   assert.match(messages('x',rows)[0].title,/12月9日（星期三）订单已定稿/);
   add('finalized','boss');add('pending','yu');await worker.scheduled({},env);assert.equal(sent.length,2);
-  add('finalized','yu');await worker.scheduled({},env);
+  add('finalized','yu');await Promise.all([notify('yu','m3'),notify('yu','m3'),worker.scheduled({},env)]);
   assert.deepEqual(sent.slice(2).sort(),['/a','/b','/d']);
   assert.match(messages('x',rows)[1].title,/星期三）订单已重新定稿/);
   await worker.scheduled({},env);assert.equal(sent.length,5);

@@ -47,6 +47,11 @@
   }
   customElements.define('ccx-phone-settings',Settings);
   window.ccxPhone={
+    async finalized(orderId,mutationId){
+      if(!endpoint||!current||!orderId||!mutationId)return;
+      try{await api('/finalized',{orderId,mutationId});}
+      catch{/* The scheduled worker independently picks up this revision. */}
+    },
     async session(url,account){
       const version=++generation;
       current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;render();
