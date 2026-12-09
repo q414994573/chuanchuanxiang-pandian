@@ -1,13 +1,37 @@
 // Device subscription is opt-in. The order workflow never awaits a notification.
 (() => {
   let endpoint, current, registration, publicKey, enabled=false, pending=false, note='', generation=0;
+  let previousAccount=null,deviceWork=Promise.resolve();
+  function serialize(action){
+    const task=deviceWork.then(action);
+    deviceWork=task.catch(()=>{});
+    return task;
+  }
   const ownerKey='ccx-phone-push-owner';
   const supported=()=> 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const render=()=>document.querySelectorAll('ccx-phone-settings').forEach(el=>el.paint());
   async function api(path,body,account=current) {
-    const response=await fetch(endpoint+path,{method:'POST',headers:{Authorization:'Bearer '+await account.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!response.ok) throw Error('通知服务连接失败，请重试。');
+    const response=await fetch(endpoint+path,{method:'POST',headers:{Authorization:'Bearer '+await account.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify(body),signal:typeof globalThis.AbortSignal?.timeout==='function'?AbortSignal.timeout(10000):undefined});
+    if(!response.ok) throw Object.assign(Error('通知服务连接失败，请重试。'),{status:response.status});
     return response.status===204?null:response.json();
+  }
+  const cleanupKey=uid=>ownerKey+':release:'+uid;
+  async function revoke(sub,account){
+    // The authenticated previous owner can release the server registration.
+    // Keep a failed release on this phone so that owner can retry it later.
+    if(account){
+      localStorage.setItem(cleanupKey(account.uid),JSON.stringify(sub));
+      try{await api('/unsubscribe',sub,account);localStorage.removeItem(cleanupKey(account.uid));}
+      catch{/* Revoking the local subscription also stops delivery to this phone. */}
+    }
+    if(!await sub.unsubscribe())throw Error('本机通知尚未关闭，请重试。');
+    localStorage.removeItem(ownerKey);
+  }
+  async function finishRelease(account){
+    const raw=localStorage.getItem(cleanupKey(account.uid));
+    if(!raw)return;
+    await api('/unsubscribe',JSON.parse(raw),account);
+    localStorage.removeItem(cleanupKey(account.uid));
   }
   class Settings extends HTMLElement {
     connectedCallback(){this.paint();}
@@ -28,16 +52,26 @@
           render();
           if(permission && await permission!=='granted') throw Error('请在手机通知设置中允许川川香发送通知。');
           if(version!==generation) return;
-          let sub=await registration.pushManager.getSubscription();
-          if(enabled){
-            if(sub){await sub.unsubscribe();await api('/unsubscribe',sub,account);}
-            localStorage.removeItem(ownerKey);enabled=false;
-          }else{
-            sub ||= await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
-            try{await api('/subscribe',sub,account);}catch(e){await sub.unsubscribe();throw e;}
-            if(version!==generation){await sub.unsubscribe();return;}
-            localStorage.setItem(ownerKey,account.uid);enabled=true;
-          }
+          await serialize(async()=>{
+            if(version!==generation)return;
+            let sub=await registration.pushManager.getSubscription();
+            if(enabled){
+              if(sub)await revoke(sub,account);
+              enabled=false;
+            }else{
+              await finishRelease(account);
+              for(let attempt=0;attempt<2;attempt++){
+                sub ||= await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
+                try{await api('/subscribe',sub,account);break;}
+                catch(e){
+                  if(!await sub.unsubscribe()||e.status!==409||attempt===1)throw e;
+                  sub=null;
+                }
+              }
+              if(version!==generation){await revoke(sub,account);return;}
+              localStorage.setItem(ownerKey,account.uid);enabled=true;
+            }
+          });
           note='';
         } catch(e){if(version===generation)note=e.message;}
         finally{if(version===generation){pending=false;render();}}
@@ -52,16 +86,40 @@
       try{await api('/finalized',{orderId,mutationId});}
       catch{/* The scheduled worker independently picks up this revision. */}
     },
-    async session(url,account){
+    async session(url,account,signedOut=false){
       const version=++generation;
+      if(current)previousAccount=current;
       current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;render();
-      if(!url || !account || !supported()) return;
+      if(!url||!supported())return;
+      if(!account){
+        if(signedOut)try{
+          await serialize(async()=>{
+            if(version!==generation)return;
+            const reg=await navigator.serviceWorker.getRegistration('./');
+            const sub=await reg?.pushManager.getSubscription();
+            if(sub)await revoke(sub,previousAccount?.uid===localStorage.getItem(ownerKey)?previousAccount:null);
+          });
+        }catch{/* A later session checks the device owner again. */}
+        return;
+      }
       try{
         await navigator.serviceWorker.register('./phone-service.js');
         const reg=await navigator.serviceWorker.ready;
-        let sub=await reg.pushManager.getSubscription();
+        const sub=await serialize(async()=>{
+          if(version!==generation)return null;
+          let local=await reg.pushManager.getSubscription();
+          const owner=localStorage.getItem(ownerKey);
+          if(local&&owner!==account.uid){
+            await revoke(local,previousAccount?.uid===owner?previousAccount:null);local=null;
+          }
+          if(localStorage.getItem(cleanupKey(account.uid))){
+            // Complete an interrupted local revocation before enabling this endpoint again.
+            if(local){await revoke(local,account);local=null;}
+            await finishRelease(account);
+          }
+          return local;
+        });
         if(version!==generation)return;
-        if(sub && localStorage.getItem(ownerKey)!==account.uid){await sub.unsubscribe();sub=null;}
         const {key}=await api('/key',{},account);
         if(version!==generation)return;
         registration=reg;publicKey=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));enabled=!!sub;
@@ -70,10 +128,14 @@
     },
     async detach(){
       if(!endpoint || !supported())return;
-      const reg=await navigator.serviceWorker.getRegistration('./');
-      const sub=await reg?.pushManager.getSubscription();
-      if(sub){if(!await sub.unsubscribe())throw Error('请先关闭本机定稿通知再退出');}
-      localStorage.removeItem(ownerKey);
+      const account=current;
+      ++generation;
+      await serialize(async()=>{
+        const reg=await navigator.serviceWorker.getRegistration('./');
+        const sub=await reg?.pushManager.getSubscription();
+        if(sub)await revoke(sub,account?.uid===localStorage.getItem(ownerKey)?account:null);
+        localStorage.removeItem(ownerKey);
+      });
     }
   };
 })();

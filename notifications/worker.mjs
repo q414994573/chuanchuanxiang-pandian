@@ -63,7 +63,7 @@ async function orderEvents(id,headers) {
 async function enqueue(db,event) {
   const time=new Date(event.time).toISOString();
   await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
-    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id}),event.actor,time).run();
+    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id,expires:Date.parse(time)+86400000}),event.actor,time).run();
 }
 async function scan(env) {
   const db=env.DB;
@@ -87,25 +87,42 @@ async function scan(env) {
   await deliver(db,env,headers);
 }
 async function deliver(db,env,headers,eventId=null) {
-  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) LIMIT 15').bind(Date.now(),eventId,eventId).all();
+  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) ORDER BY d.lease,d.rowid LIMIT 15').bind(Date.now(),eventId,eventId).all();
   for(const item of results) {
-    const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(Date.now()+90000,item.endpoint,item.event,Date.now()).run();
+    const now=Date.now(),lease=now+90000;
+    const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(lease,item.endpoint,item.event,now).run();
     if (!locked.meta.changes) continue;
+    const record=JSON.parse(item.payload);
+    const expires=record.expires??now+86400000;
+    const attempts=(record.attempts||0)+1;
+    const update=(done,next)=>db.prepare('UPDATE deliveries SET done=?,lease=?,payload=? WHERE endpoint=? AND event=? AND done=0 AND lease=?')
+      .bind(done,next,JSON.stringify({...record,expires,attempts}),item.endpoint,item.event,lease).run();
+    if(now>=expires){await update(2,0);continue;}
+    let delay=Math.min(3600000,90000*2**Math.min(attempts-1,6));
     try {
       const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers});
       if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
         await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
       }
-      if(!member.ok) continue;
-      const payload=await buildPushPayload({data:JSON.parse(item.payload),options:{ttl:86400}},JSON.parse(item.subscription),{
+      if(!member.ok)throw Error('membership check unavailable');
+      const payload=await buildPushPayload({data:{title:record.title,body:record.body,tag:record.tag},options:{ttl:Math.ceil((expires-now)/1000)}},JSON.parse(item.subscription),{
         publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
       const result=await fetch(item.endpoint,{...payload,redirect:'error'});
-      if(result.status===404 || result.status===410) await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();
-      else if(result.ok) await db.prepare('UPDATE deliveries SET done=1 WHERE endpoint=? AND event=?').bind(item.endpoint,item.event).run();
-    } catch {
-      // Keep this delivery pending until its lease expires. Other phones can proceed now.
-      console.warn('A notification delivery remains pending for retry.');
-    }
+      if(result.status===404 || result.status===410){
+        await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();continue;
+      }
+      if(result.ok){await update(1,0);continue;}
+      if(result.status===400||result.status===413){await update(2,0);continue;}
+      if(result.status===401||result.status===403)delay=Math.max(delay,3600000);
+      if(result.status===429||result.status===503){
+        const after=result.headers.get('Retry-After');
+        if(after){
+          const retry=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-now;
+          if(Number.isFinite(retry))delay=Math.max(delay,retry);
+        }
+      }
+    } catch { /* Keep a temporary failure eligible for retry within the event lifetime. */ }
+    await update(0,Math.min(expires,now+delay));
   }
 }
 export default {
@@ -132,7 +149,7 @@ export default {
       await deliver(env.DB,env,headers,event.id);
       return reply(204);
     }
-    const sub=await req.json();
+    const sub=await req.json().catch(()=>null);
     if(!valid(sub)) return reply(400);
     if(path==='/subscribe') {
       await env.DB.prepare('INSERT INTO devices VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET subscription=excluded.subscription WHERE devices.uid=excluded.uid').bind(sub.endpoint,uid,JSON.stringify(sub),new Date().toISOString()).run();

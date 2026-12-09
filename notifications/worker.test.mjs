@@ -77,6 +77,19 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
   assert.deepEqual(sent.slice(9).sort(),['/a','/e']);
   responses.delete('/a');sql.exec('UPDATE deliveries SET lease=0 WHERE done=0');
   await worker.scheduled({},env);assert.deepEqual(sent.slice(11),['/a']);
+  for(const path of ['/subscribe','/unsubscribe']){
+    const request=new Request('https://fixture.invalid'+path,{method:'POST',headers:{Origin:'https://q414994573.github.io',Authorization:'Bearer x.'+Buffer.from('{"sub":"boss"}').toString('base64url')+'.x'},body:'{'});
+    assert.equal((await worker.fetch(request,env)).status,400);
+  }
+  assert.equal(await subscribe('yu','a'),409);
+  responses.set('/a',403);responses.set('/e',400);
+  add('pending','yu');add('finalized','yu');await worker.scheduled({},env);
+  const delivery=suffix=>sql.prepare("SELECT * FROM deliveries WHERE event=? AND endpoint LIKE ?").get('count-isolated/m'+(rows.length-1),'%/'+suffix);
+  assert.equal(delivery('a').lease-Date.now(),3600000);assert.equal(delivery('e').done,2);
+  assert.equal(JSON.parse(delivery('a').payload).attempts,1);
+  t.mock.timers.tick(86400000);
+  const total=sent.length;await worker.scheduled({},env);assert.equal(sent.length,total);assert.equal(delivery('a').done,2);
+
 });
 
 test('out-of-order revision records keep both actors and the order date across Korean midnight',()=>{
