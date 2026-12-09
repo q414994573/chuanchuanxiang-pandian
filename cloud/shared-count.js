@@ -107,7 +107,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
     if(!row||!base||reviewed.scope&&!Core.inScope(reviewed,reviewed.catalog.find(p=>p.id===id)))throw Error('商品不属于当前订单');
     const amount=C.quantity(quantity),original=C.quantity(row.quantity);
     if(amount===original&&unit===row.unit)continue;
-    if(original!==base.amount||row.unit!==base.unit)throw Shared.failure('同一商品已被修改，请核对双方数量');
+    if(original!==base.amount||row.unit!==base.unit)throw Shared.failure('商品数量已变，请重新核对');
     if(unit!==row.unit&&(!C.units.choices[id]||!C.units.valid(id,unit)))throw Error('订货单位无效');
     Core.edit(reviewed,id,'unit',unit);
     Core.edit(reviewed,id,'quantity',quantity);

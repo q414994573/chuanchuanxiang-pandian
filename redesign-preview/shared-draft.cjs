@@ -29,7 +29,7 @@ function merge(base,local,remote){
    next[key]=next[key]||{};if(value===undefined)delete next[key][id];else next[key][id]=value;
   }
  }
- if(conflicts.length)throw failure('同一格被双方修改，自动保存已暂停；本机输入仍保留',conflicts);
+ if(conflicts.length)throw failure('多人修改了同一格，自动保存已暂停；本机输入仍保留',conflicts);
  next.seq=Math.max(local.seq,remote.seq);next.contentVersion=Math.max(local.contentVersion,remote.contentVersion);
  next.log=[...new Map([...remote.log,...local.log].map(x=>[JSON.stringify(x),x])).values()].slice(-1000);
  next.savedAt=local.savedAt;return next;
