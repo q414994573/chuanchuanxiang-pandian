@@ -3,5 +3,5 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-01-01",
   "triggers": {"crons":["* * * * *"]},
-  "d1_databases": [{"binding":"DB","database_name":"ccx-order-notices","database_id":"REPLACE_WITH_FREE_D1_ID"}]
+  "d1_databases": [{"binding":"DB","database_name":"ccx-order-notices","database_id":"631fba22-b139-4ef2-a3a1-c89a51112c70"}]
 }

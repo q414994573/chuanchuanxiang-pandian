@@ -83,16 +83,21 @@ async function scan(env) {
   for(const item of results) {
     const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(Date.now()+90000,item.endpoint,item.event,Date.now()).run();
     if (!locked.meta.changes) continue;
-    const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers});
-    if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
-      await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
+    try {
+      const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers});
+      if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
+        await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
+      }
+      if(!member.ok) continue;
+      const payload=await buildPushPayload({data:JSON.parse(item.payload),options:{ttl:86400}},JSON.parse(item.subscription),{
+        publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
+      const result=await fetch(item.endpoint,{...payload,redirect:'error'});
+      if(result.status===404 || result.status===410) await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();
+      else if(result.ok) await db.prepare('UPDATE deliveries SET done=1 WHERE endpoint=? AND event=?').bind(item.endpoint,item.event).run();
+    } catch {
+      // Keep this delivery pending until its lease expires. Other phones can proceed now.
+      console.warn('A notification delivery remains pending for retry.');
     }
-    if(!member.ok) continue;
-    const payload=await buildPushPayload({data:JSON.parse(item.payload),options:{ttl:86400}},JSON.parse(item.subscription),{
-      publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
-    const result=await fetch(item.endpoint,{...payload,redirect:'error'});
-    if(result.status===404 || result.status===410) await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();
-    else if(result.ok) await db.prepare('UPDATE deliveries SET done=1 WHERE endpoint=? AND event=?').bind(item.endpoint,item.event).run();
   }
 }
 export default {

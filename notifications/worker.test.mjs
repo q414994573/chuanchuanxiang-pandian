@@ -7,6 +7,7 @@ import worker from './worker.mjs';
 import {messages} from './scanner.mjs';
 
 test('two people finalize the same fixture in turn; repeat scan and ordinary edits are silent', async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-09T10:00:00Z')});
   const sql=new DatabaseSync(':memory:');
   sql.exec('PRAGMA foreign_keys=ON;'+readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
   t.after(()=>sql.close());
@@ -18,9 +19,10 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
   const rsa=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
   const env={DB:db,FIRESTORE_READER:JSON.stringify({client_email:'fixture@example.invalid',private_key:rsa}),
     VAPID_PRIVATE:key.getPrivateKey('base64url'),VAPID_PUBLIC:key.getPublicKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid'};
-  const at=new Date(Date.now()+3000).toISOString(), date='2026-12-09';
+  const date='2026-12-09';
   const rows=[],sent=[],members=new Set(['dawei','yu','boss']);
-  const add=(stage,uid)=>rows.push({orderStage:stage,revision:String(rows.length+1),updatedBy:uid,updatedByName:uid,date,updatedAt:at,mutationId:'m'+rows.length});
+  const responses=new Map();
+  const add=(stage,uid)=>{t.mock.timers.tick(1000);rows.push({orderStage:stage,revision:String(rows.length+1),updatedBy:uid,updatedByName:uid,date,updatedAt:new Date().toISOString(),mutationId:'m'+rows.length});};
   const asDoc=r=>({fields:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,{[k==='revision'?'integerValue':k==='updatedAt'?'timestampValue':'stringValue']:v}]))});
   const response=(obj,status=200)=>new Response(JSON.stringify(obj),{status});
   t.mock.method(globalThis,'fetch',async (input,init)=>{
@@ -29,7 +31,7 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
     if(url.pathname.includes('/members/'))return response({fields:{active:{booleanValue:members.has(url.pathname.split('/').pop())},role:{stringValue:'editor'}}});
     if(url.pathname.endsWith(':runQuery'))return response([{document:{name:'fixture/orders/count-isolated'}},{document:{name:'fixture/orders/test-count-excluded'}}]);
     if(url.pathname.endsWith('/count-isolated/revisions'))return response({documents:rows.map(asDoc)});
-    if(url.hostname==='web.push.apple.com'){assert.equal(init.headers['content-encoding'],'aes128gcm');sent.push(url.pathname);return new Response(null,{status:201});}
+    if(url.hostname==='web.push.apple.com'){assert.equal(init.headers['content-encoding'],'aes128gcm');sent.push(url.pathname);const reply=responses.get(url.pathname);if(reply instanceof Error)throw reply;return new Response(null,{status:reply??201});}
     throw Error('Unexpected URL '+url);
   });
   const subscribe=async (uid,device)=>{
@@ -50,4 +52,34 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
   await worker.scheduled({},env);assert.equal(sent.length,5);
   members.delete('boss');add('pending','yu');add('finalized','dawei');await worker.scheduled({},env);
   assert.deepEqual(sent.slice(5),['/c']);
+  // One device is temporarily unreachable, while another subscription has expired.
+  responses.set('/a',503);responses.set('/b',410);
+  add('pending','yu');add('finalized','yu');await worker.scheduled({},env);
+  assert.deepEqual(sent.slice(6).sort(),['/a','/b']);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM devices WHERE endpoint LIKE ?').get('%/b').n,0);
+  await worker.scheduled({},env);assert.equal(sent.length,8);
+  responses.delete('/a');sql.exec('UPDATE deliveries SET lease=0 WHERE done=0');
+  await worker.scheduled({},env);assert.deepEqual(sent.slice(8),['/a']);
+  await worker.scheduled({},env);assert.equal(sent.length,9);
+  t.mock.timers.tick(1000);members.add('boss');await subscribe('boss','e');
+  responses.set('/a',Error('simulated network reset'));
+  add('pending','yu');add('finalized','yu');await worker.scheduled({},env);
+  assert.deepEqual(sent.slice(9).sort(),['/a','/e']);
+  responses.delete('/a');sql.exec('UPDATE deliveries SET lease=0 WHERE done=0');
+  await worker.scheduled({},env);assert.deepEqual(sent.slice(11),['/a']);
+});
+
+test('out-of-order revision records keep both actors and the order date across Korean midnight',()=>{
+  const fields={date:'2026-12-31'};
+  const row=(revision,orderStage,updatedBy,updatedAt)=>({...fields,revision,orderStage,updatedBy,updatedAt,mutationId:'fixture-'+revision});
+  const initial=row(1,'finalized','dawei','2026-12-31T14:59:58Z');
+  const edit=row(2,'finalized','boss','2026-12-31T14:59:59Z');
+  const reopen=row(3,'pending','yu','2026-12-31T15:00:00Z');
+  const again=row(4,'finalized','yu','2026-12-31T15:00:01Z');
+  const events=messages('count-year-end',[again,edit,initial,reopen]);
+  assert.deepEqual(events.map(e=>[e.actor,e.title]),[
+    ['dawei','2026年12月31日（星期四）订单已定稿'],
+    ['yu','2026年12月31日（星期四）订单已重新定稿']
+  ]);
+  assert.equal(new Set(events.map(e=>e.id)).size,2);
 });
