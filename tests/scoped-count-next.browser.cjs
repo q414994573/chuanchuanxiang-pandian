@@ -103,6 +103,18 @@ const spec=String.raw`
    await page.evaluate(()=>{window.__ccx.atKoreanTime('2026-12-07T17:59:30Z');window.__ccx.openNextTestDraft();});
    assert.equal(await page.locator('[data-act=copy]:enabled,[data-act=share]:enabled,[data-act=export-copy]:enabled,[data-act=export-share]:enabled').count(),0);
   });
+  await runCase(role+' '+width+' expired overnight draft stays saved without sending a final notification',async()=>{
+   await page.evaluate(role=>{window.__ccx.allGoods(role,true);window.__ccx.atKoreanTime('2026-12-07T17:59:59Z');},role);
+   await page.locator('[data-tab=order]').click();
+   const confirm=page.locator('[data-act=confirm]');
+   assert.equal(await confirm.isEnabled(),true);
+   for(const utc of ['2026-12-07T18:00:00Z','2026-12-07T23:00:00Z']){
+    await page.evaluate(utc=>window.__ccx.atKoreanTime(utc),utc);
+    assert.equal(await confirm.isDisabled(),true);
+    assert.match(await page.locator('[data-confirm-network]').innerText(),/超出定稿时段/);
+    assert.deepEqual(await page.evaluate(()=>window.__ccx.notifications),[]);
+   }
+  });
   await runCase(role+' '+width+' peer edits, correct live gaps, confirmation and exact supplier clipboard',async()=>{
    const ids=await page.evaluate(role=>{const x=window.__ccx,ids=x.scopedSetup(role);x.scopedFinalApi();return ids;},role);
    const act=x=>page.locator('[data-act="'+x+'"]').click(),open=i=>page.locator('[data-act=open][data-field=qty][data-id="'+ids[i]+'"]').click();

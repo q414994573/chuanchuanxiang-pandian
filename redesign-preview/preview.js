@@ -129,6 +129,17 @@ function verifiedDay(shift=0){
  const low=clockAnchor.ms+age-shift,high=low+clockAnchor.slack;
  return koreaDay(low)===koreaDay(high)?koreaDay(low):'';
 }
+function eligibleShopDate(date,day=verifiedDay()){
+ return !!day&&(date===day||date===verifiedDay(overnightGrace));
+}
+function finalizeBlock(){
+ if(peerApi?.amend&&exportOffline())return '当前离线，联网后可确认整单';
+ if(!shopLive())return '';
+ const day=verifiedDay();
+ if(!day)return '正在核对韩国日期，请稍后确认整单';
+ if(!eligibleShopDate(draft?.date,day))return readableDay(draft?.date)+'的盘货已超出定稿时段。请在「更多」新建本次盘货，原草稿会保留。';
+ return '';
+}
 async function firestoreClock(signal){
  const project=db?.app?.options?.projectId, account=user;
  if(!project||!account?.getIdToken)throw Error('no database clock');
@@ -303,7 +314,7 @@ async function peerSave(){
 }
 async function peerFinalize(){
  if(!peerApi||!peerBase||!peerViewing)throw Error('请先打开当前盘货');
- if(peerApi.amend&&exportOffline())throw Error('当前离线，联网后可确认整单');
+ const blocked=finalizeBlock();if(blocked)throw Error(blocked);
  if(peerBase.stage!=='draft')throw Error('这份盘货已定稿');
  if(readPlain()===false||commitOrderEdit()===false)return;
  if(screen==='count'&&!order&&!finishTyping())return;
@@ -321,6 +332,7 @@ async function peerFinalize(){
  reviewed.status='reviewed';reviewed.reviewedAt=new Date().toISOString();
  C.submission(reviewed,Core(),source);
  if(!peerApi?.amend&&!confirm('确认这份盘货已核对完成？定稿后即可复制、分享订货文字。'))return;
+ const afterSave=finalizeBlock();if(afterSave)throw Error(afterSave);
  busy=true;
  try{const result=await client.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;window.ccxPhone?.finalized?.(result.orderId,result.mutationId);peerReceive(result);screen='order';toast('已定稿 · '+readableDay(reviewed.date));}
  finally{busy=false;render();}
@@ -933,7 +945,7 @@ function dispatchBlock(){
  if(!peerLatest.mutationId||peerLatest.mutationId!==order.mutationId||peerLatest.date!==order.date)return '正在核对当前定稿的版本，载入后才能复制或分享。';
  if(detailNeedsRetry())return '这份定稿的商品、数量或单位不完整，不能复制或分享。请重新读取并核对。';
  const day=verifiedDay();if(!day)return clockErr?'无法核实韩国今天的日期。只能查看，请联网重试。':'正在核对韩国日期，暂不能复制或分享。';
- if(order.date!==day&&order.date!==verifiedDay(overnightGrace))return '韩国今天是'+readableDay(day)+'，这张订单是'+readableDay(order.date)+'。不是当天定稿单，仅在次日凌晨 3 点前且仍为当前单时可发送。';
+ if(!eligibleShopDate(order.date,day))return '韩国今天是'+readableDay(day)+'，这张订单是'+readableDay(order.date)+'。不是当天定稿单，仅在次日凌晨 3 点前且仍为当前单时可发送。';
  return '';
 }
 function finalizedSupplierNote(){
@@ -953,7 +965,7 @@ function supplierPreviewNetworkNote(){
 }
 function updateSupplierNetworkNotes(){
  if(canAmend()||amendLocked())refreshAmendmentControls();
- if(!order&&screen==='order'&&peerApi?.amend){const confirmBtn=document.querySelector('[data-act="confirm"]');if(confirmBtn)confirmBtn.disabled=busy||exportOffline();const note=document.querySelector('[data-confirm-network]');if(note)note.hidden=!exportOffline();}
+ if(!order&&screen==='order'&&peerApi?.amend){const confirmBtn=document.querySelector('[data-act="confirm"]');const block=finalizeBlock();if(confirmBtn)confirmBtn.disabled=busy||!!block;const note=document.querySelector('[data-confirm-network]');if(note){note.hidden=!block;note.textContent=block;}}
  if(sample||order?.orderStage!=='finalized')return;
  const retry=document.querySelector('[data-act="wake-retry"]');if(retry)retry.hidden=!((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&(clockErr||detailNeedsRetry()));
  for(const btn of document.querySelectorAll('[data-act="copy"],[data-act="share"],[data-act="preview"],[data-act="export-copy"],[data-act="export-share"]'))btn.disabled=!!dispatchBlock()||!!wakeGate()||amendLocked()||supplierOrderSuperseded();
@@ -1947,7 +1959,8 @@ function draftDockContent(save=''){
   const totals=categories84().map(([cat,short])=>{const n=draft.catalog.filter(p=>Flow.catOf(p)===cat&&confirmedOrderRow(p)).length;return short+(n?' '+n:'不订');});
   const count=catalog().filter(confirmedOrderRow).length;
   const note=missing.length?'已盘 '+(catalog().length-missing.length)+'/'+catalog().length+' · '+(missing.length-held)+' 项未盘'+(held?' · '+held+' 项待定':''):'本次订 '+count+' 种 · '+totals.join(' · ');
-  return '<p>'+E(note)+'</p>'+save+(missing.length?'<button class="primary" data-act="review-gap">去核对剩余 '+missing.length+' 项</button>':'<span data-confirm-network '+(exportOffline()?'':'hidden')+'>当前离线，联网后可确认整单</span><button class="primary" data-act="confirm" '+(busy||exportOffline()?'disabled':'')+'>确认整单</button>');
+  const blocked=finalizeBlock();
+  return '<p>'+E(note)+'</p>'+save+(missing.length?'<button class="primary" data-act="review-gap">去核对剩余 '+missing.length+' 项</button>':'<span data-confirm-network '+(blocked?'':'hidden')+'>'+E(blocked)+'</span><button class="primary" data-act="confirm" '+(busy||blocked?'disabled':'')+'>确认整单</button>');
 }
 function draftOrderHtml(){
  if(draft.status==='reviewed')return `<div class="card"><h2>${E(draft.date)} · 云端订单尚未打开</h2><p>这份盘货已完成本机复核，当前尚未读到对应的云端订单。请打开云端订单后修改数量；本机记录仍保留。</p><p>${E(status)}</p><button class="primary" data-act="resume-order">打开这次盘货的云端订单</button><p>如果上次提交失败，可重试提交同一份盘货，不会用本机旧数量覆盖已有云端订单。</p><button class="ghost" data-act="confirm">重试提交</button></div>`;
