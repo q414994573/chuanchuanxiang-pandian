@@ -168,3 +168,15 @@ for(const [stamp,day,canCopy] of [
   }
  });
 }
+
+test('a late server date cannot replace the winning phone date or change the copied supplier text',async()=>{
+ const {h,copies}=entry('editor');await start(h,'mon');
+ h.run(`phoneClock=async()=>({ms:Date.parse('2026-12-07T08:00:00Z'),slack:0});
+  fetch=()=>new Promise(resolve=>globalThis.lateDate=resolve);`);
+ assert.equal(await h.run('syncShopClock(true)'),'2026-12-07');
+ const first=h.run("supplierExport('drinks')");
+ assert.deepEqual(copies,['12/7 천천향 주문\n코카콜라 5박스']);await first;
+ h.run("lateDate({ok:true,headers:{get:k=>k==='Date'?'Tue, 08 Dec 2026 08:00:00 GMT':'0'}})");
+ await settle();assert.equal(h.run('verifiedDay()'),'2026-12-07');
+ await h.run("supplierExport('drinks')");assert.equal(copies[1],copies[0]);
+});
