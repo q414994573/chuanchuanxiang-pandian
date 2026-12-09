@@ -919,7 +919,7 @@ test('new blank uses confirmed server revision and defers watch until the transa
  const h=harness();h.ctx.crypto={randomUUID:()=> 'blank-ui'};let message;h.ctx.confirm=t=>{message=t;return true;};
  h.run(`peerEnabled=true;member={role:'editor'};peerBase={localId:draft.id,revision:4,stage:'draft',draft:C.clone(draft)};peerLatest=peerBase;globalThis.oldId=draft.id;peerApi={read:async()=>peerBase,newBlank:(next,base)=>{globalThis.sentBase=base;globalThis.remote={localId:next.id,revision:5,stage:'draft',draft:C.clone(next)};return new Promise(resolve=>globalThis.finishBlank=resolve)}};`);
  const creating=h.run('peerNewBlank()');await new Promise(resolve=>setImmediate(resolve));h.run('peerReceive(remote)');assert.equal(h.run('draft.id'),h.run('oldId'));h.run('finishBlank(remote)');await creating;
- assert.match(message,/未定稿.*[\s\S]*双方|未定稿.*[\s\S]*老板娘/);assert.equal(h.run('sentBase.revision'),4);assert.equal(h.run('draft.id'),'count-blank-ui');assert.equal(h.run('screen'),'count');assert.equal(h.run('peerRestoreFlight'),null);
+ assert.match(message,/未定稿[\s\S]*所有成员/);assert.equal(h.run('sentBase.revision'),4);assert.equal(h.run('draft.id'),'count-blank-ui');assert.equal(h.run('screen'),'count');assert.equal(h.run('peerRestoreFlight'),null);
 });
 test('archived draft browsing is read-only and leaves active draft and order unchanged',async()=>{
  const h=harness();h.run(`peerApi={archives:async()=>({records:[{id:'count-old',date:'2026-10-20',revision:3}],more:false,cursor:null}),archive:async()=>({date:'2026-10-20',revision:3,draft:C.clone(draft)})};globalThis.before=JSON.stringify([draft,order]);`);
@@ -951,4 +951,12 @@ test('v86 private archive download uses owner path and leaves live draft unchang
 test('v86 refresh merges two offline/peer changes and resumes upload without opening private history',async()=>{
  const h=harness();h.run(`peerEnabled=true;member={role:'owner',name:'测试'};user={uid:'a'};draft.date='2026-12-07';draft.scope=['kr'];peerSavedBase={localId:draft.id,date:draft.date,revision:7,stage:'draft',draft:C.clone(draft)};globalThis.head=C.clone(peerSavedBase);head.revision++;Core().edit(head.draft,'kr:6','quantity','3');Core().edit(draft,'kr:7','quantity','1.05');globalThis.sharedCountStore=()=>({read:async()=>head,watch:()=>()=>{},save:async(b,d)=>({...head,revision:9,draft:C.clone(d)})});pullDraft=()=>{throw Error('private restore forbidden')};`);
  await h.run('openSharedSession(sessionEpoch)');assert.equal(h.run('cloudConflict'),false);assert.equal(h.run("draft.items['kr:7'].quantity"),'1.05');assert.equal(h.run("draft.items['kr:6'].quantity"),'3');await h.run('peerSave()');assert.equal(h.run('peerBase.revision'),9);assert.equal(h.run('cloudPending'),false);
+});
+
+test('shared login lists three distinct handles and onboarding describes the shared order',()=>{
+ const h=harness(true);h.run('peerEnabled=true;member=null;user=null');
+ const login=h.run('moreHtml()');
+ for(const pair of ['大伟 dawei','老板娘 laobanniang','于姐 yujie'])assert.ok(login.includes(pair));
+ const overview=h.run('countHtml()');
+ assert.doesNotMatch(overview+login,/两个账号|双方当前盘货/);
 });
