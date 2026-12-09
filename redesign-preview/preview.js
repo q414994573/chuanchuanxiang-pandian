@@ -307,8 +307,12 @@ async function peerFinalize(){
  if(peerBase.stage!=='draft')throw Error('这份盘货已定稿');
  if(readPlain()===false||commitOrderEdit()===false)return;
  if(screen==='count'&&!order&&!finishTyping())return;
+ const epoch=sessionEpoch,client=peerApi;
+ const sessionChanged=()=>epoch!==sessionEpoch||client!==peerApi;
  const beforeSave=Shared.signature(draft);
- await peerSave();if(peerFlight)await peerFlight;
+ await peerSave();if(sessionChanged())return;
+ if(peerFlight)await peerFlight;
+ if(sessionChanged())return;
  if(peerApi?.amend&&Shared.signature(draft)!==beforeSave){render();throw Error('盘货内容已更新，请核对后再确认整单');}
  if(peerDirty()||cloudConflict||cloudPending)throw Error('请先完成云端保存并解决冲突，再定稿');
  if(!allSeen()){const gap=firstGap();screen='count';viewCat=Flow.catOf(draft.catalog[gap]);query='';openCount(gap,'stock');throw Error('还有没盘的或待定的商品');}
@@ -317,8 +321,8 @@ async function peerFinalize(){
  reviewed.status='reviewed';reviewed.reviewedAt=new Date().toISOString();
  C.submission(reviewed,Core(),source);
  if(!peerApi?.amend&&!confirm('确认这份盘货已核对完成？定稿后双方都可复制、分享订货文字。'))return;
- const epoch=sessionEpoch;busy=true;
- try{const result=await peerApi.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;peerReceive(result);screen='order';toast('已定稿，可以复制或分享订货文字');}
+ busy=true;
+ try{const result=await client.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;peerReceive(result);screen='order';toast('已定稿，可以复制或分享订货文字');}
  finally{busy=false;render();}
 }
 async function peerOpenCurrent(){

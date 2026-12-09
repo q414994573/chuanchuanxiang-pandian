@@ -182,3 +182,16 @@ test('one tap confirms the entire counted draft after cloud synchronization with
  await h.run('peerFinalize()');assert.equal(calls,1);
  h.ctx.navigator.onLine=false;await assert.rejects(h.run('peerFinalize()'),/离线/);assert.equal(calls,1);
 });
+
+test('switching accounts while a final tap waits for a save never submits under the second account',async()=>{
+ const h=harness(true);h.ctx.navigator={onLine:true};
+ h.run(`user={uid:'dawei'};member={role:'owner',name:'大伟'};peerEnabled=true;peerViewing=true;
+  for(const p of draft.catalog){if(p.id==='cn:45')Core().edit(draft,p.id,'unit','봉');if(p.id==='other:11')Core().edit(draft,p.id,'unit','세트');Core().finish(draft,p.id,true);draft.seen[p.id]=true;}
+  peerBase={revision:1,stage:'draft',localId:draft.id,orderId:draft.id,draft:C.clone(draft)};
+  globalThis.writes=[];peerLatest=peerBase;peerApi={amend(){},finalize:async()=>writes.push('dawei')};
+  peerReceive=()=>{};peerSave=()=>new Promise(resolve=>globalThis.finishSave=resolve);`);
+ const pending=h.run('peerFinalize()');
+ h.run(`sessionEpoch++;user={uid:'boss'};member={role:'editor',name:'老板娘'};
+  peerApi={amend(){},finalize:async()=>writes.push('boss')};finishSave();`);
+ await pending;assert.deepEqual(Array.from(h.ctx.writes),[]);
+});
