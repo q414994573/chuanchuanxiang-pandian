@@ -123,3 +123,28 @@ test('a stalled Pages clock still permits first-tap copy after an authenticated 
  assert.equal(await h.run('syncShopClock(true)'),'2026-12-07');
  await h.run("supplierExport('drinks')");assert.equal(copies.length,1);
 });
+
+for(const role of ['owner','editor']){
+ test(role+' automatic retry restores copy after both clocks fail, without another tap',async()=>{
+  const {h,copies}=entry(role);await start(h,'mon');
+  h.run(`globalThis.clockRetry=null;globalThis.siteUp=false;const realTimer=setTimeout;
+   setTimeout=(callback,ms)=>{if(ms===30000){clockRetry=callback;return 9000;}return realTimer(callback,ms);};
+   fetch=async()=>{if(!siteUp)throw Error('offline');return {ok:true,headers:{get:k=>k==='Date'?'Mon, 07 Dec 2026 04:00:00 GMT':'0'}};};`);
+  assert.equal(await h.run('syncShopClock(true)'),'');await assert.rejects(h.run("supplierExport('drinks')"),/无法核实/);
+  assert.equal(h.run('typeof clockRetry'),'function');h.run('siteUp=true;clockRetry()');await settle();
+  assert.equal(h.run('verifiedDay()'),'2026-12-07');await h.run("supplierExport('drinks')");assert.equal(copies.length,1);
+ });
+}
+for(const damage of ['wrong member','missing member','bad time','inactive','server error']){
+ test('Firestore clock rejects '+damage+' when Pages clock is unavailable',async()=>{
+  const {h,copies}=entry('owner');await start(h,'mon');h.ctx.damage=damage;
+  h.run(`db={app:{options:{projectId:'demo-clock'}}};user={uid:'fixture',getIdToken:async()=>'fixture'};
+   fetch=async(url,options)=>{
+    if(options.method==='HEAD')throw Error('unavailable');
+    const name=JSON.parse(options.body).documents[0];const row={readTime:damage==='bad time'?'invalid':'2026-12-07T08:00:00Z'};
+    if(damage!=='missing member')row.found={name:damage==='wrong member'?name+'x':name,fields:{active:{booleanValue:damage!=='inactive'}}};
+    return {ok:damage!=='server error',json:async()=>[row]};
+   };`);
+  assert.equal(await h.run('syncShopClock(true)'),'');await assert.rejects(h.run("supplierExport('drinks')"),/无法核实/);assert.deepEqual(copies,[]);
+ });
+}
