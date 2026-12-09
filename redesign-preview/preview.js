@@ -128,6 +128,23 @@ function verifiedDay(){
  const low=clockAnchor.ms+age,high=low+clockAnchor.slack;
  return koreaDay(low)===koreaDay(high)?koreaDay(low):'';
 }
+async function firestoreClock(signal){
+ const project=db?.app?.options?.projectId, account=user;
+ if(!project||!account?.getIdToken)throw Error('no database clock');
+ const root='projects/'+project+'/databases/(default)/documents';
+ const name=root+'/members/'+account.uid;
+ const token=await account.getIdToken();
+ const response=await fetch('https://firestore.googleapis.com/v1/'+root+':batchGet',{
+  method:'POST',cache:'no-store',signal,
+  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  body:JSON.stringify({documents:[name],mask:{fieldPaths:['active']}})
+ });
+ if(!response.ok)throw Error('database clock unavailable');
+ const rows=await response.json(),row=Array.isArray(rows)&&rows.find(r=>r.found?.name===name);
+ const ms=Date.parse(row?.readTime||'');
+ if(!Number.isFinite(ms)||!row.found.fields?.active?.booleanValue)throw Error('invalid database clock');
+ return ms;
+}
 async function syncShopClock(force=false){
  if(!shopLive()||exportOffline())return '';
  if(!force&&verifiedDay()&&clockTick()-clockAnchor.tick<60000)return verifiedDay();
@@ -136,11 +153,17 @@ async function syncShopClock(force=false){
  c.task=(async()=>{let timer;const controller=typeof AbortController!=='undefined'?new AbortController():null;
   try{
    const nonce=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2);
-   const response=await Promise.race([fetch('./firebase-config.json?clock='+nonce,{method:'HEAD',cache:'no-store',credentials:'same-origin',...(controller?{signal:controller.signal}:{})}),new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(Error('clock timeout'));},10000);})]);
-   const raw=response.headers.get('Date'),ms=Date.parse(raw||''),cacheAge=Number(response.headers.get('Age')||0),rtt=clockTick()-begin;
-   if(!response.ok||!Number.isFinite(ms)||!Number.isInteger(cacheAge)||cacheAge<0||cacheAge>5||rtt<0||rtt>10000)throw Error('unverified clock');
+   const signal=controller?.signal;
+   const site=fetch('./firebase-config.json?clock='+nonce,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal}).then(response=>{
+    const ms=Date.parse(response.headers.get('Date')||''),age=Number(response.headers.get('Age')||0);
+    if(!response.ok||!Number.isFinite(ms)||!Number.isInteger(age)||age<0||age>5)throw Error('invalid site clock');
+    return ms+age*1000;
+   });
+   const ms=await Promise.race([Promise.any([site,firestoreClock(signal)]),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('clock timeout')),5000);})]);
+   const rtt=clockTick()-begin;
+   if(rtt<0||rtt>5000)throw Error('slow clock');
    if(c.epoch!==sessionEpoch||clockFlight!==c)return '';
-   clockAnchor={epoch:c.epoch,ms:ms+cacheAge*1000,tick:clockTick(),slack:1000+rtt};clockErr=false;
+   clockAnchor={epoch:c.epoch,ms,tick:clockTick(),slack:1000+rtt};clockErr=false;
    clearTimeout(clockTimer);
    const untilDay=86400000-((clockAnchor.ms+9*3600000)%86400000);
    // Close an open preview at the earliest possible midnight. If the clock
@@ -148,8 +171,10 @@ async function syncShopClock(force=false){
    const remaining=untilDay-clockAnchor.slack;
    clockTimer=setTimeout(()=>{if(c.epoch===sessionEpoch&&shopLive()){updateSupplierNetworkNotes();syncShopClock(true);}},Math.min(3600000,remaining>0?remaining+1:untilDay+30));
    return verifiedDay();
-  }catch{if(c.epoch===sessionEpoch&&clockFlight===c){clockAnchor=null;clockErr=true;}return '';}
-  finally{clearTimeout(timer);if(clockFlight===c){clockFlight=null;if(c.epoch===sessionEpoch)updateSupplierNetworkNotes();}}
+  }catch{if(c.epoch===sessionEpoch&&clockFlight===c){clockAnchor=null;clockErr=true;clearTimeout(clockTimer);
+    clockTimer=setTimeout(()=>{if(c.epoch===sessionEpoch&&shopLive()&&document.visibilityState!=='hidden')syncShopClock(true);},30000);
+   }return '';}
+  finally{controller?.abort();clearTimeout(timer);if(clockFlight===c){clockFlight=null;if(c.epoch===sessionEpoch)updateSupplierNetworkNotes();}}
  })();return c.task;
 }
 

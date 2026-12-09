@@ -110,3 +110,16 @@ test('two different finalized orders share a business date: an older detail arri
  await h.run("supplierExport('drinks')");assert.match(copies.at(-1),/5박스$/);
  h.run('late(sun.order)');await pending;await h.run("supplierExport('drinks')");assert.match(copies.at(-1),/5박스$/);assert.equal(h.run('order.id'),'count-entry-07');
 });
+
+test('a stalled Pages clock still permits first-tap copy after an authenticated Firestore read',async()=>{
+ const {h,copies}=entry('owner');await start(h,'mon');
+ h.run(`db={app:{options:{projectId:'demo-clock'}}};user={uid:'fixture',getIdToken:async()=>'test-only'};
+ fetch=async(url,options)=>{
+  if(options.method==='HEAD')return new Promise(()=>{});
+  if(!url.endsWith('/documents:batchGet')||options.headers.Authorization!=='Bearer test-only')throw Error('invalid fixture request');
+  const name=JSON.parse(options.body).documents[0];
+  return {ok:true,json:async()=>[{found:{name,fields:{active:{booleanValue:true}}},readTime:'2026-12-07T08:00:00Z'}]};
+ };`);
+ assert.equal(await h.run('syncShopClock(true)'),'2026-12-07');
+ await h.run("supplierExport('drinks')");assert.equal(copies.length,1);
+});
