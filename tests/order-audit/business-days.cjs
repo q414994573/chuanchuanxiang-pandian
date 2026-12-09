@@ -1,6 +1,9 @@
 // Shared isolated Sunday/Monday data and server doubles for the VM and DOM tests.
 module.exports = function twoDays() {
-draft=order=peerBase=peerLatest=peerSavedBase=null;peerViewing=true;sample=false;demoRole=null;screen='count';peerFlight=null;peerRestoreFlight=null;
+globalThis.originalPhoneClock=phoneClock;
+ // Historical fixtures exercise the two server sources with the device source unavailable.
+ phoneClock=async()=>{throw Error('device clock unavailable in server fixture');};
+ draft=order=peerBase=peerLatest=peerSavedBase=null;peerViewing=true;sample=false;demoRole=null;screen='count';peerFlight=null;peerRestoreFlight=null;
  cloudConflict=cloudPending=localSaveFailed=localConflict=localBlocked=false;lastLocalRaw=null;
  function example(day,n){
   const d=Core().create(source,'2026-12-'+day,'count-entry-'+day);d.scope=['drinks'];d.seen={};

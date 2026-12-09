@@ -148,3 +148,23 @@ for(const damage of ['wrong member','missing member','bad time','inactive','serv
   assert.equal(await h.run('syncShopClock(true)'),'');await assert.rejects(h.run("supplierExport('drinks')"),/无法核实/);assert.deepEqual(copies,[]);
  });
 }
+
+for(const [stamp,day,canCopy] of [
+ ['2026-12-07T14:59:59.900Z','2026-12-07',true],
+ ['2026-12-07T15:00:00.000Z','2026-12-08',false]
+]){
+ test('phone clock alone supplies the Seoul date at '+stamp,async()=>{
+  const {h,copies}=entry('editor');await start(h,'mon');
+  h.ctx.phoneTime=Date.parse(stamp);
+  h.run(`phoneClock=originalPhoneClock;const NativeDate=Date;
+   Date=class extends NativeDate{static now(){return phoneTime;}};
+   globalThis.performance={now:()=>100};fetch=()=>new Promise(()=>{});`);
+  assert.equal(await h.run('syncShopClock(true)'),day);
+  if(canCopy){
+   const sent=h.run("supplierExport('drinks')");assert.equal(copies.length,1);await sent;
+  }else{
+   await assert.rejects(h.run("supplierExport('drinks')"),/不是当天/);
+   assert.deepEqual(copies,[]);
+  }
+ });
+}

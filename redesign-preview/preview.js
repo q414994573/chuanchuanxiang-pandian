@@ -145,8 +145,13 @@ async function firestoreClock(signal){
  if(!Number.isFinite(ms)||!row.found.fields?.active?.booleanValue)throw Error('invalid database clock');
  return ms;
 }
+async function phoneClock(){
+ const ms=Date.now();
+ if(!Number.isFinite(ms))throw Error('invalid phone clock');
+ return {ms,slack:0};
+}
 async function syncShopClock(force=false){
- if(!shopLive()||exportOffline())return '';
+ if(!shopLive())return '';
  if(!force&&verifiedDay()&&clockTick()-clockAnchor.tick<60000)return verifiedDay();
  if(clockFlight?.epoch===sessionEpoch)return clockFlight.task;
  const c={epoch:sessionEpoch};clockFlight=c;const begin=clockTick();
@@ -154,16 +159,18 @@ async function syncShopClock(force=false){
   try{
    const nonce=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2);
    const signal=controller?.signal;
-   const site=fetch('./firebase-config.json?clock='+nonce,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal}).then(response=>{
+   const site=(async()=>{const response=await fetch('./firebase-config.json?clock='+nonce,{method:'HEAD',cache:'no-store',credentials:'same-origin',signal});
     const ms=Date.parse(response.headers.get('Date')||''),age=Number(response.headers.get('Age')||0);
     if(!response.ok||!Number.isFinite(ms)||!Number.isInteger(age)||age<0||age>5)throw Error('invalid site clock');
     return ms+age*1000;
-   });
-   const ms=await Promise.race([Promise.any([site,firestoreClock(signal)]),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('clock timeout')),5000);})]);
+   })();
+   const serverSample=ms=>({ms,slack:1000+clockTick()-begin});
+   const sources=[site.then(serverSample),firestoreClock(signal).then(serverSample),phoneClock()];
+   const {ms,slack}=await Promise.race([Promise.any(sources),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('clock timeout')),5000);})]);
    const rtt=clockTick()-begin;
    if(rtt<0||rtt>5000)throw Error('slow clock');
    if(c.epoch!==sessionEpoch||clockFlight!==c)return '';
-   clockAnchor={epoch:c.epoch,ms,tick:clockTick(),slack:1000+rtt};clockErr=false;
+   clockAnchor={epoch:c.epoch,ms,tick:clockTick(),slack};clockErr=false;
    clearTimeout(clockTimer);
    const untilDay=86400000-((clockAnchor.ms+9*3600000)%86400000);
    // Close an open preview at the earliest possible midnight. If the clock
