@@ -1,0 +1,10 @@
+# 定稿手机通知
+
+正式启用需要一个免费 Workers 服务、一个免费 D1 数据库和一个仅有 Firestore 读取权限的服务账号。无需更改订单写入逻辑或 Firestore 规则。网页在配置完成前隐藏订阅入口。
+
+1. 在自己的 Cloudflare 免费账号创建 D1 数据库，将其 ID 写入 wrangler.jsonc。应用 schema.sql。用餐厅控制的账号部署，保留私钥在 Workers Secrets。
+2. 生成 P-256 VAPID 密钥，将未压缩公钥和 32 字节私钥的 base64url 表示分别存为 VAPID_PUBLIC 和 VAPID_PRIVATE。VAPID_SUBJECT 填站点负责人的 mailto 联系地址。FIRESTORE_READER 填专用 Google 服务账号的 JSON，仅授予该项目的 roles/datastore.viewer。代码只读取订单修订的日期、状态、版本、操作人和修改时间、编号，以及设备所属成员的有效状态。
+3. 在 notifications 目录运行 npm ci、npm test、npx wrangler d1 execute ccx-order-notices --remote --file=schema.sql，再执行 npx wrangler deploy。将正式 Worker 的 HTTPS 根地址（不带尾部斜线）写入 ordering/firebase-config.json 的 phonePushUrl。每部手机需单独开启并允许通知。
+4. 实机验收用隔离项目、独立 D1 与订阅、独立域名。将 Worker 的项目和来源改成测试值，使用测试项目的只读身份。测试手机关掉页面后，从另一账号首次定稿、解除后重新定稿；核对锁屏的日期星期和点击打开。正式店内测试订单编号 test- 被正式发送器排除。
+
+服务每分钟检查近期有改动的正式订单和已确认的历史修订。两分钟重叠扫描和每设备/修订唯一记录用于重试。普通改量、解除定稿不会推送。两台手机使用同一操作账号时，两台都跳过。每次实际发送前重新检查接收方成员权限。系统推送可能受网络与专注模式影响；供应商复制独立运行。

@@ -80,6 +80,16 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
    await page.route('**/*',async route=>{if(route.request().url()==='https://ccx.invalid/ordering/')await route.fulfill({status:200,contentType:'text/html',body:html});else if(route.request().url()==='https://ccx.invalid/ordering/assets/overlay-relief-v70.png')await route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../ordering/assets/overlay-relief-v70.png'))});else{report.errors.push('Blocked network '+route.request().url());await route.abort();}});
    await page.goto('https://ccx.invalid/ordering/');await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
    const prefix=`${width}px ${role}`;
+   await runCase(prefix+' four equal device feedback controls',async()=>{
+    await page.locator('[data-tab="more"]').click();
+    const boxes=await page.locator('[data-feedback] button[aria-pressed]').evaluateAll(items=>items.map(el=>{
+      const {x,y,width,height}=el.getBoundingClientRect();return {x,y,width,height};
+    }));
+    assert.equal(boxes.length,4);
+    for(const box of boxes){assert.ok(Math.abs(box.width-boxes[0].width)<=1);assert.equal(box.height,boxes[0].height);assert.ok(box.height>=44);}
+    if(width>350){assert.equal(boxes[0].y,boxes[1].y);assert.equal(boxes[2].y,boxes[3].y);assert.equal(boxes[0].x,boxes[2].x);}
+    await page.evaluate(role=>window.__ccx.setup(role),role);return {boxes};
+   });
    await runCase(prefix+' search from deep order scroll',async()=>{
     await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await settle(page);
     await page.evaluate(()=>window.scrollTo(0,1200));await settle(page);

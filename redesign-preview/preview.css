@@ -296,3 +296,25 @@ input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
 .gap-actions{display:flex;gap:6px}.gap-actions>.gap{flex:1}.compact-keyboard .bar .gap-actions{display:none}
 
 .final-quantity-status{color:#514a43;font-size:0.9375rem;font-weight:500;white-space:nowrap}
+
+/* Keep the four device preferences equal, including unavailable controls. */
+[data-feedback] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-feedback] > * { grid-column: 1 / -1; }
+[data-feedback] > .pair { display: contents; }
+[data-feedback] button[aria-pressed] {
+  grid-column: auto;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 4px;
+  line-height: 1.25;
+}
+[data-feedback] button[aria-pressed]:disabled { color: #595553; background: #f2efed; opacity: 1; }
+[data-feedback] [data-act="feedback-test"] { justify-self: start; }
+@media (max-width: 350px) {
+  [data-feedback] { grid-template-columns: minmax(0, 1fr); }
+}

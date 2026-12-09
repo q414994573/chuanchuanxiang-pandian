@@ -1,0 +1,120 @@
+import {buildPushPayload} from '@block65/webcrypto-web-push';
+import {messages} from './scanner.mjs';
+
+const origin = 'https://q414994573.github.io';
+const project = 'chuanchuanxiang-order';
+const root = 'https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents';
+const bytes = new TextEncoder();
+const base64url = data => btoa(String.fromCharCode(...new Uint8Array(data))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+const encode = value => base64url(bytes.encode(JSON.stringify(value)));
+async function json(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw Error('Upstream HTTP '+response.status);
+  return response.json();
+}
+let oauth;
+async function reader(env) {
+  const now = Math.floor(Date.now()/1000);
+  if (oauth?.expires > now+120) return oauth.token;
+  const url = 'https://oauth2.googleapis.com/token';
+  const key = JSON.parse(env.FIRESTORE_READER);
+  const claim = encode({alg:'RS256',typ:'JWT'})+'.'+encode({iss:key.client_email,scope:'https://www.googleapis.com/auth/datastore',aud:url,iat:now,exp:now+3600});
+  const der = Uint8Array.from(atob(key.private_key.replace(/-----[^-]+-----|\s/g,'')),c=>c.charCodeAt(0));
+  const signing = await crypto.subtle.importKey('pkcs8',der,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing,bytes.encode(claim));
+  const data = await json(url,{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:claim+'.'+base64url(signature)})});
+  oauth = {token:data.access_token,expires:now+data.expires_in};
+  return oauth.token;
+}
+const active = fields => fields?.active?.booleanValue === true && ['owner','editor'].includes(fields.role?.stringValue);
+async function user(request) {
+  const auth = request.headers.get('Authorization') || '';
+  const part = auth.split('.')[1];
+  if (!part) return null;
+  let uid;
+  try { uid=JSON.parse(atob(part.replaceAll('-','+').replaceAll('_','/'))).sub; } catch { return null; }
+  if (typeof uid !== 'string' || !/^[\w-]{1,128}$/.test(uid)) return null;
+  // Firestore verifies the ID token and permits only a member's own document.
+  const response=await fetch(root+'/members/'+uid,{headers:{Authorization:auth}});
+  return response.ok && active((await response.json()).fields) ? uid : null;
+}
+function valid(sub) {
+  let url;
+  try { url=new URL(sub.endpoint); } catch { return false; }
+  return url.protocol==='https:' && !url.port && !url.username && !url.password &&
+    ['web.push.apple.com','fcm.googleapis.com','updates.push.services.mozilla.com'].some(h=>url.hostname===h || (h==='web.push.apple.com' && url.hostname.endsWith('.'+h))) &&
+    /^[\w-]{87}$/.test(sub.keys?.p256dh) && /^[\w-]{22}$/.test(sub.keys?.auth);
+}
+const fields = ['date','orderStage','revision','updatedAt','updatedBy','updatedByName','mutationId'];
+async function scan(env) {
+  const db=env.DB;
+  if (!await db.prepare('SELECT 1 FROM devices LIMIT 1').first()) return;
+  const end=new Date().toISOString();
+  const checkpoint=await db.prepare("SELECT value FROM state WHERE name='cursor'").first();
+  const since=checkpoint ? new Date(Date.parse(checkpoint.value)-120000).toISOString() : (await db.prepare('SELECT MIN(since) AS value FROM devices').first()).value;
+  const headers={Authorization:'Bearer '+await reader(env)};
+  const query={from:[{collectionId:'orders'}],select:{fields:[{fieldPath:'updatedAt'}]},where:{fieldFilter:{
+    field:{fieldPath:'updatedAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:since}}}};
+  const orders=await json(root+':runQuery',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:query})});
+  for (const {document} of orders) {
+    if (!document) continue;
+    const id=document.name.split('/').pop();
+    if (!/^count-[\w-]+$/.test(id)) continue;
+    const records=[];
+    let page;
+    do {
+      const url=new URL(root+'/orders/'+id+'/revisions');
+      url.searchParams.set('pageSize','100');
+      for (const field of fields) url.searchParams.append('mask.fieldPaths',field);
+      if (page) url.searchParams.set('pageToken',page);
+      const data=await json(url,{headers});
+      for(const doc of data.documents||[]) records.push(Object.fromEntries(fields.map(k=>[k,Object.values(doc.fields[k]||{})[0]])));
+      page=data.nextPageToken;
+    } while(page);
+    for(const event of messages(id,records)) {
+      const time=new Date(event.time).toISOString();
+      if(time<since) continue;
+      await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
+        .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id}),event.actor,time).run();
+    }
+  }
+  await db.prepare("INSERT INTO state VALUES('cursor',?) ON CONFLICT(name) DO UPDATE SET value=max(value,excluded.value)").bind(end).run();
+  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? LIMIT 15').bind(Date.now()).all();
+  for(const item of results) {
+    const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(Date.now()+90000,item.endpoint,item.event,Date.now()).run();
+    if (!locked.meta.changes) continue;
+    const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers});
+    if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
+      await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
+    }
+    if(!member.ok) continue;
+    const payload=await buildPushPayload({data:JSON.parse(item.payload),options:{ttl:86400}},JSON.parse(item.subscription),{
+      publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
+    const result=await fetch(item.endpoint,{...payload,redirect:'error'});
+    if(result.status===404 || result.status===410) await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();
+    else if(result.ok) await db.prepare('UPDATE deliveries SET done=1 WHERE endpoint=? AND event=?').bind(item.endpoint,item.event).run();
+  }
+}
+export default {
+  async scheduled(_event,env){await scan(env);},
+  async fetch(req,env) {
+    const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Cache-Control':'no-store'};
+    const reply=(status,data)=>new Response(data?JSON.stringify(data):null,{status,headers:cors});
+    if(req.headers.get('Origin')!==origin) return reply(403);
+    if(req.method==='OPTIONS') return reply(204);
+    if(req.method!=='POST') return reply(405);
+    const uid=await user(req);
+    if(!uid) return reply(403);
+    const path=new URL(req.url).pathname;
+    if(path==='/key') return reply(200,{key:env.VAPID_PUBLIC});
+    const sub=await req.json();
+    if(!valid(sub)) return reply(400);
+    if(path==='/subscribe') {
+      await env.DB.prepare('INSERT INTO devices VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET subscription=excluded.subscription WHERE devices.uid=excluded.uid').bind(sub.endpoint,uid,JSON.stringify(sub),new Date().toISOString()).run();
+      const row=await env.DB.prepare('SELECT uid FROM devices WHERE endpoint=?').bind(sub.endpoint).first();
+      return reply(row?.uid===uid?204:409);
+    }
+    if(path==='/unsubscribe') {await env.DB.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(sub.endpoint,uid).run();return reply(204);}
+    return reply(404);
+  }
+};
