@@ -31,10 +31,10 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
   const rsa=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
   const env={DB:db,FIRESTORE_READER:JSON.stringify({client_email:'fixture@example.invalid',private_key:rsa}),
     VAPID_PRIVATE:key.getPrivateKey('base64url'),VAPID_PUBLIC:key.getPublicKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid'};
-  const at=new Date(Date.now()+3000).toISOString(), date='2026-12-09';
+  const date='2026-12-09';
   const rows=[],sent=[],members=new Set(['dawei','yu','boss']);
   const responses=new Map();
-  const add=(stage,uid)=>rows.push({orderStage:stage,revision:String(rows.length+1),updatedBy:uid,updatedByName:uid,date,updatedAt:at,mutationId:'m'+rows.length});
+  const add=(stage,uid)=>rows.push({orderStage:stage,revision:String(rows.length+1),updatedBy:uid,updatedByName:uid,date,updatedAt:new Date().toISOString(),mutationId:'m'+rows.length});
   const asDoc=r=>({fields:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,{[k==='revision'?'integerValue':k==='updatedAt'?'timestampValue':'stringValue']:v}]))});
   const response=(obj,status=200)=>new Response(JSON.stringify(obj),{status});
   t.mock.method(globalThis,'fetch',async (input,init)=>{
