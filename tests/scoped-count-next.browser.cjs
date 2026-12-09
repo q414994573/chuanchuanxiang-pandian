@@ -46,6 +46,13 @@ prelude=prelude.replace(' state(){return {screen,',String.raw`
   };
   api.read=async()=>C.clone(this.finalOrder);render();
  },
+ atKoreanTime(utc){
+  clockAnchor={epoch:sessionEpoch,ms:Date.parse(utc),tick:clockTick(),slack:0};clockErr=false;updateSupplierNetworkNotes();
+ },
+ openNextTestDraft(){
+  const next=Core().create(source,'2026-12-08','count-v100-next');next.scope=['drinks'];
+  peerReceive({...peerLatest,localId:next.id,orderId:next.id,date:next.date,revision:peerLatest.revision+1,mutationId:'v100-new',stage:'draft',draft:next});
+ },
  scopedState(){
   return {active:keypad?draft.catalog[pos].id:null,all:allSeen(),missing:catalog().filter(p=>!seen(p.id)).map(p=>p.id),
    states:catalog().map(p=>[draft.items[p.id].decision,draft.items[p.id].quantity,!!draft.deferred?.[p.id]]),
@@ -79,6 +86,22 @@ const spec=String.raw`
    await key('2');await act('next');s=await read();assert.equal(s.all,true);assert.equal(s.outside,true);
    assert.deepEqual(s.states,[['skip','',false],['skip','',false],['order','1.05',false],['order','2',false],['skip','',false]]);
    assert.deepEqual(ids.map(id=>s.cached[id].quantity),['','','1.05','2','']);assert.equal(await page.locator('#rows .line').count(),0);
+  });
+  await runCase(role+' '+width+' overnight final, 02:59 handoff, 03:00 cutoff and early replacement',async()=>{
+   await page.evaluate(role=>{window.__ccx.allGoods(role,true);window.__ccx.atKoreanTime('2026-12-07T17:59:00Z');},role);
+   const act=name=>page.locator('[data-act="'+name+'"]');
+   await page.locator('[data-tab=order]').click();await act('confirm').click();
+   await page.locator('[data-act=ordercat][data-cat=drinks]').click();
+   const night=await page.evaluate(()=>window.__ccx.finalOrder.date);
+   assert.equal(night,'2026-12-07');
+   await act('copy').click();await act('share').click();await act('preview').click();
+   const sent=await page.evaluate(()=>[window.__ccx.copied.at(-1),window.__ccx.shared.at(-1)]);
+   assert.match(sent[0],/^12\/7 /);assert.equal(sent[0],sent[1]);
+   await page.evaluate(()=>window.__ccx.atKoreanTime('2026-12-07T18:00:00Z'));
+   for(const name of ['copy','share','preview','export-copy','export-share'])assert.equal(await act(name).isDisabled(),true,name);
+   assert.equal(await page.locator('textarea[readonly]').isVisible(),false);
+   await page.evaluate(()=>{window.__ccx.atKoreanTime('2026-12-07T17:59:30Z');window.__ccx.openNextTestDraft();});
+   assert.equal(await page.locator('[data-act=copy]:enabled,[data-act=share]:enabled,[data-act=export-copy]:enabled,[data-act=export-share]:enabled').count(),0);
   });
   await runCase(role+' '+width+' peer edits, correct live gaps, confirmation and exact supplier clipboard',async()=>{
    const ids=await page.evaluate(role=>{const x=window.__ccx,ids=x.scopedSetup(role);x.scopedFinalApi();return ids;},role);

@@ -5,7 +5,12 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
  const head=doc(db,'sharedCounts',test?'test-current':'current');
  const archiveGroup=collection(head,'archives');
  const valid=d=>{if(!Core.validate(d,source))throw Error('共享盘货格式不正确');return d;};
- const unpack=s=>s.exists()?{...s.data(),draft:valid(JSON.parse(s.data().body))}:null;
+ function unpack(snapshot){
+  if(!snapshot.exists())return null;
+  const data=snapshot.data();
+  try{return {...data,draft:valid(JSON.parse(data.body))};}
+  catch{throw Error('共同盘货内容无法读取。请保留本机盘货和备份，核对云端记录后再继续。');}
+ }
  const metadata=(revision,mutationId)=>({revision,mutationId,updatedBy:uid,updatedByName:name,updatedAt:serverTimestamp()});
  // Some rule-checked transactions surface a revision race as permission-denied.
  // Retry only after an authorized server read proves that this document advanced.

@@ -151,7 +151,10 @@ for(const damage of ['wrong member','missing member','bad time','inactive','serv
 
 for(const [stamp,day,canCopy] of [
  ['2026-12-07T14:59:59.900Z','2026-12-07',true],
- ['2026-12-07T15:00:00.000Z','2026-12-08',false]
+ ['2026-12-07T15:00:00.000Z','2026-12-08',true],
+ ['2026-12-07T17:59:59.999Z','2026-12-08',true],
+ ['2026-12-07T18:00:00.000Z','2026-12-08',false],
+ ['2026-12-07T23:00:00.000Z','2026-12-08',false]
 ]){
  test('phone clock alone supplies the Seoul date at '+stamp,async()=>{
   const {h,copies}=entry('editor');await start(h,'mon');
@@ -179,4 +182,31 @@ test('a late server date cannot replace the winning phone date or change the cop
  h.run("lateDate({ok:true,headers:{get:k=>k==='Date'?'Tue, 08 Dec 2026 08:00:00 GMT':'0'}})");
  await settle();assert.equal(h.run('verifiedDay()'),'2026-12-07');
  await h.run("supplierExport('drinks')");assert.equal(copies[1],copies[0]);
+});
+
+for(const role of ['owner','editor']){
+ test(role+' overnight grace closes existing supplier preview at 03:00 and immediately on the next draft',async()=>{
+  const {h,copies}=entry(role);await start(h,'mon');
+  h.run("clockAnchor={epoch:sessionEpoch,ms:Date.parse('2026-12-07T17:59:59Z'),tick:clockTick(),slack:0};supplierPreview('drinks')");
+  await h.run('deliverPrepared(false)');assert.match(copies[0],/^12\/7 /);
+  h.run("supplierPreview('drinks');clockAnchor.ms+=1000");
+  await assert.rejects(h.run('deliverPrepared(false)'),/当天|发送|重新/);
+  assert.throws(()=>h.run("supplierPreview('drinks')"));assert.equal(copies.length,1);
+  h.run("clockAnchor.ms-=30000;supplierPreview('drinks');const replacement=C.clone(mon.head);replacement.localId=replacement.orderId='count-new-night';replacement.stage='draft';replacement.revision++;replacement.draft.status='draft';arrival(replacement)");
+  await assert.rejects(h.run('deliverPrepared(false)'));await assert.rejects(h.run("supplierExport('drinks',true)"));assert.equal(copies.length,1);
+ });
+}
+test('overnight year transition admits only the immediately previous date and the current date',async()=>{
+ const {h}=entry('editor');await start(h,'mon');
+ h.run("clockAnchor={epoch:sessionEpoch,ms:Date.parse('2026-12-31T17:59:00Z'),tick:clockTick(),slack:0}");
+ assert.equal(h.run('verifiedDay(overnightGrace)'),'2026-12-31');
+ assert.equal(h.run('verifiedDay()'),'2027-01-01');
+ assert.match(h.run('dispatchBlock()'),/不能|仅在/);
+});
+test('logout keeps unsaved amendments and requires a deliberate save or discard',async()=>{
+ const {h}=entry('editor');await start(h,'mon');h.run("globalThis.exits=0;signOut=async()=>{exits++};peerSave=async()=>{};peerApi.amend=async()=>{throw Error('模拟断网')};draft=C.clone(peerBase.draft);setAmendment('other:20','7',order.units['other:20'])");
+ await h.run("leaveAccount('logout')");assert.equal(h.run('exits'),0);assert.match(h.run('logoutControls()'),/保存后退出/);
+ h.ctx.confirm=()=>false;await h.run("leaveAccount('logout-discard')");assert.equal(h.run('amendLocked()'),true);
+ await assert.rejects(h.run("leaveAccount('logout-save')"),/尚未保存/);assert.equal(h.run('exits'),0);assert.equal(h.run('amendLocked()'),true);
+ h.ctx.confirm=()=>true;await h.run("leaveAccount('logout-discard')");assert.equal(h.run('exits'),1);
 });
