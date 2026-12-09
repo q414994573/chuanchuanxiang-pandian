@@ -42,6 +42,31 @@ try{
   assert.equal((await getDocFromServer(doc(ownerDb,'liveCountDrafts','a'))).data().body,bytes);
   await assert.rejects(getDocFromServer(doc(editorDb,'liveCountDrafts','a')),e=>e.code==='permission-denied');
   for(const [db,id,name] of [[ownerDb,'a','大伟'],[editorDb,'b','同事']]){const current=await sharedCountStore(db,id,name,Core,source).read();assert.equal(current.date,'2026-12-07');assert.equal(current.revision,again.revision);assert.deepEqual(current.draft.scope,['kr']);}
+  // Equal store roles must still preserve private-draft ownership by UID.
+  const peers=[['a','大伟'],['b','老板娘'],['c','于姐']];
+  await env.withSecurityRulesDisabled(async context=>{
+   for(const [uid,name] of peers){
+    await setDoc(doc(context.firestore(),'members',uid),{role:'owner',name,active:true});
+    await setDoc(doc(context.firestore(),'liveCountDrafts',uid),{body:uid});
+   }
+  });
+  let current=again;
+  for(const [uid,name] of peers){
+   const db=env.authenticatedContext(uid).firestore();
+   for(const [other] of peers){
+    const read=getDocFromServer(doc(db,'liveCountDrafts',other));
+    if(other===uid)assert.equal((await read).data().body,uid);
+    else await assert.rejects(read,e=>e.code==='permission-denied');
+   }
+   const peer=sharedCountStore(db,uid,name,Core,source);
+   const reviewed=structuredClone(current.draft);
+   reviewed.status='reviewed';reviewed.reviewedAt=new Date().toISOString();
+   const final=await peer.finalize(current,reviewed);
+   const stored=(await getDocFromServer(doc(db,'orders',final.orderId))).data();
+   assert.equal(stored.updatedBy,uid);assert.equal(stored.updatedByName,name);
+   current=await peer.reopen(final);
+  }
+  console.log('PASS three equal accounts finalize under their own UID and name, reopen, read own private draft and cannot read either colleague’s draft');
   assert.equal(watchError,null);console.log('PASS 5 live-watch finalize/reopen/new-blank cycles with immediate result assertions and archives');
  }finally{stop();}
 }finally{await env.cleanup();}
