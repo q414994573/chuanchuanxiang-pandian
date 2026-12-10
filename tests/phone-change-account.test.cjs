@@ -13,7 +13,7 @@ function phone({samsung=false,permission='default',manager=true}={}){
  if(!samsung)window.PushManager={};
  if(!manager)delete reg.pushManager;
  reg.showNotification=async (title,options)=>{events.push(title);device.options=options;};
- reg.getNotifications=async()=>device.listed??[{}];
+ reg.getNotifications=async()=>device.listed??[{tag:device.options?.tag}];
  const document={querySelectorAll:()=>[],createElement:()=>({setAttribute(){}})};
  let Settings;
  vm.runInNewContext(source,{window,document,Uint8Array,atob,setTimeout,clearTimeout,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
@@ -22,6 +22,7 @@ function phone({samsung=false,permission='default',manager=true}={}){
   Notification:{permission,requestPermission:async()=>{events.push('permission');return permission==='denied'?'denied':'granted';}},fetch:async(url,init)=>{
    const action=new URL(url).pathname,uid=init.headers.Authorization.split(' ')[1];
    const body=JSON.parse(init.body);events.push(action+' '+uid);
+   if(action==='/key' && device.keyDown)throw Error('server unavailable');
    if(action==='/unsubscribe'){
     if(device.fail)throw Error('offline');if(accounts.get(body.endpoint)===uid)accounts.delete(body.endpoint);
    }
@@ -92,6 +93,30 @@ test('Samsung repeated tests request another alert and report an empty notificat
  await controls()[3].onclick();
  assert.equal(device.options.renotify,true);assert.match(controls()[2].textContent,/下拉/);
  device.listed=[];await controls()[3].onclick();
- assert.equal(device.options.tag,'ccx-local-display-test');
+ assert.match(device.options.tag,/^ccx-local-display-test-/);
  assert.match(controls()[2].textContent,/没有查到/);assert.equal(controls()[3].disabled,false);
+});
+
+test('Samsung can isolate display even when registration server is unavailable',async()=>{
+ const {api,user,events,controls,device}=phone({samsung:true,permission:'default'});
+ device.keyDown=true;await api.session('https://fixture.invalid',user('tester'));
+ assert.equal(controls()[1].disabled,true);assert.equal(controls()[3].disabled,false);
+ await controls()[3].onclick();assert.deepEqual(events,['/key tester','permission','川川香 · 本机测试']);
+ assert.match(controls()[2].textContent,/本次提醒/);
+});
+
+test('Samsung checks this attempt and never dismisses an order notification',async()=>{
+ const {api,user,controls,device}=phone({samsung:true,permission:'granted'});
+ await api.session('https://fixture.invalid',user('tester'));await controls()[3].onclick();
+ const old= device.options.tag, dismissed=[];
+ device.listed=[{tag:old,close:()=>dismissed.push(old)},{tag:'count-shop/revision',close:()=>dismissed.push('order')}];
+ await controls()[3].onclick();assert.notEqual(device.options.tag,old);assert.deepEqual(dismissed,[old]);
+ assert.match(controls()[2].textContent,/没有查到本次/);assert.match(controls()[2].textContent,/q414994573.github.io/);
+});
+
+test('Samsung restores a previously opted-in subscription missing on the server',async()=>{
+ const {api,user,events,accounts,toggle}=phone({samsung:true,permission:'granted'}),u=user('tester');
+ await api.session('https://fixture.invalid',u);await toggle();accounts.clear();
+ await api.session('https://fixture.invalid',u);assert.equal(accounts.get('fixture'),'tester');
+ assert.deepEqual(events.slice(-2),['/key tester','/subscribe tester']);
 });
