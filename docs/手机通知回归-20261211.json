@@ -1,0 +1,660 @@
+{
+  "dateKorea": "2026-12-11",
+  "baseline": "761e00d95e376c7cc65998e443b699ad45b87711",
+  "testedCodeCommit": "ee3816b042182bbdc90743444b94958cc9a106fa",
+  "phoneCacheFixCommit": "be92a74c877d6346e91cc9393e44b60a58d45a04",
+  "scope": "Isolated automated runs; no employee subscriptions or shop orders used.",
+  "phoneServiceSha256": "13e936dc7648ae902c01f8d7d8398a62842b79dae933eb36620333fe71f446e2",
+  "noticesBundleSha256": "f1e03ff851bd9286a995dc9edfb166600631bfb685ced50475ead280ad133c82",
+  "baselineNode": {
+    "tests": 17042,
+    "pass": 17042,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "releaseNode": {
+    "tests": 17070,
+    "pass": 17070,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "newNodeCases": 28,
+  "baselineCacheFaultsReproduced": 3,
+  "fixedReceiptAndPushCases": {
+    "tests": 25,
+    "pass": 25,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "newOrderSessionCases": {
+    "tests": 3,
+    "pass": 3,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "intermediateDamagedHistoryCasesReproduced": 2,
+  "intermediateWebKitLayout": {
+    "suite": "mobile-layout",
+    "case": "independent identity-switch",
+    "failedOnFirstRun": 1,
+    "gestureProbe": {
+      "touchTapPassed": 8,
+      "touchTapTotal": 8,
+      "mouseClickPassed": 7,
+      "mouseClickTotal": 8
+    },
+    "trace": "During one simulated mouse click pointerdown targeted the next product; pointerup and click did not. Eight simulated touch gestures reached the expected item."
+  },
+  "orderAndSessionAudit": {
+    "tests": 65,
+    "pass": 65,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "workerUnit": {
+    "tests": 6,
+    "pass": 6,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "workerdD1": "PASS (npm ci from updated lockfile; real local runtime and simulated providers)",
+  "dependencyAudit": {
+    "root": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "noticesDevBefore": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 4,
+      "critical": 0,
+      "total": 4
+    },
+    "noticesProductionBefore": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "noticesDevAfter": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    }
+  },
+  "firestoreEmulatorScripts": [
+    "notifications/three-account-flow.mjs",
+    "tests/firestore.test.mjs",
+    "tests/order-audit/receipts.mjs",
+    "tests/shared-count.test.mjs",
+    "tests/shared-live-view.test.mjs",
+    "tests/shared-transitions.test.mjs",
+    "tests/supplier-rehearsal.test.mjs",
+    "tests/catalog-versions.test.mjs"
+  ],
+  "threeAccountFlow": [
+    {
+      "actor": "yu",
+      "confirmation": "first confirmation",
+      "recipients": [
+        "boss",
+        "dawei"
+      ]
+    },
+    {
+      "actor": "yu",
+      "confirmation": "reconfirmation",
+      "recipients": [
+        "boss",
+        "dawei"
+      ]
+    },
+    {
+      "actor": "dawei",
+      "confirmation": "first confirmation",
+      "recipients": [
+        "boss",
+        "yu"
+      ]
+    },
+    {
+      "actor": "dawei",
+      "confirmation": "reconfirmation",
+      "recipients": [
+        "boss",
+        "yu"
+      ]
+    },
+    {
+      "actor": "boss",
+      "confirmation": "first confirmation",
+      "recipients": [
+        "dawei",
+        "yu"
+      ]
+    },
+    {
+      "actor": "boss",
+      "confirmation": "reconfirmation",
+      "recipients": [
+        "dawei",
+        "yu"
+      ]
+    }
+  ],
+  "supplierCopies": {
+    "orders": 70,
+    "copies": 280,
+    "positiveLines": 4016,
+    "emptyCategories": 84,
+    "versions": [
+      129,
+      137,
+      138,
+      142,
+      144,
+      146,
+      147
+    ],
+    "mismatches": 0
+  },
+  "lastHeld": {
+    "catalogs": [
+      129,
+      137,
+      138,
+      142,
+      144,
+      146,
+      147
+    ],
+    "lastHeld": 983,
+    "confirmedEmpty": 493,
+    "confirmedOrder": 490,
+    "scopeLists": 105,
+    "heldIdsCompared": 5888,
+    "mismatches": 0
+  },
+  "baselineBrowserFailures": [
+    {
+      "engine": "webkit",
+      "suite": "feedback",
+      "case": "editor: alternating copy/share remains immediate with feedback enabled",
+      "error": "[83,307.00000000000045,48,50]"
+    }
+  ],
+  "finalMobileSuitesFirstRun": {
+    "chromium": {
+      "bilingual-consistency": {
+        "passed": 1824,
+        "failed": 0,
+        "seconds": 74.48,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "catalog-expansion": {
+        "passed": 114,
+        "failed": 0,
+        "seconds": 117.22,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "catalog-name-correction": {
+        "passed": 12,
+        "failed": 0,
+        "seconds": 27.84,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "count-search-screen": {
+        "passed": 6,
+        "failed": 0,
+        "seconds": 12.26,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "current-shop": {
+        "passed": 8,
+        "failed": 0,
+        "seconds": 8.45,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "feedback": {
+        "passed": 10,
+        "failed": 0,
+        "seconds": 10.27,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "footer-relief": {
+        "passed": 42,
+        "failed": 0,
+        "seconds": 17.87,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "input-speech": {
+        "passed": 132,
+        "failed": 0,
+        "seconds": 206.71,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "mobile-layout": {
+        "passed": 44,
+        "failed": 0,
+        "seconds": 47.28,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "mobile-workflow": {
+        "passed": 28,
+        "failed": 0,
+        "seconds": 30.96,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "multi-search": {
+        "passed": 48,
+        "failed": 0,
+        "seconds": 183.11,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "notification-navigation": {
+        "passed": 7,
+        "failed": 0,
+        "seconds": 1.39,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "phone-diagnostics": {
+        "passed": 3,
+        "failed": 0,
+        "seconds": 2.79,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "scoped-count-next": {
+        "passed": 24,
+        "failed": 0,
+        "seconds": 34.33,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "search-hub": {
+        "passed": 51,
+        "failed": 0,
+        "seconds": 66.97,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "search-progress": {
+        "passed": 78,
+        "failed": 0,
+        "seconds": 56.47,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "shipped-bundle": {
+        "passed": 4,
+        "failed": 0,
+        "seconds": 3.13,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "speech-navigation": {
+        "passed": 162,
+        "failed": 0,
+        "seconds": 262.88,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "splash": {
+        "passed": 33,
+        "failed": 0,
+        "seconds": 135.21,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "storage-cleanup": {
+        "passed": 10,
+        "failed": 0,
+        "seconds": 6.82,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "storage-quota": {
+        "passed": 6,
+        "failed": 0,
+        "seconds": 4.09,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      }
+    },
+    "webkit": {
+      "bilingual-consistency": {
+        "passed": 1824,
+        "failed": 0,
+        "seconds": 81.65,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "catalog-expansion": {
+        "passed": 114,
+        "failed": 0,
+        "seconds": 101.17,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "catalog-name-correction": {
+        "passed": 12,
+        "failed": 0,
+        "seconds": 44.19,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "count-search-screen": {
+        "passed": 6,
+        "failed": 0,
+        "seconds": 17.31,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "current-shop": {
+        "passed": 8,
+        "failed": 0,
+        "seconds": 11.6,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "feedback": {
+        "passed": 10,
+        "failed": 0,
+        "seconds": 10.23,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "footer-relief": {
+        "passed": 42,
+        "failed": 0,
+        "seconds": 21.66,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "input-speech": {
+        "passed": 132,
+        "failed": 0,
+        "seconds": 170.86,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "mobile-layout": {
+        "passed": 43,
+        "failed": 1,
+        "seconds": 57.55,
+        "ok": false,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "mobile-workflow": {
+        "passed": 28,
+        "failed": 0,
+        "seconds": 39.42,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "multi-search": {
+        "passed": 48,
+        "failed": 0,
+        "seconds": 194.81,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "notification-navigation": {
+        "passed": 7,
+        "failed": 0,
+        "seconds": 2.02,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "phone-diagnostics": {
+        "passed": 3,
+        "failed": 0,
+        "seconds": 3.46,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "scoped-count-next": {
+        "passed": 24,
+        "failed": 0,
+        "seconds": 38.6,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "search-hub": {
+        "passed": 51,
+        "failed": 0,
+        "seconds": 85.01,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "search-progress": {
+        "passed": 78,
+        "failed": 0,
+        "seconds": 59.79,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "shipped-bundle": {
+        "passed": 4,
+        "failed": 0,
+        "seconds": 5.5,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "speech-navigation": {
+        "passed": 162,
+        "failed": 0,
+        "seconds": 260.97,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "splash": {
+        "passed": 33,
+        "failed": 0,
+        "seconds": 143.38,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "storage-cleanup": {
+        "passed": 10,
+        "failed": 0,
+        "seconds": 11.48,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      },
+      "storage-quota": {
+        "passed": 6,
+        "failed": 0,
+        "seconds": 7.56,
+        "ok": true,
+        "sourceStable": true,
+        "pageErrors": []
+      }
+    }
+  },
+  "fullSuiteReruns": [
+    {
+      "engine": "chromium",
+      "suite": "mobile-layout",
+      "testUpdatedToCoverTouchAndCanceledMouseDrag": true,
+      "firstFailure": [],
+      "rerunPassed": 45,
+      "rerunFailed": 0
+    },
+    {
+      "engine": "webkit",
+      "suite": "mobile-layout",
+      "testUpdatedToCoverTouchAndCanceledMouseDrag": true,
+      "firstFailure": [
+        {
+          "name": "independent identity-switch",
+          "pass": false,
+          "error": "locator.waitFor: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-amend-qty=\"kr:4\"]') to be visible\u001b[22m\n"
+        }
+      ],
+      "rerunPassed": 45,
+      "rerunFailed": 0
+    }
+  ],
+  "realBrowserCacheProof": {
+    "chromium": {
+      "engine": "chromium",
+      "cases": [
+        {
+          "name": "quota rejection after successful display suppresses the second attempt in the running worker",
+          "pass": true
+        },
+        {
+          "name": "restored cache saves the unpersisted tag and the next revision into real browser storage",
+          "pass": true
+        },
+        {
+          "name": "replacement worker keeps both revisions silent and displays a genuinely new one",
+          "pass": true
+        }
+      ],
+      "errors": [],
+      "browserVersion": "141.0.7390.37",
+      "passed": 3,
+      "failed": 0
+    },
+    "webkit": {
+      "engine": "webkit",
+      "cases": [
+        {
+          "name": "quota rejection after successful display suppresses the second attempt in the running worker",
+          "pass": true
+        },
+        {
+          "name": "restored cache saves the unpersisted tag and the next revision into real browser storage",
+          "pass": true
+        },
+        {
+          "name": "replacement worker keeps both revisions silent and displays a genuinely new one",
+          "pass": true
+        }
+      ],
+      "errors": [],
+      "browserVersion": "26.0",
+      "passed": 3,
+      "failed": 0
+    }
+  },
+  "independentMobile": {
+    "chromium": {
+      "passed": 10,
+      "failed": 0,
+      "browserVersion": "141.0.7390.37"
+    },
+    "webkit": {
+      "passed": 10,
+      "failed": 0,
+      "browserVersion": "26.0"
+    }
+  },
+  "effectiveBrowserResults": {
+    "chromium": {
+      "groups": 22,
+      "passed": 2650,
+      "failed": 0,
+      "layoutRunnerSha256": "06e49c6f3f63cb464b779e249b00f4d4ab3ee3d1f0fcdea84a82780680a3a122",
+      "cacheRunnerSha256": "80f759b03da1fc8a36df29f662fc73da74c0f2694b4aa813314f9b7b0a0cd4b5"
+    },
+    "webkit": {
+      "groups": 22,
+      "passed": 2650,
+      "failed": 0,
+      "layoutRunnerSha256": "06e49c6f3f63cb464b779e249b00f4d4ab3ee3d1f0fcdea84a82780680a3a122",
+      "cacheRunnerSha256": "80f759b03da1fc8a36df29f662fc73da74c0f2694b4aa813314f9b7b0a0cd4b5"
+    }
+  },
+  "published": {
+    "checkedAt": "2026-12-11T01:10:00+09:00",
+    "pagesRun": 48589125667,
+    "pagesResult": "success",
+    "signedIn": false,
+    "path": "/chuanchuanxiang-pandian/ordering/",
+    "scope": "https://q414994573.github.io/chuanchuanxiang-pandian/ordering/",
+    "activeScript": "https://q414994573.github.io/chuanchuanxiang-pandian/ordering/phone-service.js",
+    "phoneClient": "https://q414994573.github.io/chuanchuanxiang-pandian/ordering/phone-push.js?v=20261210-phone5",
+    "sha256": "13e936dc7648ae902c01f8d7d8398a62842b79dae933eb36620333fe71f446e2",
+    "orderVersion": "order6",
+    "testVersion": "phone5",
+    "activeFunctionMatches": true
+  }
+}
