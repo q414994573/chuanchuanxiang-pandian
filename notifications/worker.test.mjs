@@ -178,7 +178,7 @@ test('device-only remote diagnostics select one registered subscription and trac
     reset();const r=await start({id:crypto.randomUUID(),...body},owner);assert.equal(r.json.selection,label);
   }
   assert.equal(sent.length,1);
-  for(status of [403,410,503]){
+  for(status of [302,403,410,503]){
     reset();const r=await start({id:crypto.randomUUID(),subscription:sub});assert.equal(r.json.upstream,status);
     assert.equal(r.json.key_check,'unknown');assert.equal(r.json.received,null);
   }
@@ -203,7 +203,7 @@ test('shipping bundle encrypts an addressed probe; phone reports receipt, displa
   let message;
   t.mock.method(globalThis,'fetch',async(url,init)=>{
     if(String(url).includes('firestore.googleapis.com')&&String(url).endsWith('/members/fixture'))return Response.json({fields:{active:{booleanValue:true},role:{stringValue:'editor'}}});
-    assert.equal(url,sub.endpoint);
+    assert.equal(url,sub.endpoint);assert.equal(init.redirect,'manual');
     const bytes=Buffer.from(await new Response(init.body).arrayBuffer()),salt=bytes.subarray(0,16),start=21+bytes[20],sender=bytes.subarray(21,start);
     const info=Buffer.concat([Buffer.from('WebPush: info\0'),receiver.getPublicKey(),sender]);
     const ikm=hkdfSync('sha256',receiver.computeSecret(sender),auth,info,32);

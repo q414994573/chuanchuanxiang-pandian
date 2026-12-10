@@ -3,6 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": {"test": "node --test worker.test.mjs"},
-  "dependencies": {"@block65/webcrypto-web-push": "2.0.0"}
+  "scripts": {
+    "test": "node --test worker.test.mjs",
+    "test:edge": "node edge-test.cjs"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260730.0"
+  }
 }

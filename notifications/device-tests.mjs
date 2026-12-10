@@ -42,8 +42,11 @@ export async function handleDeviceTest({path,req,env,uid,reply,valid,send}){
   let selection='missing', provider=null, registered=null;
   if(sub){
     selection='invalid';
+    try{
+      const url=new URL(sub.endpoint);
+      if(url.protocol==='https:'&&/^[a-z0-9.-]{1,253}$/.test(url.hostname))provider=url.hostname;
+    }catch{}
     if(valid(sub)){
-      provider=new URL(sub.endpoint).hostname;
       const saved=await db.prepare('SELECT subscription FROM devices WHERE uid=? AND endpoint=?').bind(uid,sub.endpoint).first();
       registered=saved&&JSON.parse(saved.subscription);
       const same=registered && registered.keys?.p256dh===sub.keys.p256dh && registered.keys?.auth===sub.keys.auth;

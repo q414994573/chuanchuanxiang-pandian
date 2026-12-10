@@ -131,7 +131,8 @@ async function deliver(db,env,headers,eventId=null) {
 async function sendPush(env,sub,data,ttl){
   const payload=await buildPushPayload({data,options:{ttl}},sub,{
     publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
-  return fetch(sub.endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(8000)});
+  // workerd accepts manual/follow only. Keep redirects at the original provider.
+  return fetch(sub.endpoint,{...payload,redirect:'manual',signal:AbortSignal.timeout(8000)});
 }
 export default {
   async scheduled(_event,env){await scan(env);},
