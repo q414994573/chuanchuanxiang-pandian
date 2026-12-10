@@ -207,3 +207,34 @@ test('a damaged entry in an older tag list does not hide valid entries or erase 
   await restarted.push(pushMessage('revision-b'));
   assert.equal(restarted.notices.length, 0);
 });
+
+for (const stall of ['list','displayed','duplicate','display-error']) {
+  test('next revision displays while previous '+stall+' is pending', {timeout:4000}, async()=>{
+    const entered=Promise.withResolvers(),release=Promise.withResolvers(),second=Promise.withResolvers();
+    const wait=()=>{entered.resolve();return release.promise;};
+    const h=handset({
+      network: entry=>entry.stage===stall?wait():204,
+      list: async({tag})=>{if(stall==='list'&&tag.endsWith('first'))await wait();return [{tag}];},
+      display: tag=>{
+        if(tag.endsWith('second'))second.resolve();
+        if(stall==='display-error'&&tag.endsWith('first'))throw Error('mock display error');
+      }
+    });
+    if(stall==='duplicate')await h.push(pushMessage('first'));
+    const previous=h.push(pushMessage('first'));
+    await entered.promise;
+    const next=h.push(pushMessage('second'));
+    try{await second.promise;}finally{release.resolve(204);}
+    await Promise.all([previous,next]);
+    assert.ok(h.notices.some(n=>n.tag.endsWith('second')));
+  });
+}
+
+test('unresponsive browser list reports an unknown result after the display call', {timeout:5000}, async()=>{
+  const h=handset({list:()=>new Promise(()=>{})});
+  // Node's AbortSignal deadline is unref'ed; an actual extendable push event keeps the worker alive.
+  const keeper=setTimeout(()=>{},4500);
+  try{await h.push(pushMessage());}finally{clearTimeout(keeper);}
+  assert.equal(h.notices.length,1);
+  assert.ok(h.stages.some(s=>s.stage==='displayed'&&s.listed==='unknown'));
+});

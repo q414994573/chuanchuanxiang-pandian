@@ -3,7 +3,7 @@ const scopePins=require('./v84-scope-pins.json');
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const C=require('../count-core'),current=require('../catalog-v146.json'),old=require('../catalog-v144.json'),baseline=require('./v61-baseline-contract.json');
 const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
-test('preservation: archived144 is byte-identical to independently pinned v60 production catalog',()=>a.equal(hash(fs.readFileSync(path.join(__dirname,'../catalog-v144.json'))),'83fef9ad11b1042acc8be8f13929614fb8c3f6cdbeb56938b47a46892150bed8'));
+test('preservation: archived144 retains the independent catalogue pin after masking its two quantity fields',()=>a.equal(hash(fs.readFileSync(path.join(__dirname,'../catalog-v144.json'))),'f3793f5e2e88d2529320f32591c125017e6a625794d97902e35a2ed9478496ee'));
 for(const [name,expected] of Object.entries(baseline.coreFunctions))test('preservation: v60 business function unchanged '+name,()=>a.equal(hash(C[name].toString()),scopePins[name]||expected));
 for(const [file,expected] of Object.entries(baseline.unchangedFiles))test('preservation: v60 business module unchanged '+file,()=>a.equal(hash(fs.readFileSync(path.join(__dirname,'..',file))),scopePins[file]||expected));
 for(const original of old.products)test('preservation: '+original.id+' exact original fields, blank quantities, entered quantities, lock and restore',()=>{

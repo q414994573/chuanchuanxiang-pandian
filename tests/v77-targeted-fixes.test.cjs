@@ -70,23 +70,26 @@ test('disconnected order store reports the appropriate error for every public op
  ])await assert.rejects(api[name](...args),{message},name);
 });
 const loader=from('async function loadArchives(){','async function boot(){');
-function makeLoader(fetcher,initial=[]){
- const box={fetch:fetcher,archives:initial,archiveNotice:'',screen:'more',morePane:'history',renders:0,render(){box.renders++;}};
- vm.createContext(box);
- vm.runInContext(loader+';this.runLoad=loadArchives;',box);
- return box;
+function archivePage(fetcher){
+ const box={fetch:fetcher,archives:[],archiveAmounts:null,archiveRequest:0,archiveNotice:'',screen:'more',morePane:'history',render(){},
+  user:{getIdToken:async()=>'fixture'},member:{role:'editor'},phonePushUrl:'https://fixture.invalid',sessionEpoch:1,sample:false};
+ vm.createContext(box);vm.runInContext(loader+';this.runLoad=loadArchives;',box);return box;
 }
-test('one broken archive does not erase successfully loaded neighbors',async()=>{
- const b=makeLoader(async url=>url.endsWith('index.json')?{ok:true,json:async()=>({entries:[{date:'a',file:'a.json'},{date:'b',file:'b.json'},{date:'c',file:'c.json'}]})}:url.endsWith('b.json')?{ok:false,status:404}:{ok:true,json:async()=>({products:[{name:url,order:1,unit:'箱'}]})});
- await b.runLoad();
- assert.equal(b.archives.length,2);assert.match(b.archiveNotice,/1 份/);assert.equal(b.renders,1);
+test('only a member loads private archive quantities; public metadata supplies names',async()=>{
+ const b=archivePage(async(url,options)=>{
+  if(url.endsWith('catalog-legacy.json'))return {ok:true,json:async()=>({products:[{id:'sample',name:'Sample',unit:'箱'}]})};
+  assert.equal(options.headers.Authorization,'Bearer fixture');assert.equal(options.cache,'no-store');
+  return {ok:true,json:async()=>({day:'2026-10-18',amounts:{sample:[0,7]}})};
+ });
+ await b.runLoad();assert.equal(b.archives[0].products[0].order,7);
+ b.fetch=async()=>({status:403});await b.runLoad();assert.equal(b.archives.length,0);assert.match(b.archiveNotice,/无权/);
 });
-test('index outage retains previous visible archived orders',async()=>{
- const saved=[{date:'previous',products:[{name:'preserved'}]}];
- const b=makeLoader(async()=>{throw Error('offline');},saved);
- await b.runLoad();
- assert.equal(b.archives.length,1);assert.equal(b.archives[0].date,'previous');
- assert.match(b.archiveNotice,/已保留/);
+test('anonymous page makes no archive request; a response from a previous login is discarded',async()=>{
+ let requests=0;const hold=Promise.withResolvers();
+ const b=archivePage(async()=>{requests++;return hold.promise;});
+ const account=b.user;b.user=null;await b.runLoad();assert.equal(requests,0);
+ b.user=account;const loading=b.runLoad();await new Promise(r=>setImmediate(r));assert.equal(requests,2);
+ b.sessionEpoch++;hold.resolve({ok:true,json:async()=>({})});await loading;assert.equal(b.archives.length,0);assert.equal(b.archiveNotice,'');
 });
 test('README records the current 147-item catalog and does not present v61 as current',()=>{
  assert.match(readme,/147 种商品/);assert.match(readme,/其他 15/);

@@ -7,3 +7,5 @@ CREATE TABLE IF NOT EXISTS deliveries (
  done INTEGER DEFAULT 0, PRIMARY KEY(endpoint,event)
 );
 CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS legacy_order_history (day TEXT PRIMARY KEY, amounts TEXT NOT NULL);

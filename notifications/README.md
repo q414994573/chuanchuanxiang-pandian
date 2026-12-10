@@ -14,3 +14,7 @@
 已建立通知 D1 并初始化 schema 后，项目所有者可以在自己的 Google Cloud Shell 仓库副本中运行 `bash notifications/setup-cloud-shell.sh`，通过终端给出的 Cloudflare 设备授权页批准发布。脚本使用临时目录传送私钥到 Worker Secrets，已有完整推送密钥时沿用原密钥。服务端部署成功后还须核对 Worker 并配置正式入口和验证真机订阅。
 
 定稿成功后网页异步 POST /finalized，携带登录令牌及订单编号、mutationId。仅核实已保存且属于当前成员的定稿修订；普通修改不触发。两条路径共享 D1 投递记录，每分钟任务继续覆盖旧客户端、请求中断和漏发。
+
+order7 对不同收件设备并行投递。单设备内本批次仍按原顺序处理，每条投递的去重、领取、超时和重试独立。用 npm run test:edge 验证一家推送服务挂起时另一家已开始接收。
+
+/order-history 只允许已由 Firebase 验证的活跃门店成员 POST 读取，响应禁止缓存。D1 的 legacy_order_history 独立存放旧归档，不是投递表，也不是 Firebase 的营业订单。主键 day，每个商品的 amounts 数组依次是库存和订量，保留 null、0 及文字的区别。原私有备份用于恢复。向新环境迁移时先验证原始归档的日期、商品 ID、名称与单位，再在受控环境导入，最后逐项回读。不要把归档数值、迁移 SQL 或成员令牌提交到仓库。
