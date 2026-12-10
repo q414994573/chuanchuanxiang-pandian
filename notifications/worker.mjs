@@ -93,43 +93,59 @@ async function scan(env) {
   await deliver(db,env,headers);
 }
 async function deliver(db,env,headers,eventId=null) {
-  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) ORDER BY d.lease,d.rowid LIMIT 15').bind(Date.now(),eventId,eventId).all();
-  for(const item of results) {
-    const now=Date.now(),lease=now+90000;
-    const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(lease,item.endpoint,item.event,now).run();
-    if (!locked.meta.changes) continue;
-    const record=JSON.parse(item.payload);
-    const expires=record.expires??now+86400000;
-    const attempts=(record.attempts||0)+1;
-    const update=(done,next)=>db.prepare('UPDATE deliveries SET done=?,lease=?,payload=? WHERE endpoint=? AND event=? AND done=0 AND lease=?')
-      .bind(done,next,JSON.stringify({...record,expires,attempts}),item.endpoint,item.event,lease).run();
-    if(now>=expires){await update(2,0);continue;}
-    let delay=Math.min(3600000,90000*2**Math.min(attempts-1,6));
-    try {
-      const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers});
-      if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
-        await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
-      }
-      if(!member.ok)throw Error('membership check unavailable');
-      const tracking=await startReceipt(db,item);
-      const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,orderReceipt:tracking},Math.ceil((expires-now)/1000));
-      await db.prepare('UPDATE order_receipts SET upstream=? WHERE id=?').bind(result.status,tracking.id).run();
-      if(result.status===404 || result.status===410){
-        await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();continue;
-      }
-      if(result.ok){await update(1,0);continue;}
-      if(result.status===400||result.status===413){await update(2,0);continue;}
-      if(result.status===401||result.status===403)delay=Math.max(delay,3600000);
-      if(result.status===429||result.status===503){
-        const after=result.headers.get('Retry-After');
-        if(after){
-          const retry=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-now;
-          if(Number.isFinite(retry))delay=Math.max(delay,retry);
-        }
-      }
-    } catch { /* Keep a temporary failure eligible for retry within the event lifetime. */ }
-    await update(0,Math.min(expires,now+delay));
+  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription,row_number() OVER (PARTITION BY d.endpoint ORDER BY d.lease,d.rowid) AS device_position FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) ORDER BY device_position,d.lease,d.rowid LIMIT 15').bind(Date.now(),eventId,eventId).all();
+  // Preserve the order of selected revisions on each device while other devices progress.
+  const byDevice = new Map();
+  for (const item of results) {
+    if (!byDevice.has(item.endpoint)) byDevice.set(item.endpoint, []);
+    byDevice.get(item.endpoint).push(item);
   }
+  const groups = byDevice.values();
+  async function runDeviceGroups() {
+    for (const items of groups) {
+      for (const item of items) await deliverOne(db, env, headers, item);
+    }
+  }
+  const workers = Array.from({length: Math.min(4, byDevice.size)}, runDeviceGroups);
+  const resultsByWorker = await Promise.allSettled(workers);
+  const failure = resultsByWorker.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+async function deliverOne(db,env,headers,item) {
+  const now=Date.now(),lease=now+90000;
+  const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(lease,item.endpoint,item.event,now).run();
+  if (!locked.meta.changes) return;
+  const record=JSON.parse(item.payload);
+  const expires=record.expires??now+86400000;
+  const attempts=(record.attempts||0)+1;
+  const update=(done,next)=>db.prepare('UPDATE deliveries SET done=?,lease=?,payload=? WHERE endpoint=? AND event=? AND done=0 AND lease=?')
+    .bind(done,next,JSON.stringify({...record,expires,attempts}),item.endpoint,item.event,lease).run();
+  if(now>=expires){await update(2,0);return;}
+  let delay=Math.min(3600000,90000*2**Math.min(attempts-1,6));
+  try {
+    const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers,signal:AbortSignal.timeout(8000)});
+    if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
+      await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); return;
+    }
+    if(!member.ok)throw Error('membership check unavailable');
+    const tracking=await startReceipt(db,item);
+    const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,orderReceipt:tracking},Math.ceil((expires-now)/1000));
+    await db.prepare('UPDATE order_receipts SET upstream=? WHERE id=?').bind(result.status,tracking.id).run();
+    if(result.status===404 || result.status===410){
+      await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();return;
+    }
+    if(result.ok){await update(1,0);return;}
+    if(result.status===400||result.status===413){await update(2,0);return;}
+    if(result.status===401||result.status===403)delay=Math.max(delay,3600000);
+    if(result.status===429||result.status===503){
+      const after=result.headers.get('Retry-After');
+      if(after){
+        const retry=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-now;
+        if(Number.isFinite(retry))delay=Math.max(delay,retry);
+      }
+    }
+  } catch { /* Keep a temporary failure eligible for retry within the event lifetime. */ }
+  await update(0,Math.min(expires,now+delay));
 }
 async function sendPush(env,sub,data,ttl){
   const payload=await buildPushPayload({data,options:{ttl,urgency:'high'}},sub,{
@@ -145,7 +161,7 @@ export default {
     if(req.headers.get('Origin')!==origin) return reply(403);
     if(req.method==='OPTIONS') return reply(204);
     const path=new URL(req.url).pathname;
-    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order6'});
+    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order7'});
     if(req.method==='GET' && path==='/phone-test/version')return reply(200,{version:'phone5'});
     if(req.method!=='POST') return reply(405);
     const args={path,req,env,reply,valid,send:(sub,msg,ttl)=>sendPush(env,sub,msg,ttl)};
@@ -154,6 +170,11 @@ export default {
     const uid=await user(req);
     if(!uid) return reply(403);
     if(path==='/phone-test/start'||path==='/phone-test/status')return handleDeviceTest({...args,uid});
+    if(path==='/order-history') {
+      const row=await env.DB.prepare('SELECT day,amounts FROM legacy_order_history WHERE day=?').bind('2026-10-18').first();
+      if(!row)return reply(503);
+      return reply(200,{day:row.day,amounts:JSON.parse(row.amounts)});
+    }
     if(path==='/key') return reply(200,{key:env.VAPID_PUBLIC});
     if(path==='/finalized') {
       const data=await req.json().catch(()=>null);

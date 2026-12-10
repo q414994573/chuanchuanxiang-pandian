@@ -3,7 +3,7 @@ let showing=Promise.resolve();
 // Retain only tags not yet saved while this worker is running.
 const unsavedTags = new Map();
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
-async function showOnce(message,tracking){
+async function showOnce(message,tracking,diagnostics){
   if(typeof message.tag!=='string'||!message.tag)return;
   const key = new URL('./recent-notifications', self.registration.scope).href;
   const cutoff = Date.now() - 7 * 86400000;
@@ -26,9 +26,9 @@ async function showOnce(message,tracking){
     cache = null;
   }
   if (unsavedTags.has(message.tag) || recent.some(item => item.tag === message.tag)) {
-    if (tracking) await receipt(tracking, 'duplicate');
+    if (tracking) diagnostics.push(receipt(tracking, 'duplicate'));
   } else {
-    if (!await displayNotice(message.title, message.body, message.tag, tracking)) return;
+    if (!await displayNotice(message.title, message.body, message.tag, tracking, diagnostics)) return;
     unsavedTags.set(message.tag, Date.now());
   }
   if (cache && unsavedTags.size) {
@@ -55,23 +55,33 @@ async function receipt(test,stage,listed){
     }catch{}
   }
 }
-async function displayNotice(title,body,tag,tracking){
+async function reportDisplayed(tracking,tag){
+  let listed='unknown';
+  try {
+    const deadline=AbortSignal.timeout(2500);
+    const expired=new Promise(resolve=>deadline.addEventListener('abort',()=>resolve(null),{once:true}));
+    const notifications=await Promise.race([self.registration.getNotifications({tag}),expired]);
+    if(notifications)listed=notifications.some(item=>item.tag===tag)?'yes':'no';
+  } catch {}
+  await receipt(tracking,'displayed',listed);
+}
+async function displayNotice(title,body,tag,tracking,diagnostics){
   const options={body,tag,icon:new URL('./assets/icons/apple-touch-v67.png',self.registration.scope).href};
   if(tracking)options.data=tracking.order?{orderReceipt:tracking}:{ccxTest:tracking};
   try{await self.registration.showNotification(title,options);}
-  catch(error){if(!tracking)throw error;await receipt(tracking,'display-error');return false;}
-  if(tracking){
-    let listed='unknown';
-    try{listed=(await self.registration.getNotifications({tag})).some(n=>n.tag===tag)?'yes':'no';}catch{}
-    await receipt(tracking,'displayed',listed);
+  catch(error){
+    if(!tracking)throw error;
+    diagnostics.push(receipt(tracking,'display-error'));
+    return false;
   }
+  if(tracking)diagnostics.push(reportDisplayed(tracking,tag));
   return true;
 }
 async function showTest(message){
   const test=message.test, tag='ccx-phone-test-'+test.id;
-  const firstReceipt=receipt(test,'received');
-  await displayNotice('川川香 · 远程测试',message.body,tag,test);
-  await firstReceipt;
+  const diagnostics=[receipt(test,'received')];
+  await displayNotice('川川香 · 远程测试',message.body,tag,test,diagnostics);
+  await Promise.all(diagnostics);
 }
 self.addEventListener('push',event=>{
   const message=event.data?.json();
@@ -81,10 +91,10 @@ self.addEventListener('push',event=>{
   }
   const raw=message.orderReceipt;
   const tracking=testUuid(raw?.id)&&testUuid(raw?.token)?{id:raw.id,token:raw.token,order:true}:null;
-  const received=tracking?receipt(tracking,'received'):Promise.resolve();
-  const task=showing.then(()=>showOnce(message,tracking));
+  const diagnostics=tracking?[receipt(tracking,'received')]:[];
+  const task=showing.then(()=>showOnce(message,tracking,diagnostics));
   showing=task.catch(()=>{});
-  event.waitUntil(Promise.all([task,received]));
+  event.waitUntil(task.finally(()=>Promise.all(diagnostics)));
 });
 async function openNotice(tag){
   const scope=new URL(self.registration.scope);

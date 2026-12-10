@@ -30,6 +30,7 @@ window.__ccx={reads:0,saves:0,copied:[],shared:[],
   source=${JSON.stringify(fixture)};aliasById=new Map(${JSON.stringify(aliases.items)}.map(x=>[x.id,x.aliases]));
   releaseLocked=false;configFailed=false;sample=false;demoRole=null;peerEnabled=true;peerViewing=true;
   member={role,name:role==='owner'?'测试甲':'测试乙'};user={uid:'test-'+role};
+  archiveAmounts={'kr:7':[null,120]}; // Synthetic signed-in reference, independent of the public catalogue.
   draft=Core().create(source,'2026-10-26','count-browser-speech-navigation');draft.seen={};draft.ackWrong={};
   for(const p of draft.catalog){const r=draft.items[p.id];r.stock=p.hasStock?'12':'';r.stockStatus=p.hasStock?'counted':'exempt';r.quantity='12';r.decision='order';r.processed=true;r.acknowledged=true;draft.seen[p.id]=true;}
   draft.items['cn:45'].unit='봉';draft.items['other:11'].unit='세트';draft.status=mode==='draft'?'draft':'reviewed';

@@ -150,40 +150,39 @@ for(const damage of ['wrong member','missing member','bad time','inactive','serv
 }
 
 for(const [stamp,day,canCopy] of [
- ['2026-12-07T14:59:59.900Z','2026-12-07',true],
- ['2026-12-07T15:00:00.000Z','2026-12-08',true],
- ['2026-12-07T17:59:59.999Z','2026-12-08',true],
+ ['2026-12-07T14:59:59.900Z','',false],
+ ['2026-12-07T15:00:00.000Z','',false],
+ ['2026-12-07T15:02:00.000Z','2026-12-08',true],
+ ['2026-12-07T17:59:59.999Z','2026-12-08',false],
  ['2026-12-07T18:00:00.000Z','2026-12-08',false],
  ['2026-12-07T23:00:00.000Z','2026-12-08',false]
 ]){
- test('phone clock alone supplies the Seoul date at '+stamp,async()=>{
-  const {h,copies}=entry('editor');await start(h,'mon');
-  h.ctx.phoneTime=Date.parse(stamp);
-  h.run(`phoneClock=originalPhoneClock;const NativeDate=Date;
+ test('cold handset fallback with both authorities stalled at '+stamp,async()=>{
+  const {h,copies}=entry('editor');await start(h,'mon');h.ctx.phoneTime=Date.parse(stamp);
+  h.run(`clockAnchor=null;phoneClock=originalPhoneClock;const NativeDate=Date;
    Date=class extends NativeDate{static now(){return phoneTime;}};
    globalThis.performance={now:()=>100};fetch=()=>new Promise(()=>{});`);
   assert.equal(await h.run('syncShopClock(true)'),day);
-  if(canCopy){
-   const sent=h.run("supplierExport('drinks')");assert.equal(copies.length,1);await sent;
-  }else{
-   await assert.rejects(h.run("supplierExport('drinks')"),/不是当天/);
-   assert.deepEqual(copies,[]);
-  }
+  if(canCopy){const sent=h.run("supplierExport('drinks')");assert.equal(copies.length,1);await sent;}
+  else{await assert.rejects(h.run("supplierExport('drinks')"));assert.deepEqual(copies,[]);}
  });
 }
-
-test('a late server date cannot replace the winning phone date or change the copied supplier text',async()=>{
- const {h,copies}=entry('editor');await start(h,'mon');
- h.run(`phoneClock=async()=>({ms:Date.parse('2026-12-07T08:00:00Z'),slack:0});
-  fetch=()=>new Promise(resolve=>globalThis.lateDate=resolve);`);
- assert.equal(await h.run('syncShopClock(true)'),'2026-12-07');
- const first=h.run("supplierExport('drinks')");
- assert.deepEqual(copies,['12/7 천천향 주문\n코카콜라 5박스']);await first;
- h.run("lateDate({ok:true,headers:{get:k=>k==='Date'?'Tue, 08 Dec 2026 08:00:00 GMT':'0'}})");
- await settle();assert.equal(h.run('verifiedDay()'),'2026-12-07');
- await h.run("supplierExport('drinks')");assert.equal(copies[1],copies[0]);
-});
-
+for(const instant of ['2026-12-07T17:59:59.999Z','2026-12-07T18:00:00.000Z']){
+ for(const offset of [-7,-2,0,3,9]){
+  test('server calibration at '+instant+' handset offset '+offset,async()=>{
+   const {h,copies}=entry('editor');await start(h,'mon');
+   h.ctx.serverStamp=instant;h.ctx.phoneTime=Date.parse(instant)+1000*offset;
+   h.run(`clockAnchor=null;globalThis.performance={now:()=>100};phoneClock=async()=>({ms:phoneTime,slack:0});
+    db={app:{options:{projectId:'demo-clock'}}};user={uid:'fixture',getIdToken:async()=>'fixture'};
+    fetch=(url,opts)=>opts.method==='HEAD'?new Promise(()=>{}):new Promise(resolve=>{globalThis.finishClock=()=>resolve({ok:true,json:async()=>[{found:{name:JSON.parse(opts.body).documents[0],fields:{active:{booleanValue:true}}},readTime:serverStamp}]});});`);
+   await h.run('syncShopClock(true)');await assert.rejects(h.run("supplierExport('drinks')"));
+   h.run('finishClock()');await settle();assert.equal(h.run('clockAnchor.source'),'server');
+   h.run("fetch=()=>{throw Error('unexpected network on clipboard click');}");
+   if(instant.includes('17:59:59')){const sent=h.run("supplierExport('drinks')");assert.equal(copies.length,1);await sent;}
+   else{await assert.rejects(h.run("supplierExport('drinks')"),/不是当天/);assert.equal(copies.length,0);}
+  });
+ }
+}
 for(const role of ['owner','editor']){
  test(role+' overnight grace closes existing supplier preview at 03:00 and immediately on the next draft',async()=>{
   const {h,copies}=entry(role);await start(h,'mon');
