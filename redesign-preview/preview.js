@@ -219,6 +219,11 @@ function peerReceive(record,force=false){
    const cell=d=>JSON.stringify(keys.map(key=>d.items?.[active]?.[key]));
    if(active&&cell(peerBase.draft)!==cell(record.draft)&&cell(draft)!==cell(record.draft))throw Shared.failure('当前正在填写的格子收到不同的云端内容，本机输入已保留，请核对后继续');
   }
+  if(peerBase && (unfinishedOrderInput()||amendmentCell||amendLocked()||orderDirty) &&
+      (record.stage!=='draft'||record.localId!==peerBase.localId)){
+   if(record.revision===peerBase.revision&&record.localId===peerBase.localId)return;
+   throw Shared.failure('门店定稿已更新，本机输入已保留，请完成当前编辑后核对。');
+  }
   if(peerBase&&peerDirty()){
    if(record.stage!=='draft'||record.localId!==peerBase.localId)throw Shared.failure('对方已定稿或开始新盘货，本机未上传内容已保留。请下载备份并核对当前盘货');
    next=Shared.merge(peerBase.draft,draft,record.draft);
@@ -263,6 +268,31 @@ function peerSubscribe(epoch){
   if(active()&&shopLive()){cacheNotice++;cachedHead=client;updateSupplierNetworkNotes();}
  });
 }
+function noticeEditing(){
+ return !!(keypad||textMode||editId||amendmentCell||amendLocked()||orderDirty||peerDirty()||
+   cloudConflict||localSaveFailed||orderLocalFailed||orderFlight||peerFlight||orderStageWriting||busy||
+   orderSearchOpen||setup84||preparedExport||document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]'));
+}
+function openNotifiedCurrent(tag){
+ const [id,mutation]=tag.split('/');
+ if(!shopLive()||!peerViewing||peerLatest?.orderId!==id||peerLatest.mutationId!==mutation||peerLatest.stage!=='finalized'||noticeEditing())return false;
+ if(screen!=='order'){
+  moduleScroll[screen]=window.scrollY;screen='order';render();
+  requestAnimationFrame(()=>{if(screen==='order')window.scrollTo(0,moduleScroll.order||0);});
+ }
+ if(!wakeRead){wakeNeeded=true;recheckOnReturn();}
+ return true;
+}
+async function readNotifiedRevision(tag){
+ const [id,mutation]=tag.split('/'), epoch=sessionEpoch;
+ const data=await api.readRevision(id,mutation);
+ if(epoch!==sessionEpoch)throw Error('账号已切换');
+ if(data.id!==id||data.mutationId!==mutation||data.orderStage!=='finalized'||!completeSupplierDetail(data))throw Error('这次定稿记录不完整，请重新核对。');
+ const products=JSON.parse(data.snapshot).catalog;
+ const rows=products.filter(p=>data.quantities[p.id]>0).map(p=>C.displayName(p)+' '+C.textQuantity(data.quantities[p.id])+data.units[p.id]);
+ const label=peerLatest?.orderId===id&&peerLatest?.mutationId===mutation?'定稿记录':'历史定稿记录';
+ return [data.date+' · '+label+'（只读）',[data.updatedByName,'第 '+data.revision+' 版'].filter(Boolean).join(' · '),'',...(rows.length?rows:['本单未订商品'])].join('\n');
+}
 async function openSharedSession(authEpoch){
       // Private cloud backups are read only on explicit request from History.
       if(authEpoch!==sessionEpoch)return;
@@ -273,6 +303,7 @@ async function openSharedSession(authEpoch){
       if(PRODUCTION&&new URLSearchParams(location.search).get('view')==='order'&&peerLatest?.stage==='finalized'&&!cloudConflict)screen='order';
       if(requested&&requested!==peerLatest?.orderId)await openOrder(requested);
       render();
+      if(PRODUCTION&&authEpoch===sessionEpoch)window.ccxNoticeNavigation?.ready({editing:noticeEditing,openCurrent:openNotifiedCurrent,read:readNotifiedRevision});
 }
 async function peerStart(){
  const epoch=sessionEpoch;peerViewing=true;
@@ -2785,6 +2816,7 @@ async function boot(){
    const authEpoch=sessionEpoch;
    latestRequest++;directoryRequest++;latestOrder=null;latestMessage='';directoryRecords=[];directoryCursor=null;directoryMore=false;directoryMessage='';
    if(u&&backupUid!==u.uid){cloudBase=undefined;cloudAt=null;backupUid=u.uid;}
+   if(user&&user.uid!==u?.uid)window.ccxNoticeNavigation?.reset();
    user=u;member=null;api=null;window.ccxPhone?.session(phonePushUrl,null,!u);
    if(!sample){order=null;editId=null;editRaw=null;keypad=false;textMode=false;orderDirty=false;orderSaveNotice=null;}
    if(!u){status=peerEnabled?'请登录账号，打开当前共同盘货。':'还没登录。本机盘货可以用，云端备份要等大伟登录。';if(!sample)order=null;if(params.get('order')&&!sample){screen='order';status='登录后才能看这份订单。';}render();return;}

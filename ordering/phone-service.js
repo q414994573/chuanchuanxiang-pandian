@@ -1,5 +1,6 @@
 // Serialize push events even if the browser wakes this worker for two at once.
 let showing=Promise.resolve();
+self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 async function showOnce(message){
   if(typeof message.tag!=='string'||!message.tag)return;
   const key=new URL('./recent-notifications',self.registration.scope).href;
@@ -24,9 +25,30 @@ self.addEventListener('push',event=>{
   showing=task.catch(()=>{});
   event.waitUntil(task);
 });
+async function openNotice(tag){
+  const scope=new URL(self.registration.scope);
+  const isOrder=typeof tag==='string' && /^count-[\w-]{1,150}\/[\w-]{1,128}$/.test(tag);
+  const windows=await clients.matchAll({type:'window',includeUncontrolled:true}).catch(()=>[]);
+  const pages=windows.filter(page=>{
+    const url=new URL(page.url);
+    return page.frameType!=='nested' && url.origin===scope.origin &&
+      (url.pathname===scope.pathname || url.pathname===scope.pathname+'index.html');
+  });
+  // matchAll puts recently focused windows first; prefer an already visible one.
+  pages.sort((a,b)=>Number(b.visibilityState==='visible')-Number(a.visibilityState==='visible'));
+  for(const page of pages){
+    try{
+      if(!page.focused || page.visibilityState!=='visible')await page.focus();
+      if(isOrder)page.postMessage({type:'ccx-order-notice',tag});
+      return;
+    }catch{ /* A closing window may disappear between discovery and focus. */ }
+  }
+  if(isOrder)scope.searchParams.set('notice',tag);
+  await clients.openWindow(scope.href);
+}
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  event.waitUntil(clients.openWindow(new URL('./?view=order',self.registration.scope).href));
+  event.waitUntil(openNotice(event.notification.tag));
 });
 
 // Provide a retry page for an offline launch without storing any order responses.

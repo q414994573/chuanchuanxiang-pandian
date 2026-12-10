@@ -28,6 +28,8 @@
 @keyframes ccx-glow{0%,100%{opacity:0;transform:scale(.94)}50%{opacity:1;transform:scale(1.04)}}
 @keyframes ccx-welcome-exit{to{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#ccx-welcome{display:none}#ccx-welcome *{animation:none!important;transition:none!important}}
+#notice-hint{position:fixed;z-index:9900;top:calc(env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;padding:6px 10px;border-radius:10px;background:#fff8f4;color:#431d23;box-shadow:0 2px 8px #0003}
+#notice-detail{max-width:min(88vw,30rem);max-height:80vh;border:0;border-radius:12px;padding:16px;color:#421820}#notice-detail div{white-space:pre-wrap}#notice-detail::backdrop{background:#0007}
 </style>
 </head>
 <body>
@@ -42,11 +44,14 @@
 <script src="./install.js"></script>
 <div id="app"><p>正在核对入口状态…</p></div>
 <nav class="tabs"><button type="button" data-act="tab" data-tab="count">盘货</button><button type="button" data-act="tab" data-tab="order">订单</button><button type="button" data-act="tab" data-tab="more">更多</button></nav>
+<aside id="notice-hint" hidden aria-label="定稿通知"><span role="status"></span> <button type="button">查看</button> <button type="button">收起</button></aside>
+<dialog id="notice-detail" aria-labelledby="notice-heading"><h2 id="notice-heading">定稿记录</h2><div></div><form method="dialog"><button>返回</button></form></dialog>
+<script src="./notice-navigation.js"></script>
 <div id="toast" role="status"></div>
 <script src="./splash.js?v=20261116-v66" defer></script>
 <script src="../count-core.js?v=20261207-v84"></script>
 <script src="./phone-push.js?v=20261210-phone3"></script>
-<script src="../redesign-preview/preview.bundle.js?v=20261210-v100"></script>
+<script src="../redesign-preview/preview.bundle.js?v=20261210-notice-nav"></script>
 <script defer src="../redesign-preview/keyboard-fit.js?v=20261207-v84"></script>
 </body>
 </html>

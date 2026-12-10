@@ -12,6 +12,12 @@ export function store(db,uid,group='orders',actorName=''){
  async function create(id,payload,mutationId){online();await runTransaction(db,async tx=>{const r=ref(id),existing=await tx.get(r);if(existing.exists()){const d=existing.data();if(d.createdBy===uid&&d.snapshot===payload.snapshot)return;throw Error('该盘货已经提交，不能以本机版本覆盖。请打开云端订单。');}const data={...payload,quantities:encode(payload.quantities),createdBy:uid,createdAt:serverTimestamp(),updatedBy:uid,updatedAt:serverTimestamp(),updatedByName:actorName,revision:1,mutationId};tx.set(r,data);tx.set(doc(r,'revisions',mutationId),data);});return read(id);}
  async function save(id,base,quantities,mutationId,patch){online();if(patch&&Object.keys(patch).some(k=>!['snapshot','units','stockEdits','stockUnits'].includes(k)))throw Error('只能修改订货数量、可选单位或库存快照');await runTransaction(db,async tx=>{const r=ref(id),s=await tx.get(r);if(!s.exists())throw Error('订单不存在');const current=decode(s.data());if(current.mutationId===mutationId&&current.updatedBy===uid)return;Core.assertRevision(current.revision,base.revision);const units=patch?.units?Core.units.checkChange(current.units,patch.units):current.units;Core.checkQuantities(quantities,units,Object.keys(current.quantities));const next={...current,units,quantities:encode(quantities),revision:current.revision+1,updatedBy:uid,updatedAt:serverTimestamp(),updatedByName:actorName,mutationId};if(patch&&typeof patch.snapshot==='string')next.snapshot=patch.snapshot;for(const key of ['stockEdits','stockUnits'])if(patch?.[key])next[key]=patch[key];next.stockEdits=encodeStock(next.stockEdits||{},Object.keys(next.units).sort());tx.update(r,next);tx.set(doc(r,'revisions',mutationId),next);});return read(id);}
  async function read(id){online(true);const s=await getDocFromServer(ref(id));if(!s.exists())throw Error('找不到这份云端订单');return {id:s.id,...decode(s.data())};}
+ async function readRevision(id,mutation){
+  online(true);
+  const snap=await getDocFromServer(doc(ref(id),'revisions',mutation));
+  if(!snap.exists())throw Error('找不到这次定稿记录。');
+  return {id,...decode(snap.data())};
+ }
  async function list(){online(true);return (await getDocsFromServer(query(collection(db,group),orderBy('updatedAt','desc'),limit(30)))).docs.map(s=>({id:s.id,...decode(s.data())}));}
  async function history(id){online(true);return (await getDocsFromServer(query(collection(ref(id),'revisions'),orderBy('revision','desc'),limit(50)))).docs.map(s=>decode(s.data()));}
  async function finalize(id,base,mutationId,stage='finalized'){
@@ -38,5 +44,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {create,save,read,list,history,finalize,listPage,onDate};
+ return {create,save,read,readRevision,list,history,finalize,listPage,onDate};
 }
