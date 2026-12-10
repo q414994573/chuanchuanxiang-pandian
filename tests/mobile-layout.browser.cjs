@@ -238,7 +238,7 @@ function assertCompactOrder(g,width){
      return {visible};
     });
     if(mode==='finalized'&&width===375){
-     for(const scenario of ['decimal-repaint','invalid','skip-reedit','offline-edit','identity-switch','revert']){
+     for(const scenario of ['decimal-repaint','invalid','skip-reedit','offline-edit','identity-switch','cross-row-drag','revert']){
       await runCase('independent '+scenario,async()=>{
        await page.evaluate(()=>window.__ccx.enableAmend('editor'));
        const buttons=page.locator('#rows [data-act=amend-open]'),id=await buttons.first().getAttribute('data-id');
@@ -249,7 +249,23 @@ function assertCompactOrder(g,width){
        if(scenario==='invalid'){await press('2.1234');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}
        if(scenario==='skip-reedit'){await page.locator('[data-act=amend-zero]').click();await press('3');assert.equal(await input.inputValue(),'3');await close.click();await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
        if(scenario==='offline-edit'){await context.setOffline(true);try{await press('3');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}finally{await context.setOffline(false);}await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
-       if(scenario==='identity-switch'){await press('2');await settle(page);await page.locator('[data-act=amend-open][data-id="'+nextId+'"]').click();await page.locator('[data-amend-qty="'+nextId+'"]').waitFor({state:'visible'});await press('4');await close.click();assert.match(await save.innerText(),/2 项/);await save.click();assert.deepEqual(await page.evaluate(ids=>ids.map(id=>window.__ccx.state().order.quantities[id]),[id,nextId]),[2000,4000]);}
+       if(scenario==='identity-switch'){await press('2');await settle(page);await page.locator('[data-act=amend-open][data-id="'+nextId+'"]').tap();await page.locator('[data-amend-qty="'+nextId+'"]').waitFor({state:'visible'});await press('4');await close.click();assert.match(await save.innerText(),/2 项/);await save.click();assert.deepEqual(await page.evaluate(ids=>ids.map(id=>window.__ccx.state().order.quantities[id]),[id,nextId]),[2000,4000]);}
+       if(scenario==='cross-row-drag'){
+        const thirdId=await buttons.nth(1).getAttribute('data-id'); // The open first row is now an input.
+        assert.notEqual(thirdId,nextId);
+        await press('2');
+        const buttonFor=key=>page.locator('[data-act=amend-open][data-id="'+key+'"]');
+        const from=buttonFor(nextId),to=buttonFor(thirdId);
+        await from.scrollIntoViewIfNeeded();await to.scrollIntoViewIfNeeded();await settle(page);
+        const a=await from.boundingBox(),b=await to.boundingBox();
+        await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();
+        await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:4});await page.mouse.up();
+        assert.equal(await page.locator('[data-amend-qty="'+nextId+'"],[data-amend-qty="'+thirdId+'"]').count(),0);
+        if(await close.isVisible())await close.click();
+        assert.match(await save.innerText(),/1 项/);await save.click();
+        const amounts=await page.evaluate(ids=>ids.map(key=>window.__ccx.state().order.quantities[key]),[id,nextId,thirdId]);
+        assert.deepEqual(amounts,[2000,1000,1000]);
+       }
        if(scenario==='revert'){await press('2');await close.click();await page.locator('[data-act=amend-open][data-id="'+id+'"]').click();await press('1');await close.click();assert.equal(await save.count(),0);assert.equal(await copy.isEnabled(),true);}
       });
      }
