@@ -12,10 +12,11 @@ function phone({samsung=false,permission='default',manager=true}={}){
  const window={Notification:{}};
  if(!samsung)window.PushManager={};
  if(!manager)delete reg.pushManager;
- reg.showNotification=async title=>events.push(title);
+ reg.showNotification=async (title,options)=>{events.push(title);device.options=options;};
+ reg.getNotifications=async()=>device.listed??[{}];
  const document={querySelectorAll:()=>[],createElement:()=>({setAttribute(){}})};
  let Settings;
- vm.runInNewContext(source,{window,document,Uint8Array,atob,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
+ vm.runInNewContext(source,{window,document,Uint8Array,atob,setTimeout,clearTimeout,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
   customElements:{define:(tag,cls)=>{Settings=cls;}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
   navigator:{userAgent:samsung?'Mozilla/5.0 SamsungBrowser/28.0 Chrome/130.0':'',serviceWorker:{register:async()=>reg,getRegistration:async()=>reg,ready:Promise.resolve(reg)}},
   Notification:{permission,requestPermission:async()=>{events.push('permission');return permission==='denied'?'denied':'granted';}},fetch:async(url,init)=>{
@@ -83,4 +84,14 @@ test('non-Samsung phone sees the display check before opting in and after opting
  await toggle();assert.equal(controls()[3].disabled,false);
  await controls()[3].onclick();assert.equal(events.at(-1),'川川香 · 本机测试');
  await toggle();assert.equal(controls()[3].disabled,true);
+});
+
+test('Samsung repeated tests request another alert and report an empty notification list',async()=>{
+ const {api,user,controls,toggle,device}=phone({samsung:true,permission:'granted'});
+ await api.session('https://fixture.invalid',user('tester'));await toggle();
+ await controls()[3].onclick();
+ assert.equal(device.options.renotify,true);assert.match(controls()[2].textContent,/下拉/);
+ device.listed=[];await controls()[3].onclick();
+ assert.equal(device.options.tag,'ccx-local-display-test');
+ assert.match(controls()[2].textContent,/没有查到/);assert.equal(controls()[3].disabled,false);
 });

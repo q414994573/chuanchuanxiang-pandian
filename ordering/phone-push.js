@@ -1,6 +1,7 @@
 // Device subscription is opt-in. The order workflow never awaits a notification.
 (() => {
   let endpoint, current, registration, publicKey, enabled=false, pending=false, note='', generation=0;
+  let displayTestPending=false;
   let previousAccount=null,deviceWork=Promise.resolve();
   function serialize(action){
     const task=deviceWork.then(action);
@@ -43,7 +44,7 @@
       if(!current || !endpoint) return;
       const card=document.createElement('section'), label=document.createElement('h2'), button=document.createElement('button'), hint=document.createElement('p');
       card.className='card';label.textContent='定稿通知';button.className='ghost';button.type='button';
-      button.disabled=!supported() || pending || !registration || !publicKey;
+      button.disabled=!supported() || displayTestPending || pending || !registration || !publicKey;
       button.textContent=enabled?'关闭本机通知':'开启本机通知';
       hint.className='muted';hint.setAttribute('role','status');
       hint.textContent=note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:enabled?'其他人确认整单或重新定稿时，提醒这部手机。':'先开启本机通知，即可测试这部手机的通知显示。');
@@ -82,14 +83,37 @@
       card.append(label,button,hint);
       const check=document.createElement('button');
       check.className='ghost';check.type='button';check.textContent='测试本机通知显示';
-      check.disabled=!enabled || pending || typeof registration?.showNotification!=='function';
+      check.disabled=!enabled || pending || displayTestPending || typeof registration?.showNotification!=='function';
       check.onclick=async()=>{
-        const version=generation;
+        if(displayTestPending)return;
+        const version=generation, reg=registration, tag='ccx-local-display-test';
+        let timer;
+        displayTestPending=true;
+        note='正在测试这部手机的通知…';render();
         try{
-          await registration.showNotification('川川香 · 本机测试',{body:'看到这条提醒，说明这部手机可以显示川川香通知。',tag:'ccx-local-display-test'});
-          if(version===generation)note='已请求显示，请查看手机通知栏。';
-        }catch{if(version===generation)note=permissionHint;}
-        if(version===generation)render();
+          if(Notification.permission!=='granted')throw Error(permissionHint);
+          const result=async()=>{
+            await reg.showNotification('川川香 · 本机测试',{
+              body:'看到这条提醒，说明这部手机可以显示川川香通知。',
+              tag,renotify:true
+            });
+            if(typeof reg.getNotifications==='function'){
+              const listed=await reg.getNotifications({tag});
+              if(!listed.length)return '浏览器没有查到这条测试通知。'+permissionHint;
+            }
+            return '浏览器已处理请求。请下拉查看通知栏；若只有通知条目而没有弹窗，请检查弹出通知设置。';
+          };
+          const timeout=new Promise(resolve=>{
+            timer=setTimeout(()=>resolve('浏览器未及时返回测试结果。请先查看通知栏，再重试。'),8000);
+          });
+          const message=await Promise.race([result(),timeout]);
+          if(version===generation)note=message;
+        }catch(e){
+          if(version===generation)note=Notification.permission!=='granted'||e.name==='NotAllowedError'?permissionHint:'浏览器未能显示测试通知，请重新打开川川香后再试。';
+        }finally{
+          clearTimeout(timer);
+          if(version===generation){displayTestPending=false;render();}
+        }
       };
       card.append(check);
       this.append(card);
@@ -105,7 +129,7 @@
     async session(url,account,signedOut=false){
       const version=++generation;
       if(current)previousAccount=current;
-      current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;render();
+      current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;displayTestPending=false;render();
       if(!url||!supported())return;
       if(!account){
         if(signedOut)try{
