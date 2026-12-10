@@ -74,3 +74,13 @@ test('Samsung Internet with no registration push manager gets device-specific he
  assert.equal(controls()[1].disabled,true);assert.match(controls()[2].textContent,/普通标签页/);
  assert.deepEqual(events,[]);
 });
+
+test('non-Samsung phone sees the display check before opting in and after opting out',async()=>{
+ const {api,user,controls,toggle,events}=phone({permission:'granted'});
+ await api.session('https://fixture.invalid',user('tester'));
+ assert.equal(controls()[3].textContent,'测试本机通知显示');
+ assert.equal(controls()[3].disabled,true);
+ await toggle();assert.equal(controls()[3].disabled,false);
+ await controls()[3].onclick();assert.equal(events.at(-1),'川川香 · 本机测试');
+ await toggle();assert.equal(controls()[3].disabled,true);
+});

@@ -46,7 +46,7 @@
       button.disabled=!supported() || pending || !registration || !publicKey;
       button.textContent=enabled?'关闭本机通知':'开启本机通知';
       hint.className='muted';hint.setAttribute('role','status');
-      hint.textContent=note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:'其他人确认整单或重新定稿时，提醒这部手机。');
+      hint.textContent=note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:enabled?'其他人确认整单或重新定稿时，提醒这部手机。':'先开启本机通知，即可测试这部手机的通知显示。');
       button.onclick=async()=>{
         const account=current, version=generation;
         try {
@@ -80,19 +80,18 @@
         finally{if(version===generation){pending=false;render();}}
       };
       card.append(label,button,hint);
-      if(samsung && enabled && registration && !pending){
-        const check=document.createElement('button');
-        check.className='ghost';check.type='button';check.textContent='测试本机通知显示';
-        check.onclick=async()=>{
-          const version=generation;
-          try{
-            await registration.showNotification('川川香 · 本机测试',{body:'看到这条提醒，说明三星浏览器可以显示通知。',tag:'ccx-local-display-test'});
-            if(version===generation)note='已请求显示，请查看手机通知栏。';
-          }catch{if(version===generation)note=permissionHint;}
-          if(version===generation)render();
-        };
-        card.append(check);
-      }
+      const check=document.createElement('button');
+      check.className='ghost';check.type='button';check.textContent='测试本机通知显示';
+      check.disabled=!enabled || pending || typeof registration?.showNotification!=='function';
+      check.onclick=async()=>{
+        const version=generation;
+        try{
+          await registration.showNotification('川川香 · 本机测试',{body:'看到这条提醒，说明这部手机可以显示川川香通知。',tag:'ccx-local-display-test'});
+          if(version===generation)note='已请求显示，请查看手机通知栏。';
+        }catch{if(version===generation)note=permissionHint;}
+        if(version===generation)render();
+      };
+      card.append(check);
       this.append(card);
     }
   }
