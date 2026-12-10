@@ -131,3 +131,109 @@ test('first notice counts positive product lines per category, in shop order',()
   assert.equal(body('1000,1,0,3000'),'于姐定稿，韩国食品 1 样、中国食品 1 样、其他商品 1 样。');
   assert.equal(body('0,0,0,0'),'于姐定稿，本单未订商品。');
 });
+
+test('device-only remote diagnostics select one registered subscription and track independent receipts',async t=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));t.after(()=>sql.close());
+  const db={prepare(q){const stmt=sql.prepare(q);let params=[];return {
+    bind(...p){params=p;return this;},run(){return {meta:stmt.run(...params)};},first(){return stmt.get(...params);}};}};
+  const {handleDeviceTest}=await import('./device-tests.mjs');
+  const base='https://fcm.googleapis.com/fcm/send/',uid='tester';
+  const sub={endpoint:base+'mine',keys:{p256dh:'synthetic-p256dh',auth:'synthetic-auth'}};
+  const other={...sub,endpoint:base+'other'};
+  for(const device of [sub,other])sql.prepare('INSERT INTO devices VALUES(?,?,?,?)').run(device.endpoint,uid,JSON.stringify(device),'fixture');
+  const sent=[];
+  let status=201;
+  async function call(path,body,owner=uid){
+    const req=new Request('https://fixture.invalid'+path,{method:'POST',body:JSON.stringify(body)});
+    return handleDeviceTest({req,path,env:{DB:db,VAPID_PUBLIC:'key'},uid:owner,
+      valid:s=>s.endpoint.startsWith(base),reply:(status,json)=>({status,json}),
+      send:async(s,msg,ttl)=>{sent.push({s,msg,ttl});return {status};}});
+  }
+  const start=(body,owner)=>call('/phone-test/start',body,owner);
+  const check=id=>call('/phone-test/status',{id});
+  const reset=()=>sql.prepare('UPDATE phone_tests SET started=started-61000').run();
+  const id=crypto.randomUUID();
+  const result=await start({id,subscription:sub,key:'key'});
+  assert.equal(result.json.upstream,201);assert.equal(result.json.selection,'selected');
+  assert.equal(result.json.received,null);assert.equal(sent.length,1);assert.equal(sent[0].s.endpoint,sub.endpoint);
+  assert.ok(!JSON.stringify(result.json).includes('fcm/send'));assert.ok(!JSON.stringify(result.json).includes(sent[0].msg.test.token));
+  assert.equal((await start({id,subscription:sub,key:'key'})).json.id,id);assert.equal(sent.length,1);
+  assert.equal((await start({id:crypto.randomUUID(),subscription:sub})).status,429);
+  assert.equal((await call('/phone-test/status',{id},'another')).status,404);
+  const receipt=(stage,token,listed)=>call('/phone-test/receipt',{id,stage,token,listed},null);
+  assert.equal((await receipt('received',crypto.randomUUID())).status,404);
+  const {token}=sent[0].msg.test;
+  assert.equal((await receipt('displayed',token,'yes')).status,204);
+  assert.equal((await receipt('received',token)).status,204);
+  assert.equal((await check(id)).json.display,'ok');
+  assert.equal((await check(id)).json.seen,null);await receipt('seen',token);assert.ok((await check(id)).json.seen);
+  sql.prepare('DELETE FROM devices WHERE endpoint=?').run(other.endpoint);
+  assert.ok((await check(id)).json.received);
+  for(const [body,owner,label] of [
+    [{subscription:sub,key:'wrong'},uid,'key-mismatch'],[{subscription:null},uid,'missing'],
+    [{subscription:sub},'another','unregistered'],[{subscription:{...sub,keys:{...sub.keys,auth:'wrong'}}},uid,'unregistered'],
+    [{subscription:{...sub,endpoint:'https://unsupported.invalid/abc'}},uid,'invalid']
+  ]){
+    reset();const r=await start({id:crypto.randomUUID(),...body},owner);assert.equal(r.json.selection,label);
+  }
+  assert.equal(sent.length,1);
+  for(status of [403,410,503]){
+    reset();const r=await start({id:crypto.randomUUID(),subscription:sub});assert.equal(r.json.upstream,status);
+    assert.equal(r.json.key_check,'unknown');assert.equal(r.json.received,null);
+  }
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM deliveries').get().n,0);
+  reset();const attempts=await Promise.all([1,2].map(()=>start({id:crypto.randomUUID(),subscription:sub})));
+  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,429]);
+});
+
+test('shipping bundle encrypts an addressed probe; phone reports receipt, display and a real click in order',async t=>{
+  const {hkdfSync,createDecipheriv}=await import('node:crypto');
+  const {runInNewContext}=await import('node:vm');
+  const runtime=(await import('./dist/worker.js')).default;
+  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
+  sql.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+  const db={prepare(q){const st=sql.prepare(q);let a=[];return {bind(...p){a=p;return this},run(){return {meta:st.run(...a)}},first(){return st.get(...a)}}}};
+  const vapid=createECDH('prime256v1');vapid.generateKeys();
+  const env={DB:db,VAPID_PUBLIC:vapid.getPublicKey('base64url'),VAPID_PRIVATE:vapid.getPrivateKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid'};
+  const receiver=createECDH('prime256v1');receiver.generateKeys();const auth=randomBytes(16);
+  const sub={endpoint:'https://fcm.googleapis.com/fcm/send/local-fixture',keys:{p256dh:receiver.getPublicKey('base64url'),auth:auth.toString('base64url')}};
+  const origin='https://q414994573.github.io', host='https://ccx-order-notices.q414994573.workers.dev';
+  const invoke=(path,data,uid)=>runtime.fetch(new Request(host+path,{method:'POST',headers:{Origin:origin,...(uid?{Authorization:'Bearer x.'+Buffer.from(JSON.stringify({sub:uid})).toString('base64url')+'.x'}:{})},body:JSON.stringify(data)}),env);
+  let message;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if(String(url).includes('firestore.googleapis.com')&&String(url).endsWith('/members/fixture'))return Response.json({fields:{active:{booleanValue:true},role:{stringValue:'editor'}}});
+    assert.equal(url,sub.endpoint);
+    const bytes=Buffer.from(await new Response(init.body).arrayBuffer()),salt=bytes.subarray(0,16),start=21+bytes[20],sender=bytes.subarray(21,start);
+    const info=Buffer.concat([Buffer.from('WebPush: info\0'),receiver.getPublicKey(),sender]);
+    const ikm=hkdfSync('sha256',receiver.computeSecret(sender),auth,info,32);
+    const derive=(alg,len)=>hkdfSync('sha256',ikm,salt,Buffer.from('Content-Encoding: '+alg+'\0'),len);
+    const dec=createDecipheriv('aes-128-gcm',derive('aes128gcm',16),derive('nonce',12));
+    dec.setAuthTag(bytes.subarray(-16));const raw=Buffer.concat([dec.update(bytes.subarray(start,-16)),dec.final()]);
+    let end=raw.length-1;while(end>0&&raw[end]===0)end--;assert.equal(raw[end],2);message=JSON.parse(raw.subarray(0,end));
+    return new Response(null,{status:201});
+  });
+  const id=crypto.randomUUID();
+  assert.equal((await invoke('/phone-test/start',{id,subscription:sub})).status,403);
+  assert.equal((await invoke('/subscribe',sub,'fixture')).status,204);
+  const r=await (await invoke('/phone-test/start',{id,subscription:sub,key:env.VAPID_PUBLIC},'fixture')).json();
+  assert.equal(r.received,null);assert.equal(r.upstream,201);assert.equal(message.test.id,id);
+  const hooks={},stages=[];let displayed,failDisplay=false;
+  runInNewContext(readFileSync(new URL('../ordering/phone-service.js',import.meta.url),'utf8'),{URL,AbortSignal,
+    self:{registration:{scope:origin+'/fixture/',async showNotification(title,opt){if(failDisplay)throw Error('display unavailable');displayed={title,...opt};},async getNotifications(){return [displayed]}},addEventListener:(n,fn)=>hooks[n]=fn},
+    clients:{matchAll:async()=>[],openWindow:async()=>{}},fetch:async(url,opt)=>{
+      assert.equal(url,host+'/phone-test/receipt');const body=JSON.parse(opt.body);
+      stages.push(body.stage);return invoke('/phone-test/receipt',body);
+    }});
+  let done;const waitUntil=p=>done=p;hooks.push({data:{json:()=>message},waitUntil});await done;
+  const read=async()=> (await invoke('/phone-test/status',{id},'fixture')).json();
+  assert.deepEqual(stages,['received','displayed']);assert.equal((await read()).listed,'yes');assert.equal((await read()).seen,null);
+  hooks.notificationclick({notification:{...displayed,close(){}},waitUntil});await done;assert.ok((await read()).seen);
+  assert.equal(sql.prepare('SELECT count(*) n FROM deliveries').get().n,0);
+  // A fresh test can acknowledge receipt even if the display API rejects.
+  sql.exec('UPDATE phone_tests SET started=started-60001');const next=crypto.randomUUID();
+  await invoke('/phone-test/start',{id:next,subscription:sub},'fixture');failDisplay=true;
+  hooks.push({data:{json:()=>message},waitUntil});await done;
+  const failed=await (await invoke('/phone-test/status',{id:next},'fixture')).json();
+  assert.ok(failed.received);assert.equal(failed.display,'error');assert.equal(failed.seen,null);
+});

@@ -1,4 +1,5 @@
 import {buildPushPayload} from '@block65/webcrypto-web-push';
+import {handleDeviceTest} from './device-tests.mjs';
 import {messages} from './scanner.mjs';
 
 const origin = 'https://q414994573.github.io';
@@ -109,9 +110,7 @@ async function deliver(db,env,headers,eventId=null) {
         await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
       }
       if(!member.ok)throw Error('membership check unavailable');
-      const payload=await buildPushPayload({data:{title:record.title,body:record.body,tag:record.tag},options:{ttl:Math.ceil((expires-now)/1000)}},JSON.parse(item.subscription),{
-        publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
-      const result=await fetch(item.endpoint,{...payload,redirect:'error'});
+      const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag},Math.ceil((expires-now)/1000));
       if(result.status===404 || result.status===410){
         await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();continue;
       }
@@ -129,6 +128,11 @@ async function deliver(db,env,headers,eventId=null) {
     await update(0,Math.min(expires,now+delay));
   }
 }
+async function sendPush(env,sub,data,ttl){
+  const payload=await buildPushPayload({data,options:{ttl}},sub,{
+    publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
+  return fetch(sub.endpoint,{...payload,redirect:'error',signal:AbortSignal.timeout(8000)});
+}
 export default {
   async scheduled(_event,env){await scan(env);},
   async fetch(req,env) {
@@ -136,10 +140,14 @@ export default {
     const reply=(status,data)=>new Response(data?JSON.stringify(data):null,{status,headers:cors});
     if(req.headers.get('Origin')!==origin) return reply(403);
     if(req.method==='OPTIONS') return reply(204);
+    const path=new URL(req.url).pathname;
+    if(req.method==='GET' && path==='/phone-test/version')return reply(200,{version:'phone5'});
     if(req.method!=='POST') return reply(405);
+    const args={path,req,env,reply,valid,send:(sub,msg,ttl)=>sendPush(env,sub,msg,ttl)};
+    if(path==='/phone-test/receipt')return handleDeviceTest(args);
     const uid=await user(req);
     if(!uid) return reply(403);
-    const path=new URL(req.url).pathname;
+    if(path==='/phone-test/start'||path==='/phone-test/status')return handleDeviceTest({...args,uid});
     if(path==='/key') return reply(200,{key:env.VAPID_PUBLIC});
     if(path==='/finalized') {
       const data=await req.json().catch(()=>null);

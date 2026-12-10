@@ -16,7 +16,7 @@ function phone({samsung=false,permission='default',manager=true}={}){
  reg.getNotifications=async()=>device.listed??[{tag:device.options?.tag}];
  const document={querySelectorAll:()=>[],createElement:()=>({setAttribute(){}})};
  let Settings;
- vm.runInNewContext(source,{window,document,Uint8Array,atob,setTimeout,clearTimeout,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
+ vm.runInNewContext(source,{window,document,Uint8Array,atob,btoa,crypto:require("node:crypto").webcrypto,setTimeout,clearTimeout,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
   customElements:{define:(tag,cls)=>{Settings=cls;}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
   navigator:{userAgent:samsung?'Mozilla/5.0 SamsungBrowser/28.0 Chrome/130.0':'',serviceWorker:{register:async()=>reg,getRegistration:async()=>reg,ready:Promise.resolve(reg)}},
   Notification:{permission,requestPermission:async()=>{events.push('permission');return permission==='denied'?'denied':'granted';}},fetch:async(url,init)=>{
@@ -26,7 +26,9 @@ function phone({samsung=false,permission='default',manager=true}={}){
    if(action==='/unsubscribe'){
     if(device.fail)throw Error('offline');if(accounts.get(body.endpoint)===uid)accounts.delete(body.endpoint);
    }
+   if(action==='/phone-test/start'){device.probe=body;return {ok:true,status:200,json:async()=>({id:body.id,selection:'unregistered'})};}
    if(action==='/subscribe'){
+    if(device.reject)return {ok:false,status:device.reject};
     if(accounts.has(body.endpoint)&&accounts.get(body.endpoint)!==uid)return {ok:false,status:409};
     accounts.set(body.endpoint,uid);
    }
@@ -77,24 +79,24 @@ test('Samsung Internet with no registration push manager gets device-specific he
  assert.deepEqual(events,[]);
 });
 
-test('non-Samsung phone sees the display check before opting in and after opting out',async()=>{
+test('non-Samsung phone with display permission can check independently before and after opting out',async()=>{
  const {api,user,controls,toggle,events}=phone({permission:'granted'});
  await api.session('https://fixture.invalid',user('tester'));
  assert.equal(controls()[3].textContent,'测试本机通知显示');
- assert.equal(controls()[3].disabled,true);
+ assert.equal(controls()[3].disabled,false);
  await toggle();assert.equal(controls()[3].disabled,false);
  await controls()[3].onclick();assert.equal(events.at(-1),'川川香 · 本机测试');
- await toggle();assert.equal(controls()[3].disabled,true);
+ await toggle();assert.equal(controls()[3].disabled,false);
 });
 
 test('Samsung repeated tests request another alert and report an empty notification list',async()=>{
  const {api,user,controls,toggle,device}=phone({samsung:true,permission:'granted'});
  await api.session('https://fixture.invalid',user('tester'));await toggle();
  await controls()[3].onclick();
- assert.equal(device.options.renotify,true);assert.match(controls()[2].textContent,/下拉/);
+ assert.equal(device.options.renotify,true);assert.match(controls()[4].textContent,/下拉/);
  device.listed=[];await controls()[3].onclick();
  assert.match(device.options.tag,/^ccx-local-display-test-/);
- assert.match(controls()[2].textContent,/没有查到/);assert.equal(controls()[3].disabled,false);
+ assert.match(controls()[4].textContent,/没有查到/);assert.equal(controls()[3].disabled,false);
 });
 
 test('Samsung can isolate display even when registration server is unavailable',async()=>{
@@ -102,7 +104,7 @@ test('Samsung can isolate display even when registration server is unavailable',
  device.keyDown=true;await api.session('https://fixture.invalid',user('tester'));
  assert.equal(controls()[1].disabled,true);assert.equal(controls()[3].disabled,false);
  await controls()[3].onclick();assert.deepEqual(events,['/key tester','permission','川川香 · 本机测试']);
- assert.match(controls()[2].textContent,/本次提醒/);
+ assert.match(controls()[4].textContent,/本次提醒/);
 });
 
 test('Samsung checks this attempt and never dismisses an order notification',async()=>{
@@ -111,7 +113,7 @@ test('Samsung checks this attempt and never dismisses an order notification',asy
  const old= device.options.tag, dismissed=[];
  device.listed=[{tag:old,close:()=>dismissed.push(old)},{tag:'count-shop/revision',close:()=>dismissed.push('order')}];
  await controls()[3].onclick();assert.notEqual(device.options.tag,old);assert.deepEqual(dismissed,[old]);
- assert.match(controls()[2].textContent,/没有查到本次/);assert.match(controls()[2].textContent,/q414994573.github.io/);
+ assert.match(controls()[4].textContent,/没有查到本次/);assert.match(controls()[7].children[1].textContent,/本次标签 未找到/);
 });
 
 test('Samsung restores a previously opted-in subscription missing on the server',async()=>{
@@ -119,4 +121,25 @@ test('Samsung restores a previously opted-in subscription missing on the server'
  await api.session('https://fixture.invalid',u);await toggle();accounts.clear();
  await api.session('https://fixture.invalid',u);assert.equal(accounts.get('fixture'),'tester');
  assert.deepEqual(events.slice(-2),['/key tester','/subscribe tester']);
+});
+
+for(const code of [400,409,503])test('failed registration remains visible after display test '+code,async()=>{
+ const p=phone({samsung:true,permission:'granted'}), u=p.user('boss'), url='https://fixture.invalid';
+ await p.api.session(url,u);await p.toggle();p.device.reject=code;
+ await p.api.session(url,u);
+ assert.equal(p.controls()[1].textContent,'重新登记本机通知');
+ await p.controls()[3].onclick();
+ assert.match(p.controls()[2].textContent,new RegExp('未确认.*'+code));
+ assert.match(p.controls()[4].textContent,/已有本次提醒/);
+});
+test('a different subscription public key is detected and the test attaches the actual subscription',async()=>{
+ const p=phone({samsung:true,permission:'granted'}),u=p.user('boss'),url='https://fixture.invalid';
+ await p.api.session(url,u);await p.toggle();
+ p.device.sub.options={applicationServerKey:Uint8Array.of(98).buffer};
+ const count=p.events.length;await p.api.session(url,u);
+ assert.deepEqual(p.events.slice(count),['/key boss']);
+ assert.match(p.controls()[2].textContent,/公钥不一致/);
+ await p.controls()[5].onclick();
+ assert.equal(p.device.probe.key,'Yg');assert.equal(p.device.probe.subscription.endpoint,'fixture');
+ assert.match(p.controls()[6].textContent,/未选中/);
 });

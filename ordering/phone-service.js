@@ -18,9 +18,37 @@ async function showOnce(message){
     await cache.put(key,new Response(JSON.stringify(recent)));
   }
 }
+const testService='https://ccx-order-notices.q414994573.workers.dev/phone-test/receipt';
+const testUuid=value=>typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+async function receipt(test,stage,listed){
+  if(!testUuid(test?.id)||!testUuid(test?.token))return;
+  const body=JSON.stringify({id:test.id,token:test.token,stage,listed});
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const res=await fetch(testService,{method:'POST',headers:{'Content-Type':'application/json'},body,
+        credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(4000)});
+      if(res.ok||res.status<500)return;
+    }catch{}
+  }
+}
+async function showTest(message){
+  const test=message.test, tag='ccx-phone-test-'+test.id;
+  const firstReceipt=receipt(test,'received');
+  try{
+    await self.registration.showNotification('川川香 · 远程测试',{body:message.body,tag,data:{ccxTest:test},
+      icon:new URL('./assets/icons/apple-touch-v67.png',self.registration.scope).href});
+    let listed='unknown';
+    try{listed=(await self.registration.getNotifications({tag})).some(n=>n.tag===tag)?'yes':'no';}catch{}
+    await receipt(test,'displayed',listed);
+  }catch{await receipt(test,'display-error');}
+  await firstReceipt;
+}
 self.addEventListener('push',event=>{
   const message=event.data?.json();
   if(!message?.title)return;
+  if(testUuid(message.test?.id)&&testUuid(message.test?.token)&&message.tag==='ccx-phone-test-'+message.test.id){
+    event.waitUntil(showTest(message));return;
+  }
   const task=showing.then(()=>showOnce(message));
   showing=task.catch(()=>{});
   event.waitUntil(task);
@@ -49,6 +77,10 @@ async function openNotice(tag){
 }
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
+  const test=event.notification.data?.ccxTest;
+  if(testUuid(test?.id)&&event.notification.tag==='ccx-phone-test-'+test.id){
+    event.waitUntil(Promise.all([receipt(test,'seen'),openNotice(event.notification.tag)]));return;
+  }
   event.waitUntil(openNotice(event.notification.tag));
 });
 

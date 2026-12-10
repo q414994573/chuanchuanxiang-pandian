@@ -2,6 +2,70 @@
 (() => {
   let endpoint, current, registration, publicKey, enabled=false, pending=false, note='', generation=0;
   let displayTestPending=false, displayTestNumber=0, lastTestTag='ccx-local-display-test';
+  const build='phone5';
+  let registrationChecking=false, confirmed=false, keyCheck='无法核对', localResult='', displayCall='未测试', tagResult='未查询';
+  let testId='', remoteResult='', remotePending=false, pollTimer;
+  const lastTestKey=uid=>'ccx-phone-test-v1:'+uid;
+  function subscriptionKey(sub){
+    const bytes=sub?.options?.applicationServerKey;
+    if(!bytes)return null;
+    return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+  }
+  function compareKey(sub){
+    const key=subscriptionKey(sub);
+    if(!key||!publicKey)return '无法核对';
+    const incoming=new Uint8Array(sub.options.applicationServerKey);
+    return incoming.length===publicKey.length && incoming.every((b,i)=>publicKey[i]===b)?'一致':'不一致';
+  }
+  function describeTest(r){
+    const selection={missing:'本机没有订阅',invalid:'订阅域名或格式不受支持',unregistered:'与此账号登记的设备不匹配','key-mismatch':'订阅公钥不一致'};
+    if(r.selection!=='selected')return '服务器未选中这台手机：'+(selection[r.selection]||'待核对')+'。';
+    const upstream=r.upstream===null?'尚未取得服务商结果':r.upstream===0?'未取得服务商响应':
+      r.upstream>=200&&r.upstream<300?'推送服务已受理':'推送服务返回 HTTP '+r.upstream;
+    const received=r.received?'手机脚本已回执':'暂未收到手机回执';
+    const display=r.display==='ok'?'；手机显示调用成功，浏览器列表'+({yes:'已找到',no:'未找到',unknown:'无法查询'}[r.listed]):
+      r.display==='error'?'；手机显示调用失败':'';
+    return '服务器已选中本机；'+upstream+'；'+received+display+(r.seen?'；已点开测试通知。':'。请以通知栏实际显示为准。');
+  }
+  async function readTest(id,version,remaining){
+    if(version!==generation||id!==testId)return;
+    let again=true;
+    try{
+      const row=await api('/phone-test/status',{id});
+      if(version!==generation||id!==testId)return;
+      remoteResult=describeTest(row);
+      again=row.selection==='selected' && !row.seen && !row.display && (row.upstream===null || row.upstream>=200 && row.upstream<300);
+    }catch(e){
+      if(version!==generation||id!==testId)return;
+      if(e.status===404){remoteResult='服务器暂未找到这个测试编号。';}
+      else remoteResult='暂时无法读取测试进度。';
+    }
+    render();
+    if(again&&remaining>0)pollTimer=setTimeout(()=>readTest(id,version,remaining-1),3000);
+  }
+  async function startTest(){
+    if(remotePending||!current)return;
+    const version=generation, account=current, reg=registration, previousId=localStorage.getItem(lastTestKey(current.uid))||'';
+    clearTimeout(pollTimer);
+    let id;
+    try{
+      id=crypto.randomUUID();testId=id;localStorage.setItem(lastTestKey(account.uid),id);remotePending=true;remoteResult='正在核对本机登记…';render();
+      const sub=await reg?.pushManager?.getSubscription();
+      if(version!==generation)return;
+      const row=await api('/phone-test/start',{id,subscription:sub||null,key:subscriptionKey(sub)},account);
+      if(version!==generation)return;
+      localStorage.setItem(lastTestKey(account.uid),id);remoteResult=describeTest(row);
+      if(row.selection!=='selected'){confirmed=false;if(row.selection==='unregistered')note='未确认。请重新登记本机通知。';}
+      if(row.selection==='selected')pollTimer=setTimeout(()=>readTest(id,version,12),1500);
+    }catch(e){
+      if(version!==generation)return;
+      if(e.status===429){testId=previousId;localStorage.setItem(lastTestKey(account.uid),previousId);remoteResult='请间隔一分钟再发测试。';}
+      else{
+        remoteResult='暂未确认服务器是否收到测试请求。';
+        if(id){localStorage.setItem(lastTestKey(account.uid),id);pollTimer=setTimeout(()=>readTest(id,version,3),2000);}
+      }
+    }finally{if(version===generation){remotePending=false;render();}}
+  }
   let previousAccount=null,deviceWork=Promise.resolve();
   function serialize(action){
     const task=deviceWork.then(action);
@@ -45,10 +109,10 @@
       if(!current || !endpoint) return;
       const card=document.createElement('section'), label=document.createElement('h2'), button=document.createElement('button'), hint=document.createElement('p');
       card.className='card';label.textContent='定稿通知';button.className='ghost';button.type='button';
-      button.disabled=!supported() || displayTestPending || pending || !registration || !publicKey;
-      button.textContent=enabled?'关闭本机通知':'开启本机通知';
+      button.disabled=!supported() || displayTestPending || remotePending || pending || !registration || !publicKey;
+      button.textContent=confirmed?'关闭本机通知':enabled?'重新登记本机通知':'开启本机通知';
       hint.className='muted';hint.setAttribute('role','status');
-      hint.textContent=note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:enabled?'其他人确认整单或重新定稿时，提醒这部手机。':samsung?'可先测试通知栏显示，再开启定稿通知。':'先开启本机通知，即可测试这部手机的通知显示。');
+      hint.textContent='服务器登记：'+(note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:confirmed?'已确认；订阅公钥'+keyCheck+'。':'尚未确认。'));
       button.onclick=async()=>{
         const account=current, version=generation;
         try {
@@ -60,38 +124,40 @@
           await serialize(async()=>{
             if(version!==generation)return;
             let sub=await registration.pushManager.getSubscription();
-            if(enabled){
+            if(confirmed){
               if(sub)await revoke(sub,account);
-              enabled=false;
+              enabled=false;confirmed=false;
             }else{
+              if(sub && compareKey(sub)==='不一致'){await revoke(sub,account);sub=null;enabled=false;}
               await finishRelease(account);
               for(let attempt=0;attempt<2;attempt++){
                 sub ||= await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
                 try{await api('/subscribe',sub,account);break;}
                 catch(e){
-                  if(!await sub.unsubscribe()||e.status!==409||attempt===1)throw e;
+                  if(e.status!==409||attempt===1)throw e;
+                  if(!await sub.unsubscribe())throw e;
                   sub=null;
                 }
               }
               if(version!==generation){await revoke(sub,account);return;}
-              localStorage.setItem(ownerKey,account.uid);enabled=true;
+              localStorage.setItem(ownerKey,account.uid);enabled=true;confirmed=true;keyCheck=compareKey(sub);
             }
           });
           note='';
-        } catch(e){if(version===generation)note=e.name==='NotAllowedError'?permissionHint:e.message;}
+        } catch(e){if(version===generation)note=e.name==='NotAllowedError'?permissionHint:'未确认。'+e.message+(e.status?'（HTTP '+e.status+'）':'');}
         finally{if(version===generation){pending=false;render();}}
       };
       card.append(label,button,hint);
       const check=document.createElement('button');
       check.className='ghost';check.type='button';check.textContent='测试本机通知显示';
-      check.disabled=(!samsung && !enabled) || pending || displayTestPending || typeof registration?.showNotification!=='function';
+      check.disabled=(!samsung && !enabled && window.Notification?.permission!=='granted' && globalThis.Notification?.permission!=='granted') || pending || displayTestPending || typeof registration?.showNotification!=='function';
       check.onclick=async()=>{
         if(displayTestPending)return;
         const version=generation, reg=registration, previousTag=lastTestTag;
-        const tag=samsung?'ccx-local-display-test-'+Date.now()+'-'+(++displayTestNumber):'ccx-local-display-test';
+        const tag='ccx-local-display-test-'+Date.now()+'-'+(++displayTestNumber);
         let timer;
         displayTestPending=true;
-        note='正在测试这部手机的通知…';render();
+        displayCall='等待返回';tagResult='未查询';localResult='正在测试这部手机的通知…';render();
         try{
           const permission=samsung&&Notification.permission==='default'?await Notification.requestPermission():Notification.permission;
           if(version!==generation)return;
@@ -101,20 +167,25 @@
               body:'看到这条提醒，说明这部手机可以显示川川香通知。',
               tag,renotify:true
             });
+            if(version!==generation)return '';
+            displayCall='调用成功';
             if(samsung){
               lastTestTag=tag;
-              const unknown='本机已请求显示提醒，浏览器无法查询通知列表。通知栏仍为空时，'+samsungSettings;
+              const unknown='本机已请求显示提醒，浏览器无法查询通知列表。以系统通知栏为准。';
               if(typeof reg.getNotifications!=='function')return unknown;
               let listed;
               try{listed=await reg.getNotifications();}catch{return unknown;}
               if(version!==generation)return '';
               for(const item of listed)if(item.tag===previousTag)item.close?.();
-              if(!listed.some(item=>item.tag===tag))return '浏览器没有查到本次测试通知。'+samsungSettings;
-              return '本机测试：三星浏览器的列表中已有本次提醒。请下拉查看通知栏。如果仍为空，'+samsungSettings;
+              tagResult=listed.some(item=>item.tag===tag)?'已找到':'未找到';
+              if(tagResult==='未找到')return '浏览器没有查到本次测试通知。';
+              return '本机测试：三星浏览器的列表中已有本次提醒。请下拉查看通知栏。';
             }
             if(typeof reg.getNotifications==='function'){
               const listed=await reg.getNotifications({tag});
-              if(!listed.length)return '浏览器没有查到这条测试通知。'+permissionHint;
+              if(version!==generation)return '';
+              tagResult=listed.some(item=>item.tag===tag)?'已找到':'未找到';
+              if(tagResult==='未找到')return '浏览器没有查到这条测试通知。';
             }
             return '浏览器已处理请求。请下拉查看通知栏；若只有通知条目而没有弹窗，请检查弹出通知设置。';
           };
@@ -122,15 +193,27 @@
             timer=setTimeout(()=>resolve('浏览器未及时返回测试结果。请先查看通知栏，再重试。'),8000);
           });
           const message=await Promise.race([result(),timeout]);
-          if(version===generation)note=message;
+          if(version===generation)localResult=message;
         }catch(e){
-          if(version===generation)note=Notification.permission!=='granted'||e.name==='NotAllowedError'?permissionHint:'浏览器未能显示测试通知，请重新打开川川香后再试。';
+          if(version===generation){if(displayCall==='等待返回')displayCall='未完成';localResult=Notification.permission!=='granted'||e.name==='NotAllowedError'?permissionHint:'浏览器未能完成测试。';}
         }finally{
           clearTimeout(timer);
           if(version===generation){displayTestPending=false;render();}
         }
       };
-      card.append(check);
+      const local=document.createElement('p');
+      local.setAttribute('role','status');local.textContent='本机显示：'+(localResult||'尚未测试。');
+      const probe=document.createElement('button');
+      probe.type='button';probe.className='ghost';probe.textContent='只给这台手机发测试';
+      probe.disabled=registrationChecking||remotePending||pending;probe.onclick=startTest;
+      const remote=document.createElement('p');
+      remote.setAttribute('role','status');remote.textContent=(testId?'测试编号 '+testId.slice(0,8)+' · ':'')+(remoteResult||'');
+      const details=document.createElement('details'),summary=document.createElement('summary'),info=document.createElement('p');
+      summary.textContent='诊断详情';
+      const clean=value=>value?String(value).split(/[?#]/)[0]:'未知';
+      info.textContent='页面 '+build+' · 脚本 '+clean(registration?.active?.scriptURL)+' · 范围 '+clean(registration?.scope)+
+        ' · 显示接口 '+displayCall+' · 本次标签 '+tagResult+' · 订阅公钥 '+keyCheck+(testId?' · 完整测试编号 '+testId:'');
+      details.append(summary,info);card.append(check,local,probe,remote,details);
       this.append(card);
     }
   }
@@ -144,6 +227,8 @@
     async session(url,account,signedOut=false){
       const version=++generation;
       if(current)previousAccount=current;
+      clearTimeout(pollTimer);registrationChecking=!!(url&&account&&supported());confirmed=false;keyCheck='无法核对';localResult='';displayCall='未测试';tagResult='未查询';
+      testId=account?localStorage.getItem(lastTestKey(account.uid))||'':'';remoteResult='';remotePending=false;
       current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;displayTestPending=false;render();
       if(!url||!supported())return;
       if(!account){
@@ -157,11 +242,12 @@
         }catch{/* A later session checks the device owner again. */}
         return;
       }
+      if(testId)readTest(testId,version,4);
       try{
         await navigator.serviceWorker.register('./phone-service.js');
         const reg=await navigator.serviceWorker.ready;
         if(version!==generation)return;
-        registration=reg;render();
+        registration=reg;registrationChecking=false;render();
         if(!reg.pushManager || typeof reg.pushManager.subscribe!=='function'){
           note=unavailable;render();return;
         }
@@ -183,11 +269,14 @@
         const {key}=await api('/key',{},account);
         if(version!==generation)return;
         publicKey=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));enabled=!!sub;
-        if(samsung && sub && Notification.permission==='granted'){
-          try{await serialize(async()=>{if(version===generation)await api('/subscribe',sub,account);});}
-          catch{if(version===generation)note='本机已有订阅，服务器登记未能确认。请重新打开后核对，仍可测试本机通知栏。';}
+        keyCheck=compareKey(sub);
+        if(sub && keyCheck==='不一致'){note='未确认。订阅公钥不一致，请重新登记本机通知。';}
+        else if(sub && Notification.permission==='granted'){
+          try{await serialize(async()=>{if(version!==generation)return;
+            await api('/subscribe',sub,account);if(version===generation)confirmed=true;});}
+          catch(e){if(version===generation)note='未确认。'+(e.status?'HTTP '+e.status+'。':'')+'可重新登记本机通知。';}
         }
-      }catch{if(version===generation)note='通知服务暂时连不上，重新打开网页可重试。';}
+      }catch{if(version===generation){registrationChecking=false;note='未确认。通知服务暂时连不上，重新打开网页可重试。';}}
       if(version===generation)render();
     },
     async detach(){
