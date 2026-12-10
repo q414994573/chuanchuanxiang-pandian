@@ -15,6 +15,7 @@ async function tap(specs,notificationTag=tag){
 }
 test('notification tap reuses visible shop ahead of background, nested and unrelated pages',async()=>{
  assert.deepEqual(await tap([{path:'../'},{},{visible:true,nested:true},{path:'index.html?x=1',visible:true,focused:true}]),[[3,'ccx-order-notice',tag]]);
+ assert.deepEqual(await tap([{visible:true},{visible:true,focused:true}]),[[1,'ccx-order-notice',tag]]);
  assert.deepEqual(await tap([{closing:true},{}]),['focus 0','focus 1',[1,'ccx-order-notice',tag]]);
 });
 test('cold tap opens the ordering scope, and only a valid order notice carries a destination',async()=>{

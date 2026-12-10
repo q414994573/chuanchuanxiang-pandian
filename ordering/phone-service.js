@@ -35,7 +35,8 @@ async function openNotice(tag){
       (url.pathname===scope.pathname || url.pathname===scope.pathname+'index.html');
   });
   // matchAll puts recently focused windows first; prefer an already visible one.
-  pages.sort((a,b)=>Number(b.visibilityState==='visible')-Number(a.visibilityState==='visible'));
+  pages.sort((a,b)=>Number(b.visibilityState==='visible')-Number(a.visibilityState==='visible') ||
+    Number(!!b.focused)-Number(!!a.focused));
   for(const page of pages){
     try{
       if(!page.focused || page.visibilityState!=='visible')await page.focus();
