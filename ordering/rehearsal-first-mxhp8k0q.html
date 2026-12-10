@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-order-mode="production">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#bb1827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="천천향 盘货">
+<meta name="robots" content="noindex">
+<title>천천향 盘货</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-v67.png">
+<link rel="stylesheet" href="../redesign-preview/preview.css?v=20261209-v92">
+<style>
+.banner{display:flex;align-items:center;justify-content:center;gap:3px}
+.banner img{mix-blend-mode:screen}
+/* A bounded five-second sequence; independent of login and cloud loading. */
+#ccx-welcome{position:fixed;inset:0;z-index:10000;pointer-events:auto;touch-action:manipulation;overflow:hidden;background:radial-gradient(ellipse at 50% 43%,#be0925 0%,#a8001c 65%,#990019 100%);color:white;font-family:system-ui,sans-serif;animation:ccx-welcome-exit 2s ease-in-out 3s forwards}
+#ccx-welcome .welcome-brand{mix-blend-mode:screen;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;box-sizing:border-box;pointer-events:none}
+#ccx-welcome .welcome-emblem{mix-blend-mode:screen;position:relative;width:min(86vw,68vh,420px);aspect-ratio:1;opacity:0;animation:ccx-emblem-in 2s ease-in-out both}
+#ccx-welcome .welcome-art{position:relative;width:100%;height:100%;object-fit:contain;mix-blend-mode:screen;opacity:0;transition:opacity .3s ease-out}
+#ccx-welcome.art-ready .welcome-art{opacity:1}
+#ccx-welcome .welcome-glow{position:absolute;inset:-35%;border-radius:50%;background:radial-gradient(circle,#ff7b5938 0%,#ff6c3610 42%,transparent 70%);opacity:0;animation:ccx-glow 1s ease-in-out 2s both}
+#ccx-welcome .welcome-skip{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 16px);left:0;width:100%;text-align:center;color:#fff9;font:13px system-ui,sans-serif;pointer-events:none}
+@supports(height:100dvh){#ccx-welcome{height:100dvh}.welcome-emblem{max-height:68dvh}}
+#ccx-install{display:block;margin:8px auto}#ccx-install[hidden]{display:none}
+@keyframes ccx-emblem-in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+@keyframes ccx-glow{0%,100%{opacity:0;transform:scale(.94)}50%{opacity:1;transform:scale(1.04)}}
+@keyframes ccx-welcome-exit{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#ccx-welcome{display:none}#ccx-welcome *{animation:none!important;transition:none!important}}
+#notice-hint{position:fixed;z-index:9900;top:calc(env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;padding:6px 10px;border-radius:10px;background:#fff8f4;color:#431d23;box-shadow:0 2px 8px #0003}
+#notice-detail{max-width:min(88vw,30rem);max-height:80vh;border:0;border-radius:12px;padding:16px;color:#421820}#notice-detail div{white-space:pre-wrap}#notice-detail::backdrop{background:#0007}
+</style>
+</head>
+<body>
+<div id="ccx-welcome" role="button" tabindex="0" aria-label="跳过开场，进入订货网页">
+ <div class="welcome-brand" aria-hidden="true">
+  <div class="welcome-emblem"><span class="welcome-glow"></span><img class="welcome-art" src="./assets/emblem-v65.png" alt="" decoding="async" fetchpriority="low"></div>
+ </div>
+ <span class="welcome-skip" aria-hidden="true">轻点跳过</span>
+</div>
+<div class="banner">川川香<img src="./assets/emblem-v65.png" alt="" width="23" height="23"></div>
+<button id="ccx-install" type="button" hidden>安装到主屏幕</button>
+<script src="./install.js"></script>
+<div id="app"><p>正在核对入口状态…</p></div>
+<nav class="tabs"><button type="button" data-act="tab" data-tab="count">盘货</button><button type="button" data-act="tab" data-tab="order">订单</button><button type="button" data-act="tab" data-tab="more">更多</button></nav>
+<aside id="notice-hint" hidden aria-label="定稿通知"><span role="status"></span> <button type="button">查看</button> <button type="button">收起</button></aside>
+<dialog id="notice-detail" aria-labelledby="notice-heading"><h2 id="notice-heading">定稿记录</h2><div></div><form method="dialog"><button>返回</button></form></dialog>
+<script src="./notice-navigation.js"></script>
+<div id="toast" role="status"></div>
+<script src="./splash.js?v=20261116-v66" defer></script>
+<script src="../count-core.js?v=20261207-v84"></script>
+<script src="./phone-push.js?v=20261210-phone5"></script>
+<output id="exerciseStatus" aria-live="polite"></output>
+<script>
+(async()=>{
+ const panel=document.getElementById('exerciseStatus');
+ const report=message=>{panel.append(document.createTextNode(message+' '))};
+ try {
+ if (Date.now()>=1796918141786)throw Error('本次演练已结束');
+ const src=await fetch('../redesign-preview/preview.bundle.js?v=20261210-notice-nav', {cache:'no-store'}); if(!src.ok)throw Error('网页版本读取失败');
+ const bytes=await src.arrayBuffer();
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+ if(hash!=='9a47afe9365037bd01ce31a6ccb9e3e290e1ff492f0b24093e39b47d1c7f5d46')throw Error('正式网页版本已更换');
+ const source=new TextDecoder().decode(bytes), key='Tr=_s.default.settings(bn)';
+ if(source.split(key).length!==2)throw Error('存储设置不匹配');
+ const bundle=source.replace(key,'Tr={..._s.default.settings(false),key:"ccx-first-mxhp8k0q"}');
+ const original=window.fetch;window.fetch=async(...args)=>{const u=new URL(args[0]?.url||args[0],location.href);if(u.pathname!=='/finalized')return original(...args);
+ const id=JSON.parse(args[1]?.body||'{}').orderId;if(!/^test-count-[a-f0-9-]{36}$/.test(id))throw Error('演练单编号不匹配');
+ report('定稿通知请求已发起');try{const r=await original(...args);report('通知服务 HTTP '+r.status);return r}catch(e){report('通知连接失败 '+e.name);throw e}};
+ const blob=URL.createObjectURL(new Blob([bundle],{type:'application/javascript'}));
+ const script=document.createElement('script');script.src=blob;script.onload=()=>URL.revokeObjectURL(blob);document.body.append(script);
+ report('演练使用已核对的正式版 · 独立数据');
+ }catch(e){panel.textContent=e.message}
+})()
+</script>
+<script defer src="../redesign-preview/keyboard-fit.js?v=20261207-v84"></script>
+</body>
+</html>
