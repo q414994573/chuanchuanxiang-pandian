@@ -1,7 +1,7 @@
 // Serialize push events even if the browser wakes this worker for two at once.
 let showing=Promise.resolve();
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
-async function showOnce(message){
+async function showOnce(message,tracking){
   if(typeof message.tag!=='string'||!message.tag)return;
   const key=new URL('./recent-notifications',self.registration.scope).href;
   let cache,recent=[];
@@ -9,10 +9,12 @@ async function showOnce(message){
     cache=await caches.open('ccx-notification-receipts-v1');
     const saved=await cache.match(key);
     if(saved)recent=(await saved.json()).filter(item=>item.at>Date.now()-7*86400000);
-    if(recent.some(item=>item.tag===message.tag))return;
+    if(recent.some(item=>item.tag===message.tag)){
+      if(tracking)await receipt(tracking,'duplicate');
+      return;
+    }
   }catch{/* A device without writable cache can still display the notification. */}
-  await self.registration.showNotification(message.title,{body:message.body,tag:message.tag,
-    icon:new URL('./assets/icons/apple-touch-v67.png',self.registration.scope).href});
+  if(!await displayNotice(message.title,message.body,message.tag,tracking))return;
   if(cache){
     recent.push({tag:message.tag,at:Date.now()});
     await cache.put(key,new Response(JSON.stringify(recent)));
@@ -25,22 +27,28 @@ async function receipt(test,stage,listed){
   const body=JSON.stringify({id:test.id,token:test.token,stage,listed});
   for(let attempt=0;attempt<2;attempt++){
     try{
-      const res=await fetch(testService,{method:'POST',headers:{'Content-Type':'application/json'},body,
+      const res=await fetch(test.order?testService.replace('/phone-test/receipt','/order-receipt'):testService,{method:'POST',headers:{'Content-Type':'application/json'},body,
         credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(4000)});
       if(res.ok||res.status<500)return;
     }catch{}
   }
 }
+async function displayNotice(title,body,tag,tracking){
+  const options={body,tag,icon:new URL('./assets/icons/apple-touch-v67.png',self.registration.scope).href};
+  if(tracking)options.data=tracking.order?{orderReceipt:tracking}:{ccxTest:tracking};
+  try{await self.registration.showNotification(title,options);}
+  catch(error){if(!tracking)throw error;await receipt(tracking,'display-error');return false;}
+  if(tracking){
+    let listed='unknown';
+    try{listed=(await self.registration.getNotifications({tag})).some(n=>n.tag===tag)?'yes':'no';}catch{}
+    await receipt(tracking,'displayed',listed);
+  }
+  return true;
+}
 async function showTest(message){
   const test=message.test, tag='ccx-phone-test-'+test.id;
   const firstReceipt=receipt(test,'received');
-  try{
-    await self.registration.showNotification('川川香 · 远程测试',{body:message.body,tag,data:{ccxTest:test},
-      icon:new URL('./assets/icons/apple-touch-v67.png',self.registration.scope).href});
-    let listed='unknown';
-    try{listed=(await self.registration.getNotifications({tag})).some(n=>n.tag===tag)?'yes':'no';}catch{}
-    await receipt(test,'displayed',listed);
-  }catch{await receipt(test,'display-error');}
+  await displayNotice('川川香 · 远程测试',message.body,tag,test);
   await firstReceipt;
 }
 self.addEventListener('push',event=>{
@@ -49,9 +57,12 @@ self.addEventListener('push',event=>{
   if(testUuid(message.test?.id)&&testUuid(message.test?.token)&&message.tag==='ccx-phone-test-'+message.test.id){
     event.waitUntil(showTest(message));return;
   }
-  const task=showing.then(()=>showOnce(message));
+  const raw=message.orderReceipt;
+  const tracking=testUuid(raw?.id)&&testUuid(raw?.token)?{id:raw.id,token:raw.token,order:true}:null;
+  const received=tracking?receipt(tracking,'received'):Promise.resolve();
+  const task=showing.then(()=>showOnce(message,tracking));
   showing=task.catch(()=>{});
-  event.waitUntil(task);
+  event.waitUntil(Promise.all([task,received]));
 });
 async function openNotice(tag){
   const scope=new URL(self.registration.scope);
@@ -81,7 +92,8 @@ self.addEventListener('notificationclick',event=>{
   if(testUuid(test?.id)&&event.notification.tag==='ccx-phone-test-'+test.id){
     event.waitUntil(Promise.all([receipt(test,'seen'),openNotice(event.notification.tag)]));return;
   }
-  event.waitUntil(openNotice(event.notification.tag));
+  const tracking=event.notification.data?.orderReceipt;
+  event.waitUntil(Promise.all([openNotice(event.notification.tag),tracking?receipt(tracking,'seen'):Promise.resolve()]));
 });
 
 // Provide a retry page for an offline launch without storing any order responses.

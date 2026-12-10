@@ -1,3 +1,4 @@
+import {startReceipt,orderReceipt} from './order-receipts.mjs';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {handleDeviceTest} from './device-tests.mjs';
 import {messages} from './scanner.mjs';
@@ -110,7 +111,9 @@ async function deliver(db,env,headers,eventId=null) {
         await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); continue;
       }
       if(!member.ok)throw Error('membership check unavailable');
-      const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag},Math.ceil((expires-now)/1000));
+      const tracking=await startReceipt(db,item);
+      const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,orderReceipt:tracking},Math.ceil((expires-now)/1000));
+      await db.prepare('UPDATE order_receipts SET upstream=? WHERE id=?').bind(result.status,tracking.id).run();
       if(result.status===404 || result.status===410){
         await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();continue;
       }
@@ -129,7 +132,7 @@ async function deliver(db,env,headers,eventId=null) {
   }
 }
 async function sendPush(env,sub,data,ttl){
-  const payload=await buildPushPayload({data,options:{ttl}},sub,{
+  const payload=await buildPushPayload({data,options:{ttl,urgency:'high'}},sub,{
     publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
   // workerd accepts manual/follow only. Keep redirects at the original provider.
   return fetch(sub.endpoint,{...payload,redirect:'manual',signal:AbortSignal.timeout(8000)});
@@ -142,9 +145,11 @@ export default {
     if(req.headers.get('Origin')!==origin) return reply(403);
     if(req.method==='OPTIONS') return reply(204);
     const path=new URL(req.url).pathname;
+    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order6'});
     if(req.method==='GET' && path==='/phone-test/version')return reply(200,{version:'phone5'});
     if(req.method!=='POST') return reply(405);
     const args={path,req,env,reply,valid,send:(sub,msg,ttl)=>sendPush(env,sub,msg,ttl)};
+    if(path==='/order-receipt')return orderReceipt(req,env.DB,reply);
     if(path==='/phone-test/receipt')return handleDeviceTest(args);
     const uid=await user(req);
     if(!uid) return reply(403);
