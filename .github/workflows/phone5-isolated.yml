@@ -1,0 +1,44 @@
+name: Isolated phone delivery release verification
+on:
+  push:
+    branches: [qa/phone5-isolated-release]
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.56.1-noble
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 817c3a59e40cd36728d28923960d6ea18f8c3d01
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: npm ci && npm install --no-save playwright@1.56.1
+      - run: python3 scripts/run-browser-regression.py
+        env:
+          CCX_PLAYWRIGHT_MODULE: ${{ github.workspace }}/node_modules/playwright
+          CCX_BROWSER_ENGINES: ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-${{ matrix.engine }}
+          path: test-output/browser-regression/*/summary.json
+  notices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 817c3a59e40cd36728d28923960d6ea18f8c3d01
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm test && npm run test:edge
+        working-directory: notifications
