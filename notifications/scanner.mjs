@@ -20,7 +20,19 @@ function ordered(row) {
 function summary(row,previous,again){
   const who=row.updatedByName || '店员', current=ordered(row);
   if(!current || (again && !previous))return who+'已确认整单，点开查看。';
-  if(!again)return who+'定稿，共订 '+current.size+' 种商品。';
+  if(!again){
+    if(!current.size)return who+'定稿，本单未订商品。';
+    const labels={kr:'韩国食品',cn:'中国食品',other:'其他商品'};
+    const counts=new Map();
+    for(const id of current.keys()){
+      const category=id.split(':')[0];
+      if(!Object.hasOwn(labels,category))return who+'定稿，共订 '+current.size+' 种商品。';
+      counts.set(category,(counts.get(category)||0)+1);
+    }
+    const parts=Object.entries(labels).filter(([key])=>counts.has(key))
+      .map(([key,label])=>label+' '+counts.get(key)+' 样');
+    return who+'定稿，'+parts.join('、')+'。';
+  }
   const changes=[];
   for(const id of new Set([...previous.keys(),...current.keys()])){
     const before=previous.get(id),after=current.get(id);

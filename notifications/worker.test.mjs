@@ -112,11 +112,22 @@ test('short summaries compare notified versions by sorted id, including fraction
   const row=(revision,orderStage,quantities,extras={})=>({...base,revision,orderStage,quantities,mutationId:String(revision),...extras});
   const history=[row(1,'finalized','1000,0,1000'),row(2,'finalized','1050,500,0'),row(3,'pending','1050,500,0'),row(4,'finalized','1050,500,0')];
   const [first,again]=messages('fixture',history);
-  assert.match(first.body,/大伟定稿，共订 2 种/);
+  assert.match(first.body,/大伟定稿，韩国食品 2 样/);
   assert.match(again.body,/改了 3 项：生菜 1箱→1.05箱、取消.* 等。/);
   const follow=(q,extras)=>messages('fixture',[...history,row(5,'pending',q),row(6,'finalized',q,extras)]).at(-1).body;
   assert.match(follow('1050,500,0'),/明细未变/);
   assert.match(follow('1050,500,0',{units:{...base.units,'kr:4':'盒'}}),/0.5包→0.5盒/);
   assert.match(follow('1050,500,2000'),/新增.*2个/);
   assert.match(follow(''),/点开查看/);
+});
+
+test('first notice counts positive product lines per category, in shop order',()=>{
+  const row={revision:1,date:'2026-12-10',orderStage:'finalized',updatedByName:'于姐',
+    units:{'kr:3':'箱','other:3':'个','cn:3':'包','kr:4':'包'}};
+  const body=q=>messages('fixture',[{...row,quantities:q}])[0].body;
+  assert.equal(body('0,1500,9000,0'),'于姐定稿，韩国食品 2 样。');
+  assert.equal(body('2000,1500,9000,0'),'于姐定稿，韩国食品 2 样、中国食品 1 样。');
+  assert.equal(body('2000,0,0,0'),'于姐定稿，中国食品 1 样。');
+  assert.equal(body('1000,1,0,3000'),'于姐定稿，韩国食品 1 样、中国食品 1 样、其他商品 1 样。');
+  assert.equal(body('0,0,0,0'),'于姐定稿，本单未订商品。');
 });
