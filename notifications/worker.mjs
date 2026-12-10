@@ -45,7 +45,7 @@ function valid(sub) {
     ['web.push.apple.com','fcm.googleapis.com','updates.push.services.mozilla.com'].some(h=>url.hostname===h || (h==='web.push.apple.com' && url.hostname.endsWith('.'+h))) &&
     /^[\w-]{87}$/.test(sub.keys?.p256dh) && /^[\w-]{22}$/.test(sub.keys?.auth);
 }
-const fields = ['date','orderStage','revision','updatedAt','updatedBy','updatedByName','mutationId'];
+const fields = ['date','orderStage','revision','updatedAt','updatedBy','updatedByName','mutationId','quantities','units'];
 async function orderEvents(id,headers) {
   const records=[];
   let page;
@@ -55,7 +55,11 @@ async function orderEvents(id,headers) {
     for (const field of fields) url.searchParams.append('mask.fieldPaths',field);
     if (page) url.searchParams.set('pageToken',page);
     const data=await json(url,{headers});
-    for(const doc of data.documents||[]) records.push(Object.fromEntries(fields.map(k=>[k,Object.values(doc.fields[k]||{})[0]])));
+    for(const doc of data.documents||[]) {
+      const row=Object.fromEntries(fields.map(k=>[k,Object.values(doc.fields[k]||{})[0]]));
+      if(row.units)row.units=Object.fromEntries(Object.entries(row.units.fields||{}).map(([id,v])=>[id,v.stringValue]));
+      records.push(row);
+    }
     page=data.nextPageToken;
   } while(page);
   return messages(id,records);

@@ -28,3 +28,16 @@ self.addEventListener('notificationclick',event=>{
   event.notification.close();
   event.waitUntil(clients.openWindow(new URL('./?view=order',self.registration.scope).href));
 });
+
+// Provide a retry page for an offline launch without storing any order responses.
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  const scope = new URL(self.registration.scope);
+  if (request.method !== 'GET' || request.mode !== 'navigate' || url.origin !== scope.origin ||
+      (url.pathname !== scope.pathname && url.pathname !== scope.pathname + 'index.html')) return;
+  event.respondWith(fetch(request).catch(() => new Response(
+    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>川川香盘货</title><h1>暂时无法连接川川香</h1><p>请检查网络后重试。</p><a href="">重新打开</a></html>',
+    {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}}
+  )));
+});

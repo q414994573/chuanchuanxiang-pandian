@@ -17,11 +17,13 @@
 /* A bounded five-second sequence; independent of login and cloud loading. */
 #ccx-welcome{position:fixed;inset:0;z-index:10000;pointer-events:auto;touch-action:manipulation;overflow:hidden;background:radial-gradient(ellipse at 50% 43%,#be0925 0%,#a8001c 65%,#990019 100%);color:white;font-family:system-ui,sans-serif;animation:ccx-welcome-exit 2s ease-in-out 3s forwards}
 #ccx-welcome .welcome-brand{mix-blend-mode:screen;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;box-sizing:border-box;pointer-events:none}
-#ccx-welcome .welcome-emblem{mix-blend-mode:screen;position:relative;width:clamp(210px,64.8vw,276px);aspect-ratio:1;opacity:0;animation:ccx-emblem-in 2s ease-in-out both}
+#ccx-welcome .welcome-emblem{mix-blend-mode:screen;position:relative;width:min(86vw,68vh,420px);aspect-ratio:1;opacity:0;animation:ccx-emblem-in 2s ease-in-out both}
 #ccx-welcome .welcome-art{position:relative;width:100%;height:100%;object-fit:contain;mix-blend-mode:screen;opacity:0;transition:opacity .3s ease-out}
 #ccx-welcome.art-ready .welcome-art{opacity:1}
 #ccx-welcome .welcome-glow{position:absolute;inset:-35%;border-radius:50%;background:radial-gradient(circle,#ff7b5938 0%,#ff6c3610 42%,transparent 70%);opacity:0;animation:ccx-glow 1s ease-in-out 2s both}
 #ccx-welcome .welcome-skip{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 16px);left:0;width:100%;text-align:center;color:#fff9;font:13px system-ui,sans-serif;pointer-events:none}
+@supports(height:100dvh){#ccx-welcome{height:100dvh}.welcome-emblem{max-height:68dvh}}
+#ccx-install{display:block;margin:8px auto}#ccx-install[hidden]{display:none}
 @keyframes ccx-emblem-in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
 @keyframes ccx-glow{0%,100%{opacity:0;transform:scale(.94)}50%{opacity:1;transform:scale(1.04)}}
 @keyframes ccx-welcome-exit{to{opacity:0;visibility:hidden}}
@@ -36,6 +38,8 @@
  <span class="welcome-skip" aria-hidden="true">轻点跳过</span>
 </div>
 <div class="banner">川川香<img src="./assets/emblem-v65.png" alt="" width="23" height="23"></div>
+<button id="ccx-install" type="button" hidden>安装到主屏幕</button>
+<script src="./install.js"></script>
 <div id="app"><p>正在核对入口状态…</p></div>
 <nav class="tabs"><button type="button" data-act="tab" data-tab="count">盘货</button><button type="button" data-act="tab" data-tab="order">订单</button><button type="button" data-act="tab" data-tab="more">更多</button></nav>
 <div id="toast" role="status"></div>
