@@ -1,0 +1,52 @@
+name: Isolated phone delivery release verification
+on:
+  push:
+    branches: [qa/order6-isolated-release]
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.56.1-noble
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5b2e061e30a145cee3136c67ee4cb3cf3c264fc9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: npm ci && npm install --no-save playwright@1.56.1
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/run-browser-regression.py')
+          src=p.read_text().replace("engines = os.environ", "suites = suites[${{ matrix.shard }}::4]\nengines = os.environ")
+          p.write_text(src)
+          PY
+          python3 scripts/run-browser-regression.py
+        env:
+          CCX_PLAYWRIGHT_MODULE: ${{ github.workspace }}/node_modules/playwright
+          CCX_BROWSER_ENGINES: ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-${{ matrix.engine }}-${{ matrix.shard }}
+          path: test-output/browser-regression/*/summary.json
+  notices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5b2e061e30a145cee3136c67ee4cb3cf3c264fc9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm test && npm run test:edge
+        working-directory: notifications
