@@ -1,4 +1,4 @@
-const {Miniflare}=require('miniflare');
+const {Miniflare,convertV4MiniflareOptions}=require('miniflare');
 const assert=require('node:assert/strict'),fs=require('node:fs'),{createECDH,randomBytes,generateKeyPairSync}=require('node:crypto');
 (async()=>{
  const origin='https://q414994573.github.io';
@@ -6,7 +6,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{createECDH,ran
  let posts=0,redirectNext=false;
  const mutation='synthetic-final',actor='colleague';
  const reader=JSON.stringify({private_key:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}),client_email:'fixture@example.invalid'});
- const mf=new Miniflare({modules:true,compatibilityDate:'2026-01-01',script:fs.readFileSync(require.resolve('./dist/worker.js'),'utf8'),
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-01-01',script:fs.readFileSync(require.resolve('./dist/worker.js'),'utf8'),
    d1Databases:['DB'],bindings:{FIRESTORE_READER:reader,VAPID_PUBLIC:vapid.getPublicKey('base64url'),VAPID_PRIVATE:vapid.getPrivateKey('base64url'),VAPID_SUBJECT:'mailto:test@example.invalid'},
    outboundService:async req=>{
     const u=new URL(req.url);
@@ -19,7 +19,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{createECDH,ran
     if(u.hostname==='firestore.googleapis.com'&&['fixture',actor].some(uid=>u.pathname.endsWith('/members/'+uid)))return Response.json({fields:{active:{booleanValue:true},role:{stringValue:'editor'}}});
     if(u.hostname==='fcm.googleapis.com'&&u.pathname==='/fcm/send/local-device'){assert.equal(req.method,'POST');posts++;return redirectNext?Response.redirect('https://redirect.invalid/',302):new Response(null,{status:201});}
     throw Error('Unexpected network access, only local fixtures allowed');
-   }});
+   }}));
  try{
    const db=await mf.getD1Database('DB');
    for(const statement of fs.readFileSync(require.resolve('./schema.sql'),'utf8').split(';').filter(x=>x.trim()))await db.prepare(statement).run();

@@ -195,3 +195,51 @@ test('switching accounts while a final tap waits for a save never submits under 
   peerApi={amend(){},finalize:async()=>writes.push('boss')};finishSave();`);
  await pending;assert.deepEqual(Array.from(h.ctx.writes),[]);
 });
+
+function pendingFirstFinalization() {
+ const h = harness(true);
+ h.ctx.navigator = { onLine: true };
+ h.run(`user={uid:'rehearsal-editor'};member={role:'editor'};peerEnabled=true;peerViewing=true;
+  for(const p of draft.catalog){
+   if(p.id==='cn:45')Core().edit(draft,p.id,'unit','봉');
+   if(p.id==='other:11')Core().edit(draft,p.id,'unit','세트');
+   Core().finish(draft,p.id,true);draft.seen[p.id]=true;
+  }
+  peerBase={revision:1,stage:'draft',localId:draft.id,orderId:draft.id,draft:C.clone(draft)};
+  peerLatest=peerBase;
+  peerApi={amend(){}};`);
+ return h;
+}
+
+for (const outcome of ['commit failed', 'signed out while committing', 'committed while notification pending']) {
+ test('first confirmation starts its notification only for the committed active session: ' + outcome, async () => {
+  const h = pendingFirstFinalization(), started = Promise.withResolvers(), commit = Promise.withResolvers();
+  const notice = Promise.withResolvers(), calls = [], accepted = [];
+  h.ctx.window.ccxPhone = { finalized(...args) { calls.push(args); return notice.promise; } };
+  h.ctx.cloudWrite = () => { started.resolve(); return commit.promise; };
+  h.ctx.acceptCloud = record => accepted.push(record);
+  h.run('peerApi.finalize=cloudWrite;peerReceive=acceptCloud;');
+  const pending = h.run('peerFinalize()');
+  await started.promise;
+  assert.equal(calls.length, 0);
+  const result = { orderId: 'count-rehearsal', mutationId: 'saved-revision' };
+  if (outcome === 'commit failed') {
+   commit.reject(Error('store unavailable'));
+   await assert.rejects(pending, /store unavailable/);
+  } else {
+   if (outcome === 'signed out while committing') h.run('sessionEpoch++;user=null;');
+   commit.resolve(result);
+   await pending;
+  }
+  if (outcome === 'committed while notification pending') {
+   assert.deepEqual(calls, [[result.orderId, result.mutationId]]);
+   assert.deepEqual(accepted, [result]);
+   assert.equal(h.run('screen'), 'order');
+  } else {
+   assert.deepEqual(calls, []);
+   assert.deepEqual(accepted, []);
+  }
+  assert.equal(h.run('busy'), false);
+  notice.resolve();
+ });
+}

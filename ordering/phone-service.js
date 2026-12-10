@@ -1,23 +1,45 @@
 // Serialize push events even if the browser wakes this worker for two at once.
 let showing=Promise.resolve();
+// Retain only tags not yet saved while this worker is running.
+const unsavedTags = new Map();
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 async function showOnce(message,tracking){
   if(typeof message.tag!=='string'||!message.tag)return;
-  const key=new URL('./recent-notifications',self.registration.scope).href;
-  let cache,recent=[];
-  try{
-    cache=await caches.open('ccx-notification-receipts-v1');
-    const saved=await cache.match(key);
-    if(saved)recent=(await saved.json()).filter(item=>item.at>Date.now()-7*86400000);
-    if(recent.some(item=>item.tag===message.tag)){
-      if(tracking)await receipt(tracking,'duplicate');
-      return;
+  const key = new URL('./recent-notifications', self.registration.scope).href;
+  const cutoff = Date.now() - 7 * 86400000;
+  for (const [tag, at] of unsavedTags) {
+    if (at <= cutoff) unsavedTags.delete(tag);
+  }
+  let cache, recent = [];
+  try {
+    cache = await caches.open('ccx-notification-receipts-v1');
+    const saved = await cache.match(key);
+    if (saved) {
+      const body = await saved.text();
+      let rows;
+      try { rows = JSON.parse(body); } catch { /* Replace malformed history on the next successful write. */ }
+      if (Array.isArray(rows)) recent = rows.filter(item =>
+        typeof item?.tag === 'string' && Number.isFinite(item.at) && item.at > cutoff);
     }
-  }catch{/* A device without writable cache can still display the notification. */}
-  if(!await displayNotice(message.title,message.body,message.tag,tracking))return;
-  if(cache){
-    recent.push({tag:message.tag,at:Date.now()});
-    await cache.put(key,new Response(JSON.stringify(recent)));
+  } catch {
+    // An incomplete read must not overwrite the last durable history.
+    cache = null;
+  }
+  if (unsavedTags.has(message.tag) || recent.some(item => item.tag === message.tag)) {
+    if (tracking) await receipt(tracking, 'duplicate');
+  } else {
+    if (!await displayNotice(message.title, message.body, message.tag, tracking)) return;
+    unsavedTags.set(message.tag, Date.now());
+  }
+  if (cache && unsavedTags.size) {
+    const entries = recent.filter(item => !unsavedTags.has(item.tag));
+    for (const [tag, at] of unsavedTags) entries.push({tag, at});
+    try {
+      await cache.put(key, new Response(JSON.stringify(entries)));
+      unsavedTags.clear();
+    } catch {
+      // Display succeeded. Retry persisting these tags on the next push.
+    }
   }
 }
 const testService='https://ccx-order-notices.q414994573.workers.dev/phone-test/receipt';

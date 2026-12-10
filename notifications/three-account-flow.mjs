@@ -49,24 +49,55 @@ try{
   runInNewContext(readFileSync('ordering/phone-service.js','utf8'),{self:{registration:{scope:origin+'/fixture/',showNotification:async(title,opts)=>shown.push({title,...opts}),getNotifications:async()=>shown},addEventListener:(n,f)=>hooks[n]=f},URL,Response,AbortSignal,caches:{open:async()=>({match:k=>items.get(k)?.clone(),put:(k,v)=>items.set(k,v)})},fetch:(url,opt)=>invoke(new URL(url).pathname,JSON.parse(opt.body))});
   assert.equal((await invoke('/subscribe',{endpoint,keys:{p256dh:key.getPublicKey('base64url'),auth:auth.toString('base64url')}},uid)).status,204);
  }
- const api=stores.yu;
- let head=await api.start(Core.create(source,'2026-12-10','count-fixture-phoneflow'));
- for(const again of [false,true]){
-  const draft=structuredClone(head.draft);draft.seen={};
-  for(const p of draft.catalog){if(p.id==='cn:9')Core.edit(draft,p.id,'quantity',again?'4':'2');Core.finish(draft,p.id,p.id!=='cn:9');draft.seen[p.id]=true;}
-  head=await api.save(head,draft);draft.status='reviewed';draft.reviewedAt=new Date().toISOString();
-  head=await api.finalize(head,draft);
-  assert.equal((await invoke('/finalized',{orderId:head.orderId,mutationId:head.mutationId},'yu')).status,204);
-  assert.deepEqual(queue.map(([p])=>p.uid).sort(),['boss','dawei']);
-  for(const [p,message] of queue.splice(0)){
-   assert.ok(message.title.endsWith(again?'已重新定稿':'已定稿'));assert.ok(message.body.includes('于姐'));
-   let completed;p.hooks.push({data:{json:()=>message},waitUntil:v=>completed=v});await completed;
-   const row=db.prepare('SELECT * FROM order_receipts WHERE id=?').get(message.orderReceipt.id);
-   assert.equal(row.uid,p.uid);assert.equal(row.upstream,201);assert.ok(row.received);assert.equal(row.display,'ok');assert.equal(row.listed,'yes');assert.equal(row.seen,null);
-   p.hooks.push({data:{json:()=>message},waitUntil:v=>completed=v});await completed;
-   assert.ok(db.prepare('SELECT duplicate FROM order_receipts WHERE id=?').get(message.orderReceipt.id).duplicate);
-   assert.equal(p.shown.length,again?2:1);console.log(message.title,p.uid,'accepted, received, display OK, listed, duplicate suppressed');
+ let head;
+ for (const [actor, api] of Object.entries(stores)) {
+  const blank = Core.create(source, '2026-12-10', 'count-fixture-phoneflow-' + actor);
+  head = head ? await api.newBlank(blank, head) : await api.start(blank);
+  for (const again of [false, true]) {
+   const before = new Map([...phones.values()].map(phone => [phone.uid, phone.shown.length]));
+   const draft = structuredClone(head.draft);
+   draft.seen = {};
+   for (const product of draft.catalog) {
+    if (product.id === 'cn:9') Core.edit(draft, product.id, 'quantity', again ? '4' : '2');
+    Core.finish(draft, product.id, product.id !== 'cn:9');
+    draft.seen[product.id] = true;
+   }
+   head = await api.save(head, draft);
+   draft.status = 'reviewed';
+   draft.reviewedAt = new Date().toISOString();
+   head = await api.finalize(head, draft);
+   const event = head.orderId + '/' + head.mutationId;
+   assert.equal((await invoke('/finalized', {orderId:head.orderId, mutationId:head.mutationId}, actor)).status, 204);
+   const recipients = Object.keys(stores).filter(uid => uid !== actor).sort();
+   assert.deepEqual(queue.map(([phone]) => phone.uid).sort(), recipients);
+
+   for (const [phone, message] of queue.splice(0)) {
+    assert.equal(message.tag, event);
+    assert.ok(message.title.endsWith(again ? '已重新定稿' : '已定稿'));
+    assert.ok(message.body.includes(accounts[actor]));
+    const push = () => {
+     let completed;
+     phone.hooks.push({data:{json:() => message}, waitUntil:promise => { completed = promise; }});
+     return completed;
+    };
+    await push();
+    const row = db.prepare('SELECT * FROM order_receipts WHERE id=?').get(message.orderReceipt.id);
+    assert.equal(row.event, event);
+    assert.equal(row.uid, phone.uid);
+    assert.equal(row.upstream, 201);
+    assert.ok(row.received >= row.started && row.started > 0);
+    assert.equal(row.display, 'ok');
+    assert.equal(row.listed, 'yes');
+    assert.equal(row.seen, null);
+    await push();
+    assert.ok(db.prepare('SELECT duplicate FROM order_receipts WHERE id=?').get(message.orderReceipt.id).duplicate);
+   }
+   for (const phone of phones.values()) {
+    assert.equal(phone.shown.length - before.get(phone.uid), phone.uid === actor ? 0 : 1);
+   }
+   console.log(actor, again ? 'reconfirmation' : 'first confirmation', recipients.join(','),
+    'accepted; both receipts and displays recorded; duplicates suppressed; actor silent');
+   if (!again) head = await api.reopen(head);
   }
-  if(!again)head=await api.reopen(head);
  }
 }finally{globalThis.fetch=nativeFetch;await app.cleanup();db.close();}
