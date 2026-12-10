@@ -1,7 +1,7 @@
 name: V88 independent audit
 on:
   push:
-    branches: [work/v88-independent-audit-dec08, work/v89-verified-orders, work/v89-live]
+    branches: [work/order7-handoff-checks, work/v88-independent-audit-dec08, work/v89-verified-orders, work/v89-live]
 permissions:
   contents: read
 jobs:
