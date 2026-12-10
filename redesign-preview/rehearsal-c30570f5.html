@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="preview.css"><title>独立演练单</title></head><body><div class="banner">演练单 · 不发给供应商</div><div id="app"><button id="begin">开始本次演练</button></div><nav class="tabs"><button data-act="tab" data-tab="count">盘货</button><button data-act="tab" data-tab="order">订单</button><button data-act="tab" data-tab="more">更多</button></nav><div id="toast" role="status"></div><script src="../count-core.js"></script><script src="../ordering/phone-push.js"></script><script>
+document.querySelector('#begin').onclick=()=>{
+ if(Date.now()>Date.parse('2026-12-11T17:00:00+09:00'))return;
+ const create=CountCore.create;
+ CountCore.create=(source,date)=>{const d=create(source,date,'count-drill-c30570f5'); d.seen={}; for(const p of d.catalog){if(p.id==='kr:3'||p.id==='kr:4')continue;CountCore.finish(d,p.id,true);d.seen[p.id]=true}return d};
+ const original=ccxPhone.session;ccxPhone.session=(url,account,signedOut)=>original('https://ccx-order-notices.q414994573.workers.dev',account,signedOut);
+ const b=document.createElement('script');b.src='preview.bundle.js?v=20261210-v100';document.body.append(b);
+};
+</script></body></html>
