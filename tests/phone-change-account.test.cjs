@@ -2,20 +2,23 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const source=require('node:fs').readFileSync(require.resolve('../ordering/phone-push.js'),'utf8');
 
-function phone(){
+function phone({samsung=false,permission='default',manager=true}={}){
  const events=[],store=new Map(),accounts=new Map(),device={sub:null,fail:false};
  const user=uid=>({uid,getIdToken:async()=>uid});
  function subscription(endpoint){
   return {endpoint,keys:{},async unsubscribe(){events.push('local '+endpoint);device.sub=null;return true;}};
  }
  const reg={pushManager:{getSubscription:async()=>device.sub,subscribe:async()=>device.sub=subscription('fixture')}};
- const window={Notification:{},PushManager:{}};
+ const window={Notification:{}};
+ if(!samsung)window.PushManager={};
+ if(!manager)delete reg.pushManager;
+ reg.showNotification=async title=>events.push(title);
  const document={querySelectorAll:()=>[],createElement:()=>({setAttribute(){}})};
  let Settings;
  vm.runInNewContext(source,{window,document,Uint8Array,atob,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
   customElements:{define:(tag,cls)=>{Settings=cls;}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
-  navigator:{serviceWorker:{register:async()=>reg,getRegistration:async()=>reg,ready:Promise.resolve(reg)}},
-  Notification:{requestPermission:async()=>'granted'},fetch:async(url,init)=>{
+  navigator:{userAgent:samsung?'Mozilla/5.0 SamsungBrowser/28.0 Chrome/130.0':'',serviceWorker:{register:async()=>reg,getRegistration:async()=>reg,ready:Promise.resolve(reg)}},
+  Notification:{permission,requestPermission:async()=>{events.push('permission');return permission==='denied'?'denied':'granted';}},fetch:async(url,init)=>{
    const action=new URL(url).pathname,uid=init.headers.Authorization.split(' ')[1];
    const body=JSON.parse(init.body);events.push(action+' '+uid);
    if(action==='/unsubscribe'){
@@ -27,9 +30,10 @@ function phone(){
    }
    return {ok:true,status:action==='/key'?200:204,json:async()=>({key:'YQ'})};
   }});
- document.createElement=()=>({setAttribute(){},append(...children){this.children=children;}});
- async function toggle(){const el=new Settings();el.paint();return el.card.children[1].onclick();}
- return {api:window.ccxPhone,user,events,accounts,device,toggle};
+ document.createElement=()=>({setAttribute(){},append(...children){this.children=(this.children||[]).concat(children);}});
+ function controls(){const el=new Settings();el.paint();return el.card.children;}
+ async function toggle(){return controls()[1].onclick();}
+ return {api:window.ccxPhone,user,events,accounts,device,toggle,controls};
 }
 test('same phone changes owner after logout with a reused endpoint',async()=>{
  const {api,user,events,accounts,toggle}=phone();
@@ -47,4 +51,26 @@ test('a direct signed-in account switch disposes of the old registration before 
  const {api,user,accounts,toggle}=phone(),url='https://fixture.invalid';
  await api.session(url,user('dawei'));await toggle();await api.session(url,null);
  await api.session(url,user('yu'));assert.equal(accounts.size,0);await toggle();assert.equal(accounts.get('fixture'),'yu');
+});
+
+test('Samsung Internet can subscribe through the registration and check local display without an order',async()=>{
+ const {api,user,events,controls,toggle}=phone({samsung:true,permission:'granted'});
+ await api.session('https://fixture.invalid',user('tester'));
+ assert.equal(controls()[1].disabled,false);
+ await toggle();
+ assert.equal(controls()[1].textContent,'关闭本机通知');
+ await controls()[3].onclick();
+ assert.deepEqual(events,['/key tester','/subscribe tester','川川香 · 本机测试']);
+});
+test('Samsung Internet shows permission recovery when blocked',async()=>{
+ const {api,user,events,controls,toggle}=phone({samsung:true,permission:'denied'});
+ await api.session('https://fixture.invalid',user('tester'));await toggle();
+ assert.match(controls()[2].textContent,/三星浏览器中允许本站通知/);
+ assert.deepEqual(events,['/key tester','permission']);
+});
+test('Samsung Internet with no registration push manager gets device-specific help',async()=>{
+ const {api,user,events,controls}=phone({samsung:true,manager:false});
+ await api.session('https://fixture.invalid',user('tester'));
+ assert.equal(controls()[1].disabled,true);assert.match(controls()[2].textContent,/普通标签页/);
+ assert.deepEqual(events,[]);
 });

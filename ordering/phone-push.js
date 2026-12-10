@@ -8,7 +8,10 @@
     return task;
   }
   const ownerKey='ccx-phone-push-owner';
-  const supported=()=> 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const samsung=/SamsungBrowser\//i.test(navigator.userAgent || '');
+  const supported=()=> 'serviceWorker' in navigator && 'Notification' in window;
+  const unavailable=samsung?'请更新三星浏览器，并在普通标签页打开川川香。':'请从手机主屏幕打开川川香，再开启通知。';
+  const permissionHint=samsung?'请在三星浏览器中允许本站通知，并在手机设置 → 通知里允许三星浏览器发送通知。':'请在手机通知设置中允许川川香发送通知。';
   const render=()=>document.querySelectorAll('ccx-phone-settings').forEach(el=>el.paint());
   async function api(path,body,account=current) {
     const response=await fetch(endpoint+path,{method:'POST',headers:{Authorization:'Bearer '+await account.getIdToken(),'Content-Type':'application/json'},body:JSON.stringify(body),signal:typeof globalThis.AbortSignal?.timeout==='function'?AbortSignal.timeout(10000):undefined});
@@ -43,14 +46,14 @@
       button.disabled=!supported() || pending || !registration || !publicKey;
       button.textContent=enabled?'关闭本机通知':'开启本机通知';
       hint.className='muted';hint.setAttribute('role','status');
-      hint.textContent=note || (!supported()?'请从手机主屏幕打开川川香，再开启通知。':'其他人确认整单或重新定稿时，提醒这部手机。');
+      hint.textContent=note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:'其他人确认整单或重新定稿时，提醒这部手机。');
       button.onclick=async()=>{
         const account=current, version=generation;
         try {
           pending=true;
-          const permission=enabled?null:Notification.requestPermission();
+          const permission=enabled || Notification.permission==='granted'?null:Notification.requestPermission();
           render();
-          if(permission && await permission!=='granted') throw Error('请在手机通知设置中允许川川香发送通知。');
+          if(permission && await permission!=='granted') throw Error(permissionHint);
           if(version!==generation) return;
           await serialize(async()=>{
             if(version!==generation)return;
@@ -73,10 +76,24 @@
             }
           });
           note='';
-        } catch(e){if(version===generation)note=e.message;}
+        } catch(e){if(version===generation)note=e.name==='NotAllowedError'?permissionHint:e.message;}
         finally{if(version===generation){pending=false;render();}}
       };
-      card.append(label,button,hint);this.append(card);
+      card.append(label,button,hint);
+      if(samsung && enabled && registration && !pending){
+        const check=document.createElement('button');
+        check.className='ghost';check.type='button';check.textContent='测试本机通知显示';
+        check.onclick=async()=>{
+          const version=generation;
+          try{
+            await registration.showNotification('川川香 · 本机测试',{body:'看到这条提醒，说明三星浏览器可以显示通知。',tag:'ccx-local-display-test'});
+            if(version===generation)note='已请求显示，请查看手机通知栏。';
+          }catch{if(version===generation)note=permissionHint;}
+          if(version===generation)render();
+        };
+        card.append(check);
+      }
+      this.append(card);
     }
   }
   customElements.define('ccx-phone-settings',Settings);
@@ -96,7 +113,7 @@
           await serialize(async()=>{
             if(version!==generation)return;
             const reg=await navigator.serviceWorker.getRegistration('./');
-            const sub=await reg?.pushManager.getSubscription();
+            const sub=await reg?.pushManager?.getSubscription();
             if(sub)await revoke(sub,previousAccount?.uid===localStorage.getItem(ownerKey)?previousAccount:null);
           });
         }catch{/* A later session checks the device owner again. */}
@@ -105,6 +122,10 @@
       try{
         await navigator.serviceWorker.register('./phone-service.js');
         const reg=await navigator.serviceWorker.ready;
+        if(version!==generation)return;
+        if(!reg.pushManager || typeof reg.pushManager.subscribe!=='function'){
+          note=unavailable;render();return;
+        }
         const sub=await serialize(async()=>{
           if(version!==generation)return null;
           let local=await reg.pushManager.getSubscription();
@@ -132,7 +153,7 @@
       ++generation;
       await serialize(async()=>{
         const reg=await navigator.serviceWorker.getRegistration('./');
-        const sub=await reg?.pushManager.getSubscription();
+        const sub=await reg?.pushManager?.getSubscription();
         if(sub)await revoke(sub,account?.uid===localStorage.getItem(ownerKey)?account:null);
         localStorage.removeItem(ownerKey);
       });
