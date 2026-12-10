@@ -25,7 +25,9 @@ const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
    await page.goto('https://ccx.invalid/ordering/',{waitUntil:'domcontentloaded'});
    if(mode==='ready'){
     await page.waitForFunction(()=>document.querySelector('#ccx-welcome')?.classList.contains('art-ready'));
-    const box=await page.locator('#ccx-welcome').boundingBox();assert.equal(box.width,width);assert.equal(box.height,844);
+    const box=await page.locator('#ccx-welcome').boundingBox();assert.equal(box.width,width);
+    // WebKit may quantize dynamic viewport units by 1/64 CSS pixel.
+    assert.ok(Math.abs(box.y)<0.5 && Math.abs(box.y+box.height-844)<0.5,'splash covers the viewport');
     assert.equal(await page.locator('#ccx-welcome').getAttribute('role'),'button');
     assert.equal(await page.locator('.welcome-title').count(),0);
     assert.equal((await page.locator('#ccx-welcome').innerText()).replace(/\s/g,''),'轻点跳过');

@@ -219,8 +219,9 @@ function peerReceive(record,force=false){
    const cell=d=>JSON.stringify(keys.map(key=>d.items?.[active]?.[key]));
    if(active&&cell(peerBase.draft)!==cell(record.draft)&&cell(draft)!==cell(record.draft))throw Shared.failure('当前正在填写的格子收到不同的云端内容，本机输入已保留，请核对后继续');
   }
-  if(peerBase && (unfinishedOrderInput()||amendmentCell||amendLocked()||orderDirty) &&
-      (record.stage!=='draft'||record.localId!==peerBase.localId)){
+  // Same-order amendments already merge against their saved base, including our own receipt.
+  if(peerBase && (record.stage!=='draft'||record.localId!==peerBase.localId) &&
+      (unfinishedOrderInput()||orderDirty||amendmentCell&&record.localId!==peerBase.localId)){
    if(record.revision===peerBase.revision&&record.localId===peerBase.localId)return;
    throw Shared.failure('门店定稿已更新，本机输入已保留，请完成当前编辑后核对。');
   }
