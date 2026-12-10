@@ -52,7 +52,11 @@ test('two people finalize the same fixture in turn; repeat scan and ordinary edi
   assert.deepEqual(sent,[]);
   assert.equal(await notify('dawei','m0'),204);
   assert.deepEqual(sent.slice().sort(),['/c','/d']);
+  const timing=()=>JSON.parse(sql.prepare('SELECT payload FROM deliveries WHERE event=? LIMIT 1').get('count-isolated/m0').payload);
+  const first=timing();assert.equal(first.trigger,'finalized');assert.equal(first.finalizedAt,rows[0].updatedAt);assert.equal(first.queuedAt,Date.now());
+  t.mock.timers.tick(50);
   await Promise.all([notify('dawei','m0'),worker.scheduled({},env)]);
+  assert.equal(timing().queuedAt,first.queuedAt);assert.equal(timing().trigger,'finalized');
   assert.deepEqual(sent.sort(),['/c','/d']);
   assert.match(messages('x',rows)[0].title,/12月9日（星期三）订单已定稿/);
   add('finalized','boss');add('pending','yu');await worker.scheduled({},env);assert.equal(sent.length,2);

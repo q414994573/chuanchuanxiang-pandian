@@ -66,10 +66,10 @@ async function orderEvents(id,headers) {
   } while(page);
   return messages(id,records);
 }
-async function enqueue(db,event) {
+async function enqueue(db,event,trigger) {
   const time=new Date(event.time).toISOString();
   await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
-    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id,expires:Date.parse(time)+86400000}),event.actor,time).run();
+    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id,finalizedAt:time,queuedAt:Date.now(),trigger,expires:Date.parse(time)+86400000}),event.actor,time).run();
 }
 async function scan(env) {
   const db=env.DB;
@@ -86,7 +86,7 @@ async function scan(env) {
     const id=document.name.split('/').pop();
     if (!/^count-[\w-]+$/.test(id)) continue;
     for(const event of await orderEvents(id,headers)) {
-      if(new Date(event.time).toISOString()>=since) await enqueue(db,event);
+      if(new Date(event.time).toISOString()>=since) await enqueue(db,event,'scan');
     }
   }
   await db.prepare("INSERT INTO state VALUES('cursor',?) ON CONFLICT(name) DO UPDATE SET value=max(value,excluded.value)").bind(end).run();
@@ -163,7 +163,7 @@ export default {
       const headers={Authorization:'Bearer '+await reader(env)};
       const event=(await orderEvents(data.orderId,headers)).find(e=>e.actor===uid&&e.id===data.orderId+'/'+data.mutationId);
       if(!event) return reply(409);
-      await enqueue(env.DB,event);
+      await enqueue(env.DB,event,'finalized');
       await deliver(env.DB,env,headers,event.id);
       return reply(204);
     }
