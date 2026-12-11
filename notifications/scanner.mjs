@@ -15,12 +15,12 @@ function ordered(row,includeZero=false) {
   return items;
 }
 
-function changedLines(previous,current){
+function changedLines(previous,current,units){
   const changes=[];
   for(const id of new Set([...previous.keys(),...current.keys()])){
     const before=previous.get(id),after=current.get(id);
     if(before?.amount===after?.amount && before?.unit===after?.unit)continue;
-    const name=names.get(id)||id;
+    const name=id==='cn:87'?(Object.hasOwn(units,'kr:65')?'冻豆角':'豆角'):(names.get(id)||id);
     const label=item=>String(item.amount)+item.unit;
     if(!before?.amount&&!after?.amount){
       if(before&&after)changes.push(name+' 单位 '+(before.unit||'未选')+'→'+(after.unit||'未选')+'（未订）');
@@ -47,7 +47,7 @@ function summary(row,previous,again){
       .map(([key,label])=>label+' '+counts.get(key)+' 样');
     return who+'定稿，'+parts.join('、')+'。';
   }
-  const changes=changedLines(previous,current);
+  const changes=changedLines(previous,current,row.units);
   if(!changes.length)return who+'重新定稿，订货明细未变。';
   return who+'改了 '+changes.length+' 项：'+changes.slice(0,2).join('、')+(changes.length>2?' 等。':'。');
 }
@@ -60,7 +60,7 @@ export function messages(orderId, revisions) {
     const consecutive = previous?.orderStage==='finalized' && row.orderStage==='finalized' &&
       Number(previous.revision)+1===Number(row.revision);
     const before=consecutive && ordered(previous,true), after=consecutive && ordered(row,true);
-    const edits=before && after ? changedLines(before,after) : [];
+    const edits=before && after ? changedLines(before,after,row.units) : [];
     if (row.orderStage === 'finalized' && (Number(row.revision) === 1 || previous?.orderStage === 'pending' || edits.length)) {
       const date = new Date(row.date+'T12:00:00Z');
       if (Number.isNaN(date.valueOf())) throw Error('Invalid order date');

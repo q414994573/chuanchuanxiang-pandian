@@ -2868,7 +2868,7 @@ async function boot(){
  source=await orderRes.json();
  const aliasFile=await aliasRes.json();
  aliasById=new Map(aliasFile.items.map(item=>[item.id,item.aliases]));
- if(!source.products||source.products.length!==147)throw Error('商品目录应为147种，请刷新更新');
+ if(!source.products||source.products.length!==149)throw Error('商品目录应为149种，请刷新更新');
  phonePushUrl=PRODUCTION&&cfg.phonePushUrl?cfg.phonePushUrl:null;
  peerEnabled=cfg.sharedCounts===true;loadLocal();
  const params=new URLSearchParams(location.search);

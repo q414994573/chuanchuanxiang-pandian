@@ -257,3 +257,15 @@ test('amend banners name up to three edits, count the remainder and ignore uncha
  assert.match(events[1].body,/于姐改了 5 项：生菜 1箱→1包、蒜 1包→0.5包、取消.+，另有 2 项。/);
  assert.equal(events[1].id,'count-x/save');assert.match(events[1].title,/订单已修改$/);
 });
+
+test('catalogue amendments show the saved bean name and names for both new vegetables',()=>{
+ const scan=ids=>{
+  const units=Object.fromEntries(ids.map(id=>[id,id==='kr:65'?'단':id==='kr:66'?'봉':'包']));
+  const row={date:'2026-12-11',orderStage:'finalized',updatedByName:'于姐',units};
+  return messages('count-veg',[{...row,revision:1,mutationId:'first',quantities:ids.map(()=>0).join(',')},
+   {...row,revision:2,mutationId:'second',quantities:ids.map(()=>1000).join(',')}]).at(-1).body;
+ };
+ assert.match(scan(['cn:87']),/新增豆角 1包/);
+ const current=scan(['cn:87','kr:65','kr:66']);
+ for(const line of ['冻豆角 1包','韭菜 1단','青阳辣椒 1봉'])assert.ok(current.includes(line),line);
+});

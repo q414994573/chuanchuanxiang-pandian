@@ -10,7 +10,7 @@ import Core from '../count-core.js';
 // Use the store's agreed supplier grouping as an independent export oracle.
 const drinks=new Set(['other:18','other:19','other:20','other:21','other:22']);
 const supplierOf=p=>drinks.has(p.id)?'drinks':p.cat;
-const supplierCounts={kr:51,cn:76,other:15,drinks:5};
+const supplierCounts={kr:53,cn:76,other:15,drinks:5};
 const require=createRequire(import.meta.url),source=JSON.parse(readFileSync('current-order.json'));
 const existing=readFileSync('tests/redesign-interactions.test.cjs','utf8');
 const body=existing.slice(existing.indexOf('function harness('),existing.indexOf("test('production mode"));
@@ -34,7 +34,7 @@ try{
  const h=harness(true),copied=[];h.ctx.navigator={clipboard:{writeText:async text=>copied.push(text)}};h.ctx.orderApi=orders;
  async function checkExport(){
   h.ctx.loaded=await orders.read(head.orderId);h.ctx.confirmedHead=head;h.run(`peerLatest=confirmedHead;peerEnabled=true;member={role:'editor'};sample=false;acceptOrder(loaded);api=orderApi;query='不匹配任何商品';yellowOnly=true;`);
-  assert.equal(Object.keys(h.ctx.loaded.quantities).length,147);
+  assert.equal(Object.keys(h.ctx.loaded.quantities).length,149);
   for(const [cat,total] of Object.entries(supplierCounts)){
    const group=source.products.filter(p=>supplierOf(p)===cat);
    assert.equal(group.length,total);
@@ -45,7 +45,7 @@ try{
  }
  await checkExport();
  for(const [id,unit] of [['kr:31','개'],['cn:21','包']])assert.equal(JSON.parse(h.ctx.loaded.snapshot).items[id].stockUnit,unit);
- console.log('PASS both accounts jointly fill all 147; server-confirmed order copies four separate supplier texts on first tap, including five drinks; new stock units survive persistence');
+ console.log('PASS both accounts jointly fill all 149; server-confirmed order copies four separate supplier texts on first tap, including five drinks; new stock units survive persistence');
  // A preview must not survive once the new cloud state is loaded after a reopen.
  h.run(`supplierPreview('kr')`);const copiesBefore=copied.length;head=await a.reopen(head);
  h.ctx.reopened=await orders.read(head.orderId);h.run('acceptOrder(reopened)');

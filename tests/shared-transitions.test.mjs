@@ -30,7 +30,7 @@ try{
    assert.equal((await api.archive(reopened.orderId)).localId,reopened.localId);
   }
   const scoped=Core.create(source,'2026-12-07','count-scope-transitions');scoped.scope=['kr'];head=await api.newBlank(scoped,head);
-  const saved=structuredClone(head.draft);const kr=saved.catalog.filter(p=>Core.inScope(saved,p));assert.equal(kr.length,51);
+  const saved=structuredClone(head.draft);const kr=saved.catalog.filter(p=>Core.inScope(saved,p));assert.equal(kr.length,53);
   for(const p of kr){if(p===kr[0])Core.edit(saved,p.id,'quantity','1.05');Core.finish(saved,p.id,p!==kr[0]);}
   head=await api.save(head,saved);saved.status='reviewed';saved.reviewedAt=new Date().toISOString();
   const scopedFinal=await api.finalize(head,saved);assert.deepEqual(scopedFinal.draft.scope,['kr']);
