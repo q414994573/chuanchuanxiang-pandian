@@ -69,7 +69,7 @@ async function orderEvents(id,headers) {
 async function enqueue(db,event,trigger) {
   const time=new Date(event.time).toISOString();
   await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
-    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.id,finalizedAt:time,queuedAt:Date.now(),trigger,expires:Date.parse(time)+86400000}),event.actor,time).run();
+    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.amended?event.id.replace('/','/amend-'):event.id,finalizedAt:time,queuedAt:Date.now(),trigger,expires:Date.parse(time)+86400000}),event.actor,time).run();
 }
 async function scan(env) {
   const db=env.DB;
@@ -161,7 +161,7 @@ export default {
     if(req.headers.get('Origin')!==origin) return reply(403);
     if(req.method==='OPTIONS') return reply(204);
     const path=new URL(req.url).pathname;
-    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order7'});
+    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order8'});
     if(req.method==='GET' && path==='/phone-test/version')return reply(200,{version:'phone5'});
     if(req.method!=='POST') return reply(405);
     const args={path,req,env,reply,valid,send:(sub,msg,ttl)=>sendPush(env,sub,msg,ttl)};

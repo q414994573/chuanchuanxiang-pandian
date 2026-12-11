@@ -209,3 +209,16 @@ test('logout keeps unsaved amendments and requires a deliberate save or discard'
  await assert.rejects(h.run("leaveAccount('logout-save')"),/尚未保存/);assert.equal(h.run('exits'),0);assert.equal(h.run('amendLocked()'),true);
  h.ctx.confirm=()=>true;await h.run("leaveAccount('logout-discard')");assert.equal(h.run('exits'),1);
 });
+
+test('save on logout requests the committed amendment before detaching the phone',async()=>{
+ const {h}=entry('editor');await start(h,'mon');
+ h.run(`globalThis.steps=[];signOut=async()=>steps.push('logout');peerSave=async()=>{};
+  window.ccxPhone={finalized:(id,m)=>steps.push('notice '+id+'/'+m),detach:async()=>steps.push('detach')};
+  peerApi.amend=async(id,changes,token)=>{steps.push('save '+id+'/'+token);return {...peerLatest,mutationId:token}};
+  draft=C.clone(peerBase.draft);setAmendment('other:20','7',order.units['other:20']);`);
+ await h.run("leaveAccount('logout')");assert.equal(h.ctx.steps.length,0);
+ await h.run("leaveAccount('logout-save')");
+ const [save,notice,...exit]=h.ctx.steps;
+ assert.match(save,/^save count-entry-07\/.+/);
+ assert.equal(notice,save.replace('save ','notice '));assert.deepEqual(exit,['detach','logout']);
+});

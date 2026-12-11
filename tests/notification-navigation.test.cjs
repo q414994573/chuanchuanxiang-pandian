@@ -47,3 +47,18 @@ test('old notification reads its exact revision without replacing the current or
  assert.match(preview,/2026-12-06 · 历史定稿记录（只读）/);assert.match(preview,/코카콜라 2박스/);
  assert.equal(h.run('order.id'),'count-entry-07');
 });
+
+test('amendment tap reads the exact two saved revisions after newer changes',async()=>{
+ const h=await app();
+ h.run(`
+  const old=C.clone(mon.order), next=C.clone(mon.order);
+  old.revision=3;next.revision=4;next.mutationId='save-four';
+  const ids=Object.keys(next.units).slice(0,6);
+  ids.forEach((id,i)=>{old.quantities[id]=1000;next.quantities[id]=2000+i;});
+  api.readRevision=async(id,mutation)=>{if(id!==mon.order.id||mutation!==next.mutationId)throw Error('wrong save');return next};
+  api.previousRevision=async(id,n)=>{if(id!==mon.order.id||n!==4)throw Error('wrong predecessor');return old};
+ `);
+ const result=await h.run("readNotifiedRevision(mon.order.id+'/amend-save-four')");
+ assert.match(result,/共 6 项/);assert.equal(result.split(' → ').length-1,6);
+ assert.equal(h.run("order.mutationId"),'approved-07');
+});

@@ -50,7 +50,15 @@ const base='https://ccx.invalid/ordering/', current='count-current/v2', old='cou
   await page.evaluate(tag=>{window.prepare();window.offline=true;window.tap(tag);},old);await page.getByText('请联网后重试').waitFor();
   await page.getByText('返回',{exact:true}).click();await page.evaluate(()=>window.offline=false);
   await page.getByRole('button',{name:'查看',exact:true}).click();assert.match(await page.locator('dialog').innerText(),/count-old\/v1/);
-  cases.push('offline preview retries the same revision');assert.deepEqual(errors,[]);
+  cases.push('offline preview retries the same revision');
+  await page.getByText('返回',{exact:true}).click();
+  const amendment='count-current/amend-saved-four';
+  await page.evaluate(tag=>window.tap(tag),amendment);
+  await page.locator('dialog[open]').waitFor();
+  assert.match(await page.locator('dialog').innerText(),/count-current\/amend-saved-four/);
+  assert.equal(await page.locator('#notice-hint span').textContent(),'查看这次改单明细');
+  assert.equal(await page.evaluate(()=>window.opened),0);
+  cases.push('amendment opens its saved revision even for the current order');assert.deepEqual(errors,[]);
   const output=process.env.CCX_BROWSER_OUTPUT;
   if(output){fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'notification-report.json'),JSON.stringify({passed:cases.length,failed:0,pageErrors:errors,browserVersion:browser.version(),cases}));}
   console.log(cases);

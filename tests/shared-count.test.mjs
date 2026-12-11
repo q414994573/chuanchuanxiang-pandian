@@ -1,3 +1,4 @@
+import {emulatorAddress} from './emulator-address.mjs';
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
 import {readFileSync} from 'node:fs';
 import {doc,setDoc,updateDoc,deleteDoc,writeBatch,getDoc,serverTimestamp} from 'firebase/firestore';
@@ -6,7 +7,7 @@ import {sharedCountStore} from '../cloud/shared-count.js';
 import {store} from '../cloud/store.js';
 import Core from '../count-core.js';
 const source=JSON.parse(readFileSync('current-order.json'));
-const env=await initializeTestEnvironment({projectId:'demo-ccx-shared',firestore:{rules:readFileSync('firestore.rules','utf8'),host:'127.0.0.1',port:8080}});
+const env=await initializeTestEnvironment({projectId:'demo-ccx-shared',firestore:{rules:readFileSync('firestore.rules','utf8'),...emulatorAddress}});
 try{
  await env.withSecurityRulesDisabled(async c=>{for(const [uid,role,name] of [['a','owner','大伟'],['b','editor','老板娘'],['off','editor','停用']])await setDoc(doc(c.firestore(),'members',uid),{role,name,active:uid!=='off'});});
  const dbA=env.authenticatedContext('a').firestore(),dbB=env.authenticatedContext('b').firestore();

@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import worker from './dist/worker.js';
+import {store} from '../cloud/store.js';
 import {sharedCountStore} from '../cloud/shared-count.js';
 import Core from '../count-core.js';
 const projectId='demo-ccx-order-notifications',local=process.env.FIRESTORE_EMULATOR_HOST;
@@ -28,10 +29,11 @@ function decrypt(buffer,receiver,auth){
 }
 try{
  await app.clearFirestore();
- const accounts={yu:'于姐',dawei:'大伟',boss:'老板娘'}, stores={};
+ const accounts={yu:'于姐',dawei:'大伟',boss:'老板娘'}, stores={},orderStores={};
  for(const [uid,name] of Object.entries(accounts)){
   await app.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'members',uid),{role:'editor',name,active:true}));
   const client=app.authenticatedContext(uid).firestore();stores[uid]=sharedCountStore(client,uid,name,Core,source);
+  orderStores[uid]=store(client,uid,'orders',name);
   assert.equal((await getDocFromServer(doc(client,'members',uid))).data().name,name);
  }
  globalThis.fetch=async(url,init)=>{
@@ -98,6 +100,36 @@ try{
    console.log(actor, again ? 'reconfirmation' : 'first confirmation', recipients.join(','),
     'accepted; both receipts and displays recorded; duplicates suppressed; actor silent');
    if (!again) head = await api.reopen(head);
+   else {
+    const mutationId=crypto.randomUUID();
+    const changes=['kr:3','kr:4','kr:5','kr:6'].map(id=>({
+     id,base:{amount:0,unit:head.draft.items[id].unit},quantity:'1.05',unit:head.draft.items[id].unit
+    }));
+    head=await api.amend(head.orderId,changes,mutationId);
+    assert.equal(head.mutationId,mutationId);
+    const readReceipt=await api.amend(head.orderId,changes,mutationId);
+    assert.equal(readReceipt.revision,head.revision);
+    const trigger=()=>invoke('/finalized',{orderId:head.orderId,mutationId},actor);
+    if(actor==='boss')await worker.scheduled({},env);
+    else assert.equal((await trigger()).status,204);
+    await trigger();await worker.scheduled({},env);
+    assert.deepEqual(queue.map(([phone])=>phone.uid).sort(),recipients);
+    for(const [phone,msg] of queue.splice(0)){
+     assert.equal(msg.tag,head.orderId+'/amend-'+mutationId);
+     assert.match(msg.body,/改了 4 项.*另有 1 项/);
+     const initial=phone.shown.length;
+     for(let repeat=0;repeat<2;repeat++){
+      let done;phone.hooks.push({data:{json:()=>msg},waitUntil:p=>done=p});await done;
+     }
+     assert.equal(phone.shown.length,initial+1);
+     const receipt=db.prepare('SELECT * FROM order_receipts WHERE id=?').get(msg.orderReceipt.id);
+     assert.equal(receipt.event,head.orderId+'/'+mutationId);assert.equal(receipt.display,'ok');assert.ok(receipt.duplicate);
+     const reader=orderStores[phone.uid], detail=await reader.readRevision(head.orderId,mutationId);
+     const previous=await reader.previousRevision(head.orderId,detail.revision);
+     for(const {id} of changes){assert.equal(previous.quantities[id],0);assert.equal(detail.quantities[id],1050);}
+    }
+    console.log(actor,'four-line amendment, two recipients, retry + scan deduplicated');
+   }
   }
  }
 }finally{globalThis.fetch=nativeFetch;await app.cleanup();db.close();}

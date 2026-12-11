@@ -6,7 +6,7 @@ import {generateKeyPairSync,createECDH,randomBytes} from 'node:crypto';
 import worker from './worker.mjs';
 import {messages} from './scanner.mjs';
 
-test('two people finalize the same fixture in turn; repeat scan and ordinary edits are silent', async t=>{
+test('two people finalize the same fixture in turn; repeat scan and revisions without order changes are silent', async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-09T10:00:00Z')});
   const sql=new DatabaseSync(':memory:');
   sql.exec('PRAGMA foreign_keys=ON;'+readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
@@ -115,9 +115,10 @@ test('short summaries compare notified versions by sorted id, including fraction
   const base={date:'2026-12-09',updatedByName:'大伟',units:{'kr:5':'个','kr:3':'箱','kr:4':'包'}};
   const row=(revision,orderStage,quantities,extras={})=>({...base,revision,orderStage,quantities,mutationId:String(revision),...extras});
   const history=[row(1,'finalized','1000,0,1000'),row(2,'finalized','1050,500,0'),row(3,'pending','1050,500,0'),row(4,'finalized','1050,500,0')];
-  const [first,again]=messages('fixture',history);
+  const [first,amend,again]=messages('fixture',history);
   assert.match(first.body,/大伟定稿，韩国食品 2 样/);
-  assert.match(again.body,/改了 3 项：生菜 1箱→1.05箱、取消.* 等。/);
+  assert.match(amend.body,/改了 3 项：生菜 1箱→1.05箱、新增蒜 0.5包、取消紫甘蓝 1个/);
+  assert.ok(amend.amended);assert.match(again.body,/明细未变/);
   const follow=(q,extras)=>messages('fixture',[...history,row(5,'pending',q),row(6,'finalized',q,extras)]).at(-1).body;
   assert.match(follow('1050,500,0'),/明细未变/);
   assert.match(follow('1050,500,0',{units:{...base.units,'kr:4':'盒'}}),/0.5包→0.5盒/);
@@ -240,4 +241,19 @@ test('shipping bundle encrypts an addressed probe; phone reports receipt, displa
   hooks.push({data:{json:()=>message},waitUntil});await done;
   const failed=await (await invoke('/phone-test/status',{id:next},'fixture')).json();
   assert.ok(failed.received);assert.equal(failed.display,'error');assert.equal(failed.seen,null);
+});
+
+test('amend banners name up to three edits, count the remainder and ignore unchanged order lines',()=>{
+ const units={'kr:3':'箱','kr:4':'包','kr:5':'桶','kr:6':'箱','kr:7':'包','kr:8':'箱'};
+ const base={date:'2026-12-11',updatedBy:'yu',updatedByName:'于姐',units,revision:1,
+  mutationId:'first',orderStage:'finalized',quantities:'1000,1000,1000,1000,0,0'};
+ const save={...base,revision:2,mutationId:'save',units:{...units,'kr:3':'包'},quantities:'1000,500,0,2000,1000,0'};
+ const same={...save,revision:3,mutationId:'unchanged'};
+ const zeroUnit={...same,revision:4,mutationId:'unit-only',units:{...same.units,'kr:8':'个'}};
+ const unitEvents=messages('count-x',[same,save,base,zeroUnit]);
+ assert.match(unitEvents.at(-1).body,/改了 1 项：.*单位 箱→个（未订）/);
+ const events=messages('count-x',[same,save,base]);
+ assert.equal(events.length,2);assert.equal(events[1].actor,'yu');
+ assert.match(events[1].body,/于姐改了 5 项：生菜 1箱→1包、蒜 1包→0.5包、取消.+，另有 2 项。/);
+ assert.equal(events[1].id,'count-x/save');assert.match(events[1].title,/订单已修改$/);
 });
