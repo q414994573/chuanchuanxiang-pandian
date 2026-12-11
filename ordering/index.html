@@ -17,7 +17,7 @@
 /* A bounded five-second sequence; independent of login and cloud loading. */
 #ccx-welcome{position:fixed;inset:0;z-index:10000;pointer-events:auto;touch-action:manipulation;overflow:hidden;background:radial-gradient(ellipse at 50% 43%,#be0925 0%,#a8001c 65%,#990019 100%);color:white;font-family:system-ui,sans-serif;animation:ccx-welcome-exit 2s ease-in-out 3s forwards}
 #ccx-welcome .welcome-brand{mix-blend-mode:screen;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px;box-sizing:border-box;pointer-events:none}
-#ccx-welcome .welcome-emblem{mix-blend-mode:screen;position:relative;width:min(86vw,68vh,420px);aspect-ratio:1;opacity:0;animation:ccx-emblem-in 2s ease-in-out both}
+#ccx-welcome .welcome-emblem{mix-blend-mode:screen;position:relative;width:clamp(210px,64.8vw,276px);aspect-ratio:1;opacity:0;animation:ccx-emblem-in 2s ease-in-out both}
 #ccx-welcome .welcome-art{position:relative;width:100%;height:100%;object-fit:contain;mix-blend-mode:screen;opacity:0;transition:opacity .3s ease-out}
 #ccx-welcome.art-ready .welcome-art{opacity:1}
 #ccx-welcome .welcome-glow{position:absolute;inset:-35%;border-radius:50%;background:radial-gradient(circle,#ff7b5938 0%,#ff6c3610 42%,transparent 70%);opacity:0;animation:ccx-glow 1s ease-in-out 2s both}
