@@ -129,3 +129,12 @@ test('quota can remain exhausted after cleanup without falsely reporting local s
  h.ctx.localStorage.setItem=()=>{throw Error('QuotaExceededError')};h.run('cleanStorage()');
  assert.equal(h.run('localSaveFailed'),true);assert.equal(h.run('cloudPhase'),'failed');assert.equal(h.run("draft.items['kr:7'].quantity"),'9');
 });
+
+test('daily upkeep removes only duplicate recovery records, at most once a day',()=>{
+ const d=make(),unique=raw(make('count-unique')),k=KEY+':restored:222',s=storage([[KEY,raw(d)],[oldKey,raw(d)],[k,unique],['ccx-persistence-asked','1']]);
+ const opts={key:KEY,source,legacy:true},t=86400000;
+ assert.equal(Cleanup.dailyDuplicates(s,opts,t).removed,1);
+ s.setItem(oldKey,raw(d));assert.equal(Cleanup.dailyDuplicates(s,opts,t+100),null);
+ assert.equal(s.getItem(oldKey),raw(d));assert.equal(Cleanup.dailyDuplicates(s,opts,t*2).removed,1);
+ assert.equal(s.getItem(k),unique);assert.equal(s.getItem(KEY),raw(d));assert.equal(s.getItem('ccx-persistence-asked'),'1');
+});

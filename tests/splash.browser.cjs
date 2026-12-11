@@ -36,9 +36,9 @@ const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
     assert.equal(await page.locator('#ccx-welcome').getAttribute('role'),'button');
     assert.equal(await page.locator('.welcome-title').count(),0);
     assert.equal((await page.locator('#ccx-welcome').innerText()).replace(/\s/g,''),'轻点跳过');
-    assert.deepEqual(await page.locator('#ccx-welcome').evaluate(e=>{const s=getComputedStyle(e);return [s.animationDuration,s.animationDelay];}),['2s','3s']);
+    assert.deepEqual(await page.locator('#ccx-welcome').evaluate(e=>{const s=getComputedStyle(e);return [s.animationDuration,s.animationDelay];}),['1s','5s']);
     assert.equal(await page.locator('.welcome-emblem').evaluate(e=>getComputedStyle(e).animationDuration),'2s');
-    assert.equal(await page.locator('.welcome-brand').evaluate(e=>getComputedStyle(e).mixBlendMode),'screen','blend at transformed parent avoids black backplate');
+    assert.equal(await page.locator('.welcome-brand').evaluate(e=>getComputedStyle(e).mixBlendMode),'normal','transparent artwork retains its shadow over the page');
     await page.waitForTimeout(2200);
     const emblem=await page.locator('.welcome-emblem').boundingBox();
     assert.ok(Math.abs(emblem.x+emblem.width/2-width/2)<1,'opening emblem horizontally centered');
@@ -63,10 +63,10 @@ const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
    }else{
     if(mode==='ready'){
      await page.waitForTimeout(1700);
-     const opacity=await page.locator('#ccx-welcome').evaluate(e=>Number(getComputedStyle(e).opacity));
-     assert.ok(opacity>0 && opacity<1,'opening is still fading near four seconds');
+     const opacity=await page.locator('#ccx-welcome').evaluate(e=>Number(getComputedStyle(e,'::before').opacity));
+     assert.ok(opacity<1,'red background fades before pressing');
     }
-    await page.waitForTimeout(mode==='ready'?1400:5250);
+    await page.waitForTimeout(mode==='ready'?2400:6250);
    }
    const gone=await page.evaluate(()=>{const e=document.getElementById('ccx-welcome');return !e||getComputedStyle(e).visibility==='hidden'||getComputedStyle(e).display==='none';});
    assert.ok(gone,'opening cannot remain over application');

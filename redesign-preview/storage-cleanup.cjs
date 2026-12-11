@@ -88,4 +88,10 @@ function execute(storage,plan){
  return result;
 }
 function summary(plan){return {total:plan.rows.length,bytes:plan.rows.reduce((n,r)=>n+r.bytes,0),removable:plan.candidates.length,freeable:plan.candidates.reduce((n,r)=>n+r.bytes,0),retained:plan.unverified.length,duplicates:plan.candidates.filter(r=>r.proof.kind==='duplicate').length,archived:plan.candidates.filter(r=>r.proof.kind==='archive').length,cloudUnavailable:plan.cloudUnavailable};}
-module.exports={inspect,verifyArchives,execute,summary};
+function dailyDuplicates(storage,options,now=Date.now()){
+ const stamp=options.key+':last-duplicate-cleanup',last=Number(storage.getItem(stamp));
+ if(last>0&&last<=now&&now-last<86400000)return null;
+ const result=execute(storage,inspect(storage,options));
+ storage.setItem(stamp,String(now));return result;
+}
+module.exports={inspect,verifyArchives,execute,summary,dailyDuplicates};

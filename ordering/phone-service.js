@@ -128,15 +128,69 @@ self.addEventListener('notificationclick',event=>{
   event.waitUntil(Promise.all([openNotice(event.notification.tag),tracking?receipt(tracking,'seen'):Promise.resolve()]));
 });
 
-// Provide a retry page for an offline launch without storing any order responses.
-self.addEventListener('fetch', event => {
-  const request = event.request;
-  const url = new URL(request.url);
-  const scope = new URL(self.registration.scope);
-  if (request.method !== 'GET' || request.mode !== 'navigate' || url.origin !== scope.origin ||
-      (url.pathname !== scope.pathname && url.pathname !== scope.pathname + 'index.html')) return;
-  event.respondWith(fetch(request).catch(() => new Response(
-    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>川川香盘货</title><h1>暂时无法连接川川香</h1><p>请检查网络后重试。</p><a href="">重新打开</a></html>',
-    {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}}
-  )));
+// Only the public, self-contained opening document belongs to this cache.
+const shellPrefix='ccx-ordering-opening-',shellName=shellPrefix+'stamp1';
+function openingParts(scope){
+ return [new URL('../redesign-preview/preview.css?v=20261212-relief',scope).href,new URL('./assets/overlay-relief-aligned.png',scope).href];
+}
+let database;
+function assetDB(){
+ if(!database)database=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('ccx-ordering-opening',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('assets');
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ }).catch(e=>{database=null;throw e;});return database;
+}
+async function dbRead(key){
+ const db=await assetDB();const row=await new Promise((resolve,reject)=>{
+  const r=db.transaction('assets').objectStore('assets').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+ });return row&&new Response(row.bytes,{headers:{'Content-Type':row.type}});
+}
+async function saved(key){
+ try{const r=await dbRead(key);if(r)return r;}catch{}
+ try{return await(await caches.open(shellName)).match(key);}catch{return null;}
+}
+let updating;
+function refreshShell(){
+ if(!updating)updating=update().finally(()=>{updating=null;});return updating;
+}
+async function update(){
+ const key=new URL('index.html',self.registration.scope).href;
+ const res=await fetch(key,{cache:'no-cache'});
+ if(!res.ok||res.redirected||!res.headers.get('content-type')?.includes('text/html'))return;
+ const html=await res.clone().text();
+ if(!html.includes('<meta name="ccx-opening" content="stamp1">')||!html.includes('</html>'))return;
+ const parts=openingParts(self.registration.scope);
+ const prior=await saved(key);
+ if(prior&&await prior.text()===html&&(await Promise.all(parts.map(saved))).every(Boolean))return;
+ const entries=await Promise.all(parts.map(async url=>{
+  const r=await saved(url)||await fetch(url);
+  if(!r.ok||r.redirected)throw Error('Incomplete startup asset');return [url,r];
+ }));entries.push([key,res]);
+ try{
+  if(await dbRead(key).catch(()=>null))throw Error('Use existing fallback');
+  const c=await caches.open(shellName);
+  for(const [url,r] of entries){await c.put(url,r.clone());if(!await c.match(url))throw Error('Readback failed');}
+ }catch{
+  const rows=await Promise.all(entries.map(async ([url,r])=>[url,{bytes:await r.arrayBuffer(),type:r.headers.get('Content-Type')}]));
+  const db=await assetDB();await new Promise((resolve,reject)=>{
+   const tx=db.transaction('assets','readwrite'),st=tx.objectStore('assets');st.clear();
+   for(const [url,row] of rows)st.put(row,url);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  });
+  if(!await dbRead(key))throw Error('Startup readback failed');
+ }
+ try{for(const n of await caches.keys())if(n.startsWith(shellPrefix)&&n!==shellName)await caches.delete(n);}catch{}
+}
+self.addEventListener('install',e=>e.waitUntil(refreshShell().catch(()=>{})));
+self.addEventListener('fetch',event=>{
+ const req=event.request,u=new URL(req.url),scope=new URL(self.registration.scope);
+ if(req.method==='GET'&&openingParts(scope).includes(u.href)){
+  event.respondWith(saved(u.href).then(r=>r||fetch(req)).catch(()=>fetch(req)));return;
+ }
+ if(req.method!=='GET'||req.mode!=='navigate'||u.origin!==scope.origin||
+    ![scope.pathname,scope.pathname+'index.html'].includes(u.pathname))return;
+ const key=new URL('index.html',scope).href;
+ const hit=saved(key);
+ event.waitUntil(hit.then(()=>refreshShell()).catch(()=>{}));
+ event.respondWith(hit.then(r=>r||fetch(req)).catch(()=>new Response('<meta charset=utf-8>暂时无法连接川川香。<a href="./">重新打开</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}})));
 });

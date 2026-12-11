@@ -24,3 +24,12 @@
     navigator.serviceWorker.register('./phone-service.js').catch(() => {});
   }
 })();
+
+// Ask once per installed site. A refusal or missing API never blocks startup.
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone===true) {
+ Promise.resolve().then(async()=>{
+  if(!navigator.storage?.persist || localStorage.getItem('ccx-persistence-asked'))return;
+  localStorage.setItem('ccx-persistence-asked','1');
+  if(!await navigator.storage.persisted())await navigator.storage.persist();
+ }).catch(()=>{});
+}

@@ -2908,6 +2908,13 @@ async function boot(){
  if(!source.products||source.products.length!==149)throw Error('商品目录应为149种，请刷新更新');
  phonePushUrl=PRODUCTION&&cfg.phonePushUrl?cfg.phonePushUrl:null;
  peerEnabled=cfg.sharedCounts===true;loadLocal();
+ if(PRODUCTION){
+  const tidy=()=>{if(document.hidden)return;try{
+   Entry.storageCleanup.dailyDuplicates(localStorage,{key:KEY,source,legacy:true,activeIds:[draft?.id,peerLatest?.localId,order?.id]});
+  }catch{/* Keep recovery data when storage is unavailable or another tab changed it. */}};
+  setTimeout(tidy,8000);setInterval(tidy,86400000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(tidy,8000);});
+ }
  const params=new URLSearchParams(location.search);
  const sampleKind=PRODUCTION?null:params.get('sample');
  if(sampleKind)buildSample(sampleKind==='boss'||sampleKind==='yellow'?sampleKind:'order');
