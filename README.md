@@ -46,7 +46,7 @@ v63–v75 为开屏动画、桌面图标、背景水印和手机界面修正；v
 
 逻辑全套：`npm test`。
 
-云端模拟器：`npm run test:rules`、`npm run test:shared`、`npm run test:shared-view`、`npm run test:shared-transitions`、`npm run test:supplier-rehearsal`。五代目录兼容命令见接手说明。
+云端模拟器：`npm run test:rules`、`npm run test:shared`、`npm run test:shared-view`、`npm run test:shared-transitions`、`npm run test:supplier-rehearsal`。八代目录的兼容测试使用 `tests/catalog-versions.test.mjs`；加 `--capacity` 同时检查模拟的下一代。
 
 浏览器全套：安装Playwright及对应浏览器/系统依赖后，配置 `CCX_PLAYWRIGHT_MODULE`，运行 `python3 scripts/run-browser-regression.py`。默认Chromium/WebKit，包含手机宽度、两角色、不同订单状态，输出逐套报告与源码哈希。
 
@@ -54,7 +54,7 @@ v63–v75 为开屏动画、桌面图标、背景水印和手机界面修正；v
 
 ## 文件与入口
 
-- `current-order.json`：当前目录和有日期的历史参考数量；新建盘货实际数量为空。
+- `current-order.json`：当前公开商品目录；新建盘货数量为空，历史参考数量由登录后的归档接口提供。
 - `catalog-legacy.json`、`catalog-v137.json`、`catalog-v138.json`、`catalog-v142.json`：129/137/138/142种历史目录兼容基准。
 - `count-core.js`：盘货核心与历史校验。
 - `redesign-preview/preview.js`：当前共用界面源码；正式 `/ordering/` 使用其构建产物。

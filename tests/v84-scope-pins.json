@@ -1,5 +1,7 @@
 {
-  "count-core.js": "396414fca4e5cad01a5ff6d4cd866fbaf3a05215a600572b7172335a717e0ff0",
+  "count-core.js": "732fc866a3aa7d8be5dc92494c49a7e6d608347bb659cf7141c2594b89298650",
   "redesign-preview/count-flow.cjs": "e0d303bfb45e57211bee5d7db9353448eb40b5dd9912178f24bba51fbba346c5",
-  "complete": "46475ad262b3feac890ee54a1f241d25c024abc94867974402ada72628b2e659"
+  "complete": "46475ad262b3feac890ee54a1f241d25c024abc94867974402ada72628b2e659",
+  "cloud-app.bundle.js": "3ddc8d1e139af3099867aed4e113a4295f7f2bb34f00516edb4c596918bb8ae1",
+  "redesign-preview/aliases.json": "7e804485aea48ebc9446d64103883ca977c314a0babac86a157d161900539660"
 }
