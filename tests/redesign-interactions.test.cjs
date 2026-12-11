@@ -511,7 +511,7 @@ test('new count units use the confirmed 16 stock units without changing catalog/
  const expected={'kr:31':'개','cn:21':'包','kr:43':'개','cn:9':'包','cn:12':'包','cn:13':'包','cn:14':'包','cn:25':'통','cn:33':'包','cn:37':'包','cn:39':'瓶','cn:42':'단','cn:44':'包','cn:45':'包','cn:46':'包','cn:47':'包'};
  assert.equal(Object.keys(expected).length,16);
  for(const p of source.products){assert.equal(d.items[p.id].stockUnit,expected[p.id]??p.unit??'');assert.equal(d.items[p.id].unit,p.unit||'');assert.equal(d.items[p.id].stock,'');}
- assert.equal(JSON.stringify(source),before);assert.equal(d.catalog.length,147);assert.equal(d.items['cn:56'].stockUnit,'봉');
+ assert.equal(JSON.stringify(source),before);assert.equal(d.catalog.length,149);assert.equal(d.items['cn:56'].stockUnit,'봉');
 });
 function autosaveHarness(role='owner'){
  const h=harness();h.ctx.crypto={randomUUID:()=> 'autosave-test-id'};h.ctx.navigator={onLine:true};h.window.history={replaceState(){}};
@@ -936,7 +936,7 @@ for(const role of ['owner','editor'])test('v87 '+role+' tap leaves blank pending
  assert.equal(h.run('pos'),2);assert.equal(h.run('field'),'qty');assert.equal(h.run('seen(draft.catalog[0].id)'),false);assert.equal(h.run('seen(draft.catalog[1].id)'),true);assert.equal(h.run('draft.items[draft.catalog[1].id].decision'),'skip');
  h.run("typeKey('1');typeKey('.');typeKey('0');typeKey('5');nextCell()");
  assert.equal(h.run('draft.items[draft.catalog[2].id].quantity'),'1.05');assert.equal(h.run('seen(draft.catalog[2].id)'),true);
- assert.equal(h.run('allSeen()'),false);assert.equal(h.run('catalog().length'),51);
+ assert.equal(h.run('allSeen()'),false);assert.equal(h.run('catalog().length'),53);
  assert.deepEqual(JSON.parse(h.run("JSON.stringify([defaults84('2026-12-06'),defaults84('2026-12-07'),defaults84('2026-12-08')])")),[['kr','cn','other','drinks'],['kr'],[]]);
 });
 for(const role of ['owner','editor'])test('v86 clean login reads shared head without private restore or write '+role,async()=>{

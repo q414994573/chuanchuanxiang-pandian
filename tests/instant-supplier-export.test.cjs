@@ -172,7 +172,7 @@ test('one tap confirms the entire counted draft after cloud synchronization with
  const h=harness(true);let calls=0;h.ctx.navigator={onLine:true};
  h.ctx.confirm=()=>{throw Error('unexpected second confirmation');};
  h.ctx.finalWrite=async(base,reviewed)=>{
-  calls++;assert.equal(reviewed.status,'reviewed');assert.equal(reviewed.catalog.length,147);
+  calls++;assert.equal(reviewed.status,'reviewed');assert.equal(reviewed.catalog.length,149);
   assert.ok(reviewed.catalog.every(p=>reviewed.items[p.id].processed));
  };
  h.run(`user={uid:'test'};member={role:'editor'};peerEnabled=true;peerViewing=true;

@@ -166,7 +166,7 @@ const spec=String.raw`
    assert.deepEqual(await list(),remaining.filter(id=>!held.includes(id)));
    await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=confirm]').count(),0);
   });
-  await runCase(role+' '+width+' no omissions: 147 unique goods in order, supplier preview, clipboard and share',async()=>{
+  await runCase(role+' '+width+' no omissions: 149 unique goods in order, supplier preview, clipboard and share',async()=>{
    const {notes}=await page.evaluate(role=>window.__ccx.allGoods(role,true),role);
    await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=copy]:enabled').count(),0);
    await page.locator('[data-act=confirm]').click();const all=[];
@@ -179,7 +179,7 @@ const spec=String.raw`
     await page.locator('[data-act=export-copy]').click();await page.locator('[data-act=export-share]').click();
     assert.deepEqual(await page.evaluate(()=>[window.__ccx.copied.at(-1),window.__ccx.shared.at(-1)]),[lines,lines]);
    }
-   assert.equal(all.length,147);assert.equal(new Set(all).size,147);
+   assert.equal(all.length,149);assert.equal(new Set(all).size,149);
   });
   }finally{await context.close();}
  }}finally{await browser.close();}

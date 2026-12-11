@@ -91,7 +91,7 @@ test('anonymous page makes no archive request; a response from a previous login 
  b.user=account;const loading=b.runLoad();await new Promise(r=>setImmediate(r));assert.equal(requests,2);
  b.sessionEpoch++;hold.resolve({ok:true,json:async()=>({})});await loading;assert.equal(b.archives.length,0);assert.equal(b.archiveNotice,'');
 });
-test('README records the current 147-item catalog and does not present v61 as current',()=>{
- assert.match(readme,/147 种商品/);assert.match(readme,/其他 15/);
+test('README records the current 149-item catalog and does not present v61 as current',()=>{
+ assert.match(readme,/149 种商品/);assert.match(readme,/其他 15/);
  assert.doesNotMatch(readme,/## 当前版本 v61/);
 });

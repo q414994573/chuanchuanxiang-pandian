@@ -5,13 +5,12 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p));
 const v77Approved=new Set(['redesign-preview/preview.js','redesign-preview/preview.bundle.js']);
 for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
  if(file==='current-order.json'){
-  test('catalogue retains its reviewed metadata with empty order and stock fields',()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),'6ecd8210e30bd2d9d867ff0bc528c898daed976d507d8c4a4324c3760af2f74d'));
+  test('archived 147-item catalogue keeps its reviewed metadata exactly',()=>a.equal(crypto.createHash('sha256').update(read('catalog-v147.json')).digest('hex'),'6ecd8210e30bd2d9d867ff0bc528c898daed976d507d8c4a4324c3760af2f74d'));
   continue;
  }
  if(file==='firestore.rules'){
-  // v79 intentionally admits paired, audited final-to-final quantity changes.
-  // Pin the exact reviewed rules while retaining the historical v76 baseline.
-  test('v79 pin the reviewed production rules for atomic order amendments',()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),'607b3241e3e6da7001c95b2403446ac63f6f4bdf650a1e41b9d7dea58a04b759'));
+  // The 149-item release extends the accepted catalogues and draft cursor bound.
+  test('pin the reviewed 149-item rules including atomic order amendments',()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),'24c6ba6d539992c18ad7c51f5741c29a621fc3ed4c699a14b385b84e99b33dc8'));
   continue;
  }
  if(v77Approved.has(file))continue; // These two files are intentionally changed by v77.

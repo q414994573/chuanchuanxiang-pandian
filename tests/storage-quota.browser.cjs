@@ -29,7 +29,7 @@ const run=String.raw`
    await page.waitForFunction(()=>window.__ccx.quotaState().calls===1);await settle(page);
    const state=await page.evaluate(()=>window.__ccx.quotaState()),toast=await page.locator('#toast').innerText();assert.equal(state.archives,1);
    if(mode==='all-writes'){assert.equal(state.failed,true);assert.ok(toast.includes('云端已新建'));assert.ok(toast.includes('本机保存失败'));assert.ok(!toast.includes('已打开新的共同盘货'));}
-   else{assert.equal(state.failed,false);assert.equal(state.id,state.saved);assert.equal(state.blank,true);assert.equal(await page.locator("[data-act=jumpcat]").count(),1);assert.equal(await page.locator("#rows .line").count(),51);assert.equal(await page.locator("#rows [data-field=stock]").count(),0);assert.ok(toast.includes('已打开新的共同盘货'));if(mode==='native-full')assert.equal(state.quotaName,'QuotaExceededError');}
+   else{assert.equal(state.failed,false);assert.equal(state.id,state.saved);assert.equal(state.blank,true);assert.equal(await page.locator("[data-act=jumpcat]").count(),1);assert.equal(await page.locator("#rows .line").count(),53);assert.equal(await page.locator("#rows [data-field=stock]").count(),0);assert.ok(toast.includes('已打开新的共同盘货'));if(mode==='native-full')assert.equal(state.quotaName,'QuotaExceededError');}
   });await context.close();
  }}finally{await browser.close();}
  report.passed=report.cases.filter(c=>c.pass).length;report.failed=report.cases.length-report.passed;fs.writeFileSync(path.join(outputDir,'storage-quota-report.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({engine:report.engine,passed:report.passed,failed:report.failed,errors:report.errors}));if(report.failed||report.errors.length)process.exitCode=1;

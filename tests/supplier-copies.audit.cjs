@@ -17,7 +17,7 @@ const harness = Function('require', 'Core', 'source',
 )(require, Core, current);
 
 const catalogs = ['catalog-legacy.json', 'catalog-v137.json', 'catalog-v138.json',
-  'catalog-v142.json', 'catalog-v144.json', 'catalog-v146.json', 'current-order.json'];
+  'catalog-v142.json', 'catalog-v144.json', 'catalog-v146.json','catalog-v147.json', 'current-order.json'];
 const drinkIds = new Set(['other:18', 'other:19', 'other:20', 'other:21', 'other:22']);
 const quantities = ['0.001', '0.125', '1', '2.5', '42', '999999.999', '1000000'];
 const patterns = [

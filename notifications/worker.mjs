@@ -161,7 +161,7 @@ export default {
     if(req.headers.get('Origin')!==origin) return reply(403);
     if(req.method==='OPTIONS') return reply(204);
     const path=new URL(req.url).pathname;
-    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order8'});
+    if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order9'});
     if(req.method==='GET' && path==='/phone-test/version')return reply(200,{version:'phone5'});
     if(req.method!=='POST') return reply(405);
     const args={path,req,env,reply,valid,send:(sub,msg,ttl)=>sendPush(env,sub,msg,ttl)};

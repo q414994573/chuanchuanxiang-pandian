@@ -3,7 +3,7 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
 const {client,Core}=require('./order-audit/fixture.cjs');
-const files=['catalog-legacy.json','catalog-v137.json','catalog-v138.json','catalog-v142.json','catalog-v144.json','catalog-v146.json','current-order.json'];
+const files=['catalog-legacy.json','catalog-v137.json','catalog-v138.json','catalog-v142.json','catalog-v144.json','catalog-v146.json','catalog-v147.json','current-order.json'];
 const cats=['kr','cn','other','drinks'],drinks=new Set(['other:18','other:19','other:20','other:21','other:22']);
 const cat=p=>drinks.has(p.id)?'drinks':p.cat;
 const out={catalogs:[],lastHeld:0,confirmedEmpty:0,confirmedOrder:0,scopeLists:0,heldIdsCompared:0};
