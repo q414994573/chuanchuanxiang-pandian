@@ -253,7 +253,7 @@ body.key-open::before,body.text-mode::before,body.order-search::before{display:n
 
 /* Native status-bar color sampling must see red, not the gray canvas. */
 html{background:#bb1827}
-html:has(#ccx-welcome),body:has(>#ccx-welcome){background:#a8001c}
+html:has(#ccx-welcome){background:#a8001c}
 
 .amend-editor{display:grid;gap:3px;max-width:100%;min-width:0;text-align:center;font-size:12px}
 .amend-editor input,.amend-editor select{width:100%;min-width:0;box-sizing:border-box;font:inherit;font-size:16px;min-height:38px;text-align:center}

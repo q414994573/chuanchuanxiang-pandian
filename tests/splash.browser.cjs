@@ -6,7 +6,12 @@ const report={engine:process.env.CCX_BROWSER_ENGINE||'chromium',cases:[],errors:
 const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
 (async()=>{
  const browser=await playwright[report.engine].launch({headless:true});report.browserVersion=browser.version();
- try{for(const width of [320,390,430])for(const mode of ['ready','slow-app','failed-image','slow-image','missing-script','reduced-motion','return','mouse-skip','touch-skip','held-expiry','keyboard-skip']){
+ try{for(const width of [320,390,430]){
+  const mode='fade-edges';
+  try{await require('./splash-edges.cjs')(browser,width);report.cases.push({width,mode,pass:true});}
+  catch(e){report.cases.push({width,mode,pass:false,error:e.message});}
+ }
+ for(const width of [320,390,430])for(const mode of ['ready','slow-app','failed-image','slow-image','missing-script','reduced-motion','return','mouse-skip','touch-skip','held-expiry','keyboard-skip']){
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,reducedMotion:mode==='reduced-motion'?'reduce':'no-preference'}),page=await context.newPage();
   page.on('pageerror',e=>report.errors.push(e.message));
   await page.route('**/*',async route=>{
