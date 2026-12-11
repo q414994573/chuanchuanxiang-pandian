@@ -7,9 +7,9 @@ for(const file of ['ordering/index.html','redesign-preview/index.html']){const h
 const run=String.raw`
 (async()=>{
  const browser=await playwright[process.env.CCX_BROWSER_ENGINE||'chromium'].launch();let passed=0,backgroundCases=0;
- try{for(const width of [320,390,430])for(const mode of ['draft','finalized']){
- const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/*',r=>r.request().url()==='https://fixture.invalid/redesign-preview/'?r.fulfill({contentType:'text/html',body:html}):r.request().url().includes('overlay-relief-v70.png')?r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(repo,'ordering/assets/overlay-relief-v70.png'))}):r.abort());
+ try{for(const [width,initialHeight] of [[320,844],[390,844],[430,844],[393,852],[440,956],[344,882],[360,880],[412,915]])for(const mode of ['draft','finalized']){
+ const page=await browser.newPage({viewport:{width,height:initialHeight},isMobile:true,hasTouch:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',r=>r.request().url()==='https://fixture.invalid/redesign-preview/'?r.fulfill({contentType:'text/html',body:html}):r.request().url().includes('overlay-relief-aligned.png')?r.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(repo,'ordering/assets/overlay-relief-aligned.png'))}):r.abort());
  await page.goto('https://fixture.invalid/redesign-preview/');
  await page.evaluate(m=>window.__ccx.setup('owner',m),mode);
  const colors=()=>page.evaluate(()=>[getComputedStyle(document.documentElement).backgroundColor,getComputedStyle(document.body).backgroundColor]);
@@ -41,9 +41,9 @@ const run=String.raw`
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  const geometry=()=>page.evaluate(()=>{const s=getComputedStyle(document.body,'::before');return {display:s.display,pointer:s.pointerEvents,width:parseFloat(s.width),left:parseFloat(s.left),top:parseFloat(s.top),position:s.position,transform:s.transform,z:s.zIndex,opacity:s.opacity,appZ:getComputedStyle(document.getElementById('app')).zIndex,old:getComputedStyle(document.getElementById('app'),'::after').content,overflow:document.documentElement.scrollWidth>innerWidth};});
  const result=await geometry();
- assert.ok(Math.abs(result.width-width*.6)<.1,'watermark stays at 60% viewport width');assert.equal(result.display,'block');assert.equal(result.pointer,'none');assert.equal(result.position,'fixed');assert.equal(result.left,width/2);assert.equal(result.top,422);assert.equal(result.z,'2');assert.equal(result.opacity,'0.25');assert.equal(result.appZ,'1');assert.equal(result.old,'none');assert.equal(result.overflow,false);
+ assert.ok(Math.abs(result.width-Math.max(210,Math.min(width*.648,276)))<.1,'watermark matches opening width');assert.equal(result.display,'block');assert.equal(result.pointer,'none');assert.equal(result.position,'fixed');assert.equal(result.left,width/2);assert.equal(result.top,initialHeight/2);assert.equal(result.z,'2');assert.equal(result.opacity,'0.25');assert.equal(result.appZ,'1');assert.equal(result.old,'none');assert.equal(result.overflow,false);
  await page.evaluate(()=>{const b=document.createElement('button');b.id='overlay-click-probe';b.style.cssText='position:fixed;left:calc(50% - 15px);top:calc(50% - 15px);width:30px;height:30px';b.onclick=()=>b.dataset.clicked='yes';document.getElementById('app').append(b);});
- await page.mouse.click(width/2,422);assert.equal(await page.locator('#overlay-click-probe').getAttribute('data-clicked'),'yes');await page.locator('#overlay-click-probe').evaluate(e=>e.remove());
+ await page.mouse.click(width/2,initialHeight/2);assert.equal(await page.locator('#overlay-click-probe').getAttribute('data-clicked'),'yes');await page.locator('#overlay-click-probe').evaluate(e=>e.remove());
  await page.evaluate(()=>window.scrollTo(0,0));assert.deepEqual(await geometry(),result,'scroll must not move background mark');
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  if(width===390&&mode==='finalized'){

@@ -18,6 +18,9 @@ module.exports=async function testSplashEdges(browser,width,{height=844,safeTop=
    document.querySelector('#app').innerHTML='<section class="card" style="height:100vh">订货单</section>';
    window.fade=el.getAnimations().find(a=>a.animationName==='ccx-welcome-exit');
    window.fade.pause();
+   el.classList.add('art-ready');
+   const reveal=el.querySelector('.welcome-emblem').getAnimations()[0];
+   if(reveal){reveal.pause();reveal.currentTime=2000;}
   },safeTop);
   const samples=[];
   for(const ms of [3000,4000,4900,null]){
@@ -26,6 +29,21 @@ module.exports=async function testSplashEdges(browser,width,{height=844,safeTop=
    if(ms!==null){
     const backings=await page.evaluate(()=>[document.documentElement,document.body].map(el=>getComputedStyle(el).backgroundColor));
     assert.deepEqual(backings,['rgb(168, 0, 28)','rgb(168, 0, 28)'],'native status-bar sampling backgrounds');
+   }
+   if(ms===4000){
+    const match=await page.evaluate(async()=>{
+     const art=document.querySelector('.welcome-art'),s=getComputedStyle(document.body,'::before');
+     const mark=new Image();mark.src=s.backgroundImage.slice(5,-2);await Promise.all([art.decode(),mark.decode()]);
+     const rect=art.getBoundingClientRect(),w=parseFloat(s.width),h=parseFloat(s.height);
+     // object-fit:contain paints the square art centered in the image box.
+     const size=Math.min(rect.width,rect.height);
+     const delta=Math.max(Math.abs(rect.x+rect.width/2-parseFloat(s.left)),Math.abs(rect.y+rect.height/2-parseFloat(s.top)),Math.abs(size-w),Math.abs(size-h));
+     const pixels=img=>{const c=document.createElement('canvas');c.width=c.height=384;const ctx=c.getContext('2d');ctx.drawImage(img,0,0,384,384);return ctx.getImageData(0,0,384,384).data;};
+     const a=pixels(art),b=pixels(mark);let union=0,both=0;
+     for(let i=0;i<a.length;i+=4){const x=a[i+1]>=128,y=b[i+3]>=128;if(x||y)union++;if(x&&y)both++;}
+     return {delta,overlap:both/union,opacity:s.opacity};
+    });
+    assert.ok(match.delta<0.75 && match.overlap>0.99 && match.opacity==='0.25','half-fade contour alignment '+JSON.stringify(match));
    }
    const png=await page.screenshot();
    samples.push(await page.evaluate(async data=>{
