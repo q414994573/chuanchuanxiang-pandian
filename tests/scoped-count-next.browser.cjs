@@ -69,6 +69,37 @@ const spec=String.raw`
   try{await page.route('**/*',r=>r.request().url()==='https://ccx.invalid/ordering/'?r.fulfill({contentType:'text/html',body:html}):r.abort());
   await page.goto('https://ccx.invalid/ordering/');
   await page.addScriptTag({path:path.join(sourceDir,'redesign-preview/keyboard-fit.js')});page.setDefaultTimeout(6000);
+  await runCase(role+' '+width+' fold returns to each of 149 product rows',async()=>{
+   await page.evaluate(role=>window.__ccx.allGoods(role,true),role);
+   const checked=await page.evaluate(async()=>{
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    let total=0;
+    for(const cat of ['kr','cn','other','drinks']){
+     document.querySelector('[data-act="jumpcat"][data-cat="'+cat+'"]').click();await frame();
+     const ids=Array.from(document.querySelectorAll('.line [data-act="open"][data-field="qty"]'),cell=>cell.dataset.id);
+     for(const id of ids){
+      const cell=()=>document.querySelector('[data-act="open"][data-field="qty"][data-id="'+id+'"]');
+      const row=()=>cell().closest('.line');
+      row().scrollIntoView({block:'center'});await frame();
+      const visibleTop=document.querySelector('.bar').getBoundingClientRect().bottom+12;
+      if(row().getBoundingClientRect().top<visibleTop){
+       window.scrollBy(0,row().getBoundingClientRect().top-visibleTop);await frame();
+      }
+      const top=row().getBoundingClientRect().top;
+      cell().click();await frame();
+      document.querySelector('[data-act="key"][data-key="1"]').click();
+      document.querySelector('[data-act="close"]').click();await frame();
+      const r=row().getBoundingClientRect(),bar=document.querySelector('.bar').getBoundingClientRect();
+      const footer=document.querySelector('.tabs').getBoundingClientRect().top;
+      const expected=Math.max(bar.bottom,Math.min(top,footer-r.height));
+      if(Math.abs(r.top-expected)>3)throw Error(id+' expected '+expected+' got '+r.top);
+      total++;
+     }
+    }
+    return total;
+   });
+   assert.equal(checked,149);
+  });
   await runCase(role+' '+width+' shelf decisions, fridge revisit, final quantities',async()=>{
    const ids=await page.evaluate(role=>window.__ccx.scopedSetup(role),role);
    const act=x=>page.locator('[data-act="'+x+'"]').click(),read=()=>page.evaluate(()=>window.__ccx.scopedState());

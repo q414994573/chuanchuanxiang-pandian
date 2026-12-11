@@ -3,12 +3,44 @@
  const app=document.getElementById('app'),body=document.body,vv=window.visualViewport;
  let active=null,frame=0;
  function schedule(){if(!frame)frame=requestAnimationFrame(update);}
+ // Remember the row before compact mode changes the header and every row height.
+ let tapped=null,fold=null;
+ const rowId=row=>row?.dataset.id||row?.querySelector('[data-id]')?.dataset.id;
+ function rememberTap(event){
+  const cell=event.target.closest('[data-act="open"],[data-act="edit"],[data-act="amend-open"],[data-act="amend-name"]');
+  const row=cell?.closest('.line,.order');
+  if(row&&(!body.classList.contains('compact-keyboard')||rowId(row)!==tapped?.id)){
+   tapped={id:rowId(row),top:row.getBoundingClientRect().top};
+  }
+ }
+ app.addEventListener('pointerup',rememberTap,true);
+ app.addEventListener('click',event=>{
+  rememberTap(event);
+  if(!event.target.closest('[data-act="close"],[data-act="amend-close"]'))return;
+  const editing=app.querySelector('.amend-editor')?.closest('.line,.order')||app.querySelector('.line.on,.order.on');
+  const id=rowId(editing);
+  if(id)fold={id,top:id===tapped?.id?tapped.top:editing.getBoundingClientRect().top};
+  schedule();
+ },true);
+ function restoreRow(position){
+  const row=Array.from(app.querySelectorAll('.line,.order')).find(el=>rowId(el)===position.id);
+  if(!row)return;
+  const rect=row.getBoundingClientRect();
+  const top=Math.max(vv?.offsetTop||0,app.querySelector('.bar')?.getBoundingClientRect().bottom||0);
+  const bottom=Math.min(innerHeight,document.querySelector('.tabs')?.getBoundingClientRect().top??innerHeight);
+  const target=Math.max(top,Math.min(position.top,bottom-rect.height));
+  window.scrollBy(0,rect.top-target);
+ }
  function update(){
   frame=0;
   const pad=app.querySelector('.pad');
   const native=app.querySelector('input.plain:focus') && vv && vv.height<document.documentElement.clientHeight-70;
   body.classList.toggle('compact-keyboard',!!(pad||native));
-  if(!pad&&!native){active=null;return;}
+  if(!pad&&!native){
+   if(fold)restoreRow(fold);
+   active=null;fold=null;tapped=null;return;
+  }
+  fold=null;
   const row=app.querySelector('.amend-editor')?.closest('.line,.order')||app.querySelector('.line.on,.order.on');
   if(!row)return;
   const top=Math.max(vv?.offsetTop||0,app.querySelector('.bar')?.getBoundingClientRect().bottom||0)+2;
