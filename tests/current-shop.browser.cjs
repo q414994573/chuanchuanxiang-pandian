@@ -7,6 +7,9 @@ prelude=prelude.replace(' state(){return {screen,',`
   this.setup(role,'draft');window.apiReads=[];(${twoDays.toString()})();
   remote=day==='sun'?sun:mon;bizDay=calendarDate;await openSharedSession(sessionEpoch);
  },
+ foldSetup(role,stage){
+  this.setup(role,stage);peerApi.amend=()=>{throw Error('unexpected save');};screen='order';render();
+ },
  blockReads(){window.tapReads=0;const stop=()=>{window.tapReads++;throw Error('Unexpected network from user gesture');};peerApi.read=api.read=fetch=stop;},
  holdReturn(){peerApi.read=()=>new Promise(r=>window.completeReturn=()=>r(mon.head));},
  date(){return order?.date;},
@@ -22,6 +25,44 @@ const spec=String.raw`
  async function open(url,day,today){
   await page.goto(url);await page.evaluate(([r,d,t])=>window.__ccx.shopSetup(r,d,t),[role,day,today]);
   await page.waitForFunction(d=>window.__ccx.date()===d,day==='sun'?'2026-12-06':'2026-12-07');await page.locator('[data-act=ordercat][data-cat=drinks]').click();
+ }
+ for(const stage of ['draft','finalized'])for(const search of [false,true]){
+  await runCase(role+' '+stage+' fold in '+(search?'order search':'order list'),async()=>{
+   await page.goto(root);await page.evaluate(([r,s])=>window.__ccx.foldSetup(r,s),[role,stage]);
+   await page.addScriptTag({path:path.join(sourceDir,'redesign-preview/keyboard-fit.js')});
+   if(search){await openSearch(page);await page.locator('#find').fill('菜');await page.locator('[data-act=submit-search]').click();}
+   const final=stage==='finalized',action=final?'amend-open':'edit';
+   const buttons=page.locator('#rows [data-act="'+action+'"]'+(search&&!final?'[data-field=qty]':''));
+   const n=await buttons.count();assert.ok(n>3,'long order fixture '+n);
+   const id=await buttons.nth(Math.floor(n*.65)).getAttribute('data-id');
+   const target=buttons.and(page.locator('[data-id="'+id+'"]'));
+   const row=target.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," line ") or contains(concat(" ",normalize-space(@class)," ")," order ")][1]');
+   await row.evaluate(el=>el.scrollIntoView({block:'center'}));await settle(page);
+   if(final&&!search){
+    // Start just above the tabs; the first unsaved edit opens a taller save dock.
+    await row.evaluate(el=>{const r=el.getBoundingClientRect(),tabs=document.querySelector('.tabs').getBoundingClientRect();window.scrollBy(0,r.bottom-tabs.top+12);});await settle(page);
+   }
+   const before=(await row.boundingBox()).y;
+   await target.click();await page.locator('[data-act="'+(final?'amend-key':'key')+'"][data-key="3"]').click();
+   await page.locator('[data-act="'+(final?'amend-close':'close')+'"]').click();await settle(page);
+   const box=await row.boundingBox(),limits=await page.evaluate(()=>{
+    const top=document.querySelector('.bar').getBoundingClientRect().bottom;
+    const bottom=Math.min(innerHeight,...Array.from(document.querySelectorAll('.tabs,.dock')).map(el=>el.getBoundingClientRect()).filter(r=>r.height>0).map(r=>r.top));
+    return {top,bottom};
+   });
+   const expected=Math.max(limits.top,Math.min(before,limits.bottom-box.height));
+   assert.ok(Math.abs(box.y-expected)<=3,id+' wanted '+expected+' got '+box.y+' original '+before);
+   assert.match(await target.innerText(),/3/);
+   if(!search){
+    const initial=(await row.boundingBox()).y;
+    await target.click();await settle(page);
+    const editing=page.locator(final?'.amend-editor':'.order.on');
+    // Tapping a non-interactive area in the list also dismisses the editor.
+    await editing.evaluate(el=>el.closest('.order').dispatchEvent(new MouseEvent('click',{bubbles:true})));
+    await settle(page);assert.equal(await page.locator('.pad').count(),0);
+    assert.ok(Math.abs((await row.boundingBox()).y-initial)<=3,'dismiss from list');
+   }
+  });
  }
  await runCase(role+' reopening an old link goes to Monday and copy/share do not wait for a read',async()=>{
   await open(root+'?order=count-entry-06','mon','2026-12-07');assert.equal(page.url(),root);

@@ -16,7 +16,10 @@
  app.addEventListener('pointerup',rememberTap,true);
  app.addEventListener('click',event=>{
   rememberTap(event);
-  if(!event.target.closest('[data-act="close"],[data-act="amend-close"]'))return;
+  const action=event.target.closest('[data-act]');
+  const closeButton=action?.matches('[data-act="close"],[data-act="amend-close"]');
+  const listBackground=!action&&event.target.closest('#rows')&&!event.target.closest('input,select,button,a,label');
+  if(!closeButton&&!listBackground)return;
   const editing=app.querySelector('.amend-editor')?.closest('.line,.order')||app.querySelector('.line.on,.order.on');
   const id=rowId(editing);
   if(id)fold={id,top:id===tapped?.id?tapped.top:editing.getBoundingClientRect().top};
@@ -27,7 +30,13 @@
   if(!row)return;
   const rect=row.getBoundingClientRect();
   const top=Math.max(vv?.offsetTop||0,app.querySelector('.bar')?.getBoundingClientRect().bottom||0);
-  const bottom=Math.min(innerHeight,document.querySelector('.tabs')?.getBoundingClientRect().top??innerHeight);
+  // Search hides the tabs. A hidden element's zero rectangle is not a screen edge.
+  // After an order edit the save dock can cover much more than the tabs.
+  let bottom=(vv?.offsetTop||0)+(vv?.height||innerHeight);
+  for(const footer of document.querySelectorAll('.tabs,.dock')){
+   const bounds=footer.getBoundingClientRect();
+   if(bounds.height>0)bottom=Math.min(bottom,bounds.top);
+  }
   const target=Math.max(top,Math.min(position.top,bottom-rect.height));
   window.scrollBy(0,rect.top-target);
  }
