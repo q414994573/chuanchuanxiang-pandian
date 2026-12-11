@@ -1,3 +1,4 @@
+import {emulatorAddress} from './emulator-address.mjs';
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -10,7 +11,7 @@ const existing=readFileSync('tests/redesign-interactions.test.cjs','utf8');
 const harnessSource=existing.slice(existing.indexOf('function harness('),existing.indexOf("test('production mode"));
 const harness=Function('require','Core','source',`const fs=require('node:fs'),vm=require('node:vm');${harnessSource};return harness;`)(require,Core,source);
 for(const role of ['owner','editor']){
-const env=await initializeTestEnvironment({projectId:'demo-ccx-live-view-'+role,firestore:{rules:readFileSync('firestore.rules','utf8'),host:'127.0.0.1',port:8080}});
+const env=await initializeTestEnvironment({projectId:'demo-ccx-live-view-'+role,firestore:{rules:readFileSync('firestore.rules','utf8'),...emulatorAddress}});
 try{
  await env.clearFirestore();
  await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'members','a'),{role,name:'大伟',active:true}));

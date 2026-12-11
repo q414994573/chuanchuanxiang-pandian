@@ -18,6 +18,12 @@ export function store(db,uid,group='orders',actorName=''){
   if(!snap.exists())throw Error('找不到这次定稿记录。');
   return {id,...decode(snap.data())};
  }
+ async function previousRevision(id,revision){
+  online(true);
+  const rows=await getDocsFromServer(query(collection(ref(id),'revisions'),where('revision','==',revision-1),limit(2)));
+  if(rows.size!==1)throw Error('无法核对上一次保存的记录，请稍后重试。');
+  return decode(rows.docs[0].data());
+ }
  async function list(){online(true);return (await getDocsFromServer(query(collection(db,group),orderBy('updatedAt','desc'),limit(30)))).docs.map(s=>({id:s.id,...decode(s.data())}));}
  async function history(id){online(true);return (await getDocsFromServer(query(collection(ref(id),'revisions'),orderBy('revision','desc'),limit(50)))).docs.map(s=>decode(s.data()));}
  async function finalize(id,base,mutationId,stage='finalized'){
@@ -44,5 +50,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {create,save,read,readRevision,list,history,finalize,listPage,onDate};
+ return {create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
 }

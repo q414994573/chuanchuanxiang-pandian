@@ -1,10 +1,14 @@
+import {emulatorAddress} from './emulator-address.mjs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import {readFileSync} from 'node:fs';
 import {doc,setDoc,getDoc,getDocs,updateDoc,deleteDoc,writeBatch,serverTimestamp,collection,runTransaction,Timestamp} from 'firebase/firestore';
 import assert from 'node:assert/strict';
+import {onLog} from 'firebase/app';
 import {store} from '../cloud/store.js';
 import Backup from '../redesign-preview/draft-backup.cjs';
-const env=await initializeTestEnvironment({projectId:'demo-ccx-collaboration',firestore:{rules:readFileSync('firestore.rules','utf8'),host:'127.0.0.1',port:8080}});
+let budgetWarnings=0;
+onLog(({message})=>{if(message.includes('maximum of 1000 expressions'))budgetWarnings++;});
+const env=await initializeTestEnvironment({projectId:'demo-ccx-collaboration',firestore:{rules:readFileSync('firestore.rules','utf8'),...emulatorAddress}});
 try{
 await env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'members','chef'),{role:'owner',active:true,name:'大伟',account:'dawei'});await setDoc(doc(c.firestore(),'members','boss'),{role:'editor',active:true,name:'老板娘',account:'laobanniang'});await setDoc(doc(c.firestore(),'members','paused'),{role:'editor',active:false,name:'停用'});});
 const chef=env.authenticatedContext('chef').firestore(),boss=env.authenticatedContext('boss').firestore(),stranger=env.authenticatedContext('stranger').firestore(),anon=env.unauthenticatedContext().firestore(),paused=env.authenticatedContext('paused').firestore();
@@ -142,4 +146,7 @@ await assertFails(setDoc(doc(chef,'liveCountDrafts','boss'),draftDoc));
 await assertFails(deleteDoc(doc(chef,'liveCountDrafts','chef')));
 await assertFails(setDoc(doc(chef,'otherDrafts','chef'),draftDoc));
 console.log('PASS live and preview drafts isolated; owner-only permissions preserved');
-}finally{await env.cleanup();}
+}finally{
+ if(budgetWarnings)console.warn('RULE_CAPACITY_WARNING: Firestore reported its expression limit in '+budgetWarnings+' SDK log messages. Review rejected fixtures, then run catalog-versions.test.mjs --capacity.');
+ onLog(null);await env.cleanup();
+}

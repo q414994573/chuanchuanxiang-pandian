@@ -2,7 +2,7 @@
 (() => {
   let endpoint, current, registration, publicKey, enabled=false, pending=false, note='', generation=0;
   let displayTestPending=false, displayTestNumber=0, lastTestTag='ccx-local-display-test';
-  const build='phone5';
+  let backendVersion='待核对';
   let registrationChecking=false, confirmed=false, keyCheck='无法核对', localResult='', displayCall='未测试', tagResult='未查询';
   let testId='', remoteResult='', remotePending=false, pollTimer;
   const lastTestKey=uid=>'ccx-phone-test-v1:'+uid;
@@ -211,7 +211,7 @@
       const details=document.createElement('details'),summary=document.createElement('summary'),info=document.createElement('p');
       summary.textContent='诊断详情';
       const clean=value=>value?String(value).split(/[?#]/)[0]:'未知';
-      info.textContent='页面 '+build+' · 脚本 '+clean(registration?.active?.scriptURL)+' · 范围 '+clean(registration?.scope)+
+      info.textContent='本机测试版本 phone5 · 订单通知服务 '+backendVersion+' · 脚本 '+clean(registration?.active?.scriptURL)+' · 范围 '+clean(registration?.scope)+
         ' · 显示接口 '+displayCall+' · 本次标签 '+tagResult+' · 订阅公钥 '+keyCheck+(testId?' · 完整测试编号 '+testId:'');
       details.append(summary,info);card.append(check,local,probe,remote,details);
       this.append(card);
@@ -229,8 +229,12 @@
       if(current)previousAccount=current;
       clearTimeout(pollTimer);registrationChecking=!!(url&&account&&supported());confirmed=false;keyCheck='无法核对';localResult='';displayCall='未测试';tagResult='未查询';
       testId=account?localStorage.getItem(lastTestKey(account.uid))||'':'';remoteResult='';remotePending=false;
-      current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;displayTestPending=false;render();
+      current=account;endpoint=url;enabled=false;registration=null;publicKey=null;note='';pending=false;displayTestPending=false;backendVersion='待核对';render();
       if(!url||!supported())return;
+      if(account)fetch(url+'/order-notice/version',{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(4000)})
+        .then(r=>r.ok?r.json():null).then(data=>{
+          if(version===generation && /^order[0-9]+$/.test(data?.version)){backendVersion=data.version;render();}
+        }).catch(()=>{});
       if(!account){
         if(signedOut)try{
           await serialize(async()=>{

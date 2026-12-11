@@ -13,7 +13,7 @@
   async function preview(){
     if(!pending || !adapter)return;
     const request=++reading;
-    detail.textContent='正在读取这次定稿…';
+    detail.textContent='正在读取这次记录…';
     if(!dialog.open)dialog.showModal();
     try{
       const text=await adapter.read(pending);
@@ -25,10 +25,10 @@
   function route(){
     if(!pending || !adapter)return;
     if(adapter.editing()){
-      status.textContent='收到定稿通知';hint.hidden=false;return;
+      status.textContent=pending.includes('/amend-')?'收到改单通知':'收到定稿通知';hint.hidden=false;return;
     }
     if(adapter.openCurrent(pending)){clear();return;}
-    status.textContent='查看这次定稿记录';hint.hidden=false;preview();
+    status.textContent=pending.includes('/amend-')?'查看这次改单明细':'查看这次定稿记录';hint.hidden=false;preview();
   }
   function receive(tag){
     if(!valid(tag))return;

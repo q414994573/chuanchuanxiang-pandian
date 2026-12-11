@@ -320,10 +320,25 @@ function openNotifiedCurrent(tag){
 }
 async function readNotifiedRevision(tag){
  const [id,mutation]=tag.split('/'), epoch=sessionEpoch;
- const data=await api.readRevision(id,mutation);
+ const amended=mutation.startsWith('amend-'), revisionId=amended?mutation.slice(6):mutation;
+ const data=await api.readRevision(id,revisionId);
  if(epoch!==sessionEpoch)throw Error('账号已切换');
- if(data.id!==id||data.mutationId!==mutation||data.orderStage!=='finalized'||!completeSupplierDetail(data))throw Error('这次定稿记录不完整，请重新核对。');
+ if(data.id!==id||data.mutationId!==revisionId||data.orderStage!=='finalized'||!completeSupplierDetail(data))throw Error('这次定稿记录不完整，请重新核对。');
  const products=JSON.parse(data.snapshot).catalog;
+ if(amended){
+  const previous=await api.previousRevision(id,data.revision);
+  if(epoch!==sessionEpoch)throw Error('账号已切换');
+  if(previous.orderStage!=='finalized'||previous.revision!==data.revision-1)throw Error('无法核对这次改单，请重新读取。');
+  const names=new Map(products.map(p=>[p.id,[Flow.largeName(p),Flow.smallName(p)].filter(Boolean).join(' · ')]));
+  const lines=C.changes(products,previous.quantities,data.quantities,data.units,previous.units)
+   .map(change=>{
+    if(!change.before&&!change.after)return names.get(change.id)+'　单位 '+(change.beforeUnit||'未选')+' → '+(change.unit||'未选')+'（未订）';
+    const before=change.before?C.textQuantity(change.before)+change.beforeUnit:'未订';
+    const after=change.after?C.textQuantity(change.after)+change.unit:'取消';
+    return names.get(change.id)+'　'+before+' → '+after;
+   });
+  return [data.date+' · 本次改单（只读）',data.updatedByName+' · 第 '+data.revision+' 版 · 共 '+lines.length+' 项','',...lines].join('\n');
+ }
  const rows=products.filter(p=>data.quantities[p.id]>0).map(p=>C.displayName(p)+' '+C.textQuantity(data.quantities[p.id])+data.units[p.id]);
  const label=peerLatest?.orderId===id&&peerLatest?.mutationId===mutation?'定稿记录':'历史定稿记录';
  return [data.date+' · '+label+'（只读）',[data.updatedByName,'第 '+data.revision+' 版'].filter(Boolean).join(' · '),'',...(rows.length?rows:['本单未订商品'])].join('\n');
@@ -912,11 +927,12 @@ async function saveAmendments(){
   return {id,base:c.base,quantity:C.textQuantity(amount),unit:c.unit};
  });
  const epoch=sessionEpoch;
- a.requestId=a.requestId||crypto.randomUUID();
+ const requestId=a.requestId=a.requestId||crypto.randomUUID();
  if(!rememberAmendment(a)){render();return;}
  a.saving=true;a.error='';render();
  try{
-  const record=await peerApi.amend(a.id,changes,a.requestId);
+  const record=await peerApi.amend(a.id,changes,requestId);
+  if(epoch===sessionEpoch && record.mutationId===requestId)window.ccxPhone?.finalized?.(a.id,requestId);
   if(epoch!==sessionEpoch||currentAmendment()!==a)return;
   // A watch can already have delivered an even newer head. Never install an
   // older acknowledgement or enable copy before its matching order is loaded.

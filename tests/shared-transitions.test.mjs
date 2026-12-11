@@ -1,3 +1,4 @@
+import {emulatorAddress} from './emulator-address.mjs';
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {readFileSync} from 'node:fs';
 import {doc,setDoc,getDocFromServer} from 'firebase/firestore';
@@ -5,7 +6,7 @@ import assert from 'node:assert/strict';
 import {sharedCountStore} from '../cloud/shared-count.js';
 import Core from '../count-core.js';
 const source=JSON.parse(readFileSync('current-order.json'));
-const env=await initializeTestEnvironment({projectId:'demo-ccx-transitions',firestore:{rules:readFileSync('firestore.rules','utf8'),host:'127.0.0.1',port:8080}});
+const env=await initializeTestEnvironment({projectId:'demo-ccx-transitions',firestore:{rules:readFileSync('firestore.rules','utf8'),...emulatorAddress}});
 try{
  await env.clearFirestore();
  await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'members','a'),{role:'owner',name:'大伟',active:true}));

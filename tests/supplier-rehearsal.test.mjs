@@ -1,3 +1,4 @@
+import {emulatorAddress} from './emulator-address.mjs';
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {doc,setDoc} from 'firebase/firestore';
 import {readFileSync} from 'node:fs';
@@ -14,7 +15,7 @@ const require=createRequire(import.meta.url),source=JSON.parse(readFileSync('cur
 const existing=readFileSync('tests/redesign-interactions.test.cjs','utf8');
 const body=existing.slice(existing.indexOf('function harness('),existing.indexOf("test('production mode"));
 const harness=Function('require','Core','source',`const fs=require('node:fs'),vm=require('node:vm');${body};return harness;`)(require,Core,source);
-const env=await initializeTestEnvironment({projectId:'demo-ccx-supplier-rehearsal',firestore:{rules:readFileSync('firestore.rules','utf8'),host:'127.0.0.1',port:8080}});
+const env=await initializeTestEnvironment({projectId:'demo-ccx-supplier-rehearsal',firestore:{rules:readFileSync('firestore.rules','utf8'),...emulatorAddress}});
 const reviewed=d=>{const r=structuredClone(d);r.status='reviewed';r.reviewedAt=new Date().toISOString();return r;};
 try{
  await env.clearFirestore();
