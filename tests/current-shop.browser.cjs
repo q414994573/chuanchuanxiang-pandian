@@ -10,6 +10,15 @@ prelude=prelude.replace(' state(){return {screen,',`
  foldSetup(role,stage){
   this.setup(role,stage);peerApi.amend=()=>{throw Error('unexpected save');};screen='order';render();
  },
+ editHistorySetup(role){
+  this.foldSetup(role,'finalized');yellowOn=false;
+  const original={...order,revision:1,mutationId:'first',updatedByName:'大伟'};
+  const second={...original,revision:2,mutationId:'second',updatedByName:'老板娘',updatedAt:'2026-12-11T12:05:00Z',
+   quantities:{...original.quantities,'kr:7':2000,'kr:8':0},units:{...original.units,'cn:45':'박스'}};
+  const third={...second,revision:3,mutationId:'third',updatedByName:'于姐',updatedAt:'2026-12-11T13:15:00Z',
+   quantities:{...second.quantities,'kr:7':3000}};
+  order=third;peerLatest.mutationId=third.mutationId;history=[third,second,original];beginOrderSession(order);render();
+ },
  blockReads(){window.tapReads=0;const stop=()=>{window.tapReads++;throw Error('Unexpected network from user gesture');};peerApi.read=api.read=fetch=stop;},
  holdReturn(){peerApi.read=()=>new Promise(r=>window.completeReturn=()=>r(mon.head));},
  date(){return order?.date;},
@@ -26,6 +35,26 @@ const spec=String.raw`
   await page.goto(url);await page.evaluate(([r,d,t])=>window.__ccx.shopSetup(r,d,t),[role,day,today]);
   await page.waitForFunction(d=>window.__ccx.date()===d,day==='sun'?'2026-12-06':'2026-12-07');await page.locator('[data-act=ordercat][data-cat=drinks]').click();
  }
+ await runCase(role+' per-product saved edit history, cancellation, units and supplier output',async()=>{
+  await page.goto(root);await page.evaluate(r=>window.__ccx.editHistorySetup(r),role);
+  const row=id=>page.locator('.order[data-id="'+id+'"]');
+  const product=row('kr:7'),summary=product.locator('summary');
+  assert.match(await summary.innerText(),/于姐 · 2.* → 3/);
+  await summary.click();const lines=await product.locator('li').allInnerTexts();
+  assert.equal(lines.length,2);assert.match(lines[0],/22:15.*于姐/s);assert.match(lines[1],/21:05.*老板娘/s);
+  await summary.click();
+  assert.match(await row('kr:8').innerText(),/老板娘.*本次不订/s);
+  assert.equal(await row('kr:9').locator('details').count(),0);
+  const supplier=await page.evaluate(()=>window.__ccx.block('kr'));
+  assert.ok(!supplier.includes('老板娘')&&!supplier.includes('于姐')&&!supplier.includes('→'));
+  const canceled=await row('kr:8').locator('[data-act=amend-name]').innerText();assert.ok(!supplier.includes(canceled.trim().split('\n')[0]));
+  await product.locator('[data-act=amend-open]').click();await page.locator('[data-act=amend-key][data-key="4"]').click();
+  await page.locator('[data-act=amend-close]').click();assert.match(await summary.innerText(),/于姐 · 2.* → 3/);
+  assert.equal(await product.locator('li').count(),2);
+  await page.locator('[data-act=amend-discard]').click();
+  await page.locator('[data-act=ordercat][data-cat=cn]').click();assert.match(await row('cn:45').locator('summary').innerText(),/1봉 → 1박스/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ });
  for(const stage of ['draft','finalized'])for(const search of [false,true]){
   await runCase(role+' '+stage+' fold in '+(search?'order search':'order list'),async()=>{
    await page.goto(root);await page.evaluate(([r,s])=>window.__ccx.foldSetup(r,s),[role,stage]);

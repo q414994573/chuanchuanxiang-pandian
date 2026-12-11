@@ -27,6 +27,15 @@ await assertFails(updateDoc(doc(boss,'sandboxOrders','test-order'),{quantities:'
 await assertFails(deleteDoc(doc(chef,'sandboxOrders','test-order')));
 await assertFails(updateDoc(doc(chef,'sandboxOrders','test-order','revisions','mutation-create-001'),{snapshot:'changed'}));
 assert.equal((await a.history('test-order')).length,2);
+await env.withSecurityRulesDisabled(async context=>{
+ const db=context.firestore(),batch=writeBatch(db);
+ for(let revision=1;revision<=55;revision++)batch.set(doc(db,'sandboxOrders','long-history','revisions','v'+revision),
+  {...p,revision,quantities:'5000,0,1000',orderStage:'finalized'});
+ await batch.commit();
+});
+assert.deepEqual((await b.history('long-history',53)).map(row=>row.revision),Array.from({length:53},(_,i)=>53-i));
+assert.equal((await a.history('long-history')).length,50);
+console.log('PASS product history retains early revisions and excludes later saves');
 const race=await Promise.allSettled([a.save('test-order',v2,{...v2.quantities,'test:a':4000},'mutation-race-chef'),b.save('test-order',v2,{...v2.quantities,'test:a':6000},'mutation-race-boss')]);assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
 console.log('PASS simulated three-product chain, reread, duplicate, audit, permissions and simultaneous conflict');
 const stockStart=await a.create('test-inventory',p,'inventory-create-001');

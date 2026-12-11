@@ -318,3 +318,10 @@ input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
 @media (max-width: 350px) {
   [data-feedback] { grid-template-columns: minmax(0, 1fr); }
 }
+
+.order:has(.product-edits){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.order:has(.product-edits)>div:first-child,.product-edits{min-width:0;overflow-wrap:anywhere}
+.product-edits{font-size:13px;line-height:1.4;color:#584635}
+.product-edits summary{cursor:pointer;padding:8px 0}
+.product-edits ol{margin:0;padding:0;list-style:none;max-height:32vh;overflow:auto}
+.product-edits li{padding:5px 0;border-top:1px solid #b7aaa0}

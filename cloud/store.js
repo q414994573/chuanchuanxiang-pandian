@@ -25,7 +25,13 @@ export function store(db,uid,group='orders',actorName=''){
   return decode(rows.docs[0].data());
  }
  async function list(){online(true);return (await getDocsFromServer(query(collection(db,group),orderBy('updatedAt','desc'),limit(30)))).docs.map(s=>({id:s.id,...decode(s.data())}));}
- async function history(id){online(true);return (await getDocsFromServer(query(collection(ref(id),'revisions'),orderBy('revision','desc'),limit(50)))).docs.map(s=>decode(s.data()));}
+ async function history(id,throughRevision){
+  online(true);
+  const revisions=collection(ref(id),'revisions'),newest=orderBy('revision','desc');
+  const q=throughRevision===undefined?query(revisions,newest,limit(50)):
+   query(revisions,where('revision','<=',throughRevision),newest);
+  return (await getDocsFromServer(q)).docs.map(s=>decode(s.data()));
+ }
  async function finalize(id,base,mutationId,stage='finalized'){
   if(!['pending','finalized'].includes(stage))throw Error('订单状态不正确');
   online();

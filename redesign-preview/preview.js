@@ -509,7 +509,7 @@ async function useCloudOrder(){
  }
  if(peerEnabled)peerViewing=peerLatest?.orderId===data.id;
  acceptOrder(data);render();
- try{const versions=await api.history(data.id);if(epoch===sessionEpoch&&order?.id===data.id){history=versions;render();}}catch(e){toast('修改记录没读到');}
+ try{const versions=await api.history(data.id,data.orderStage==='finalized'?data.revision:undefined);if(epoch===sessionEpoch&&order?.id===data.id){history=versions;render();}}catch(e){toast('修改记录没读到');}
 }
 
 function helpHtml(label,text){return `<details class="action-help"><summary aria-label="${E(label)}的说明">ⓘ</summary><p>${E(text)}</p></details>`;}
@@ -1597,7 +1597,43 @@ async function shareOrCopy(text,recheck){
  if(navigator.share){try{await navigator.share({text});return;}catch(e){if(e.name==='AbortError')return;}}
  recheck?.();await copyOnly(text,recheck);
 }
-function rowsOf(cat){
+function confirmedProductEdits(products){
+ const edits=new Map();
+ if(order?.orderStage!=='finalized'||history[0]?.revision!==order.revision||
+    history[0]?.mutationId!==order.mutationId)return edits;
+ let previous=null,lastRevision=0;
+ for(let i=history.length-1;i>=0;i--){
+  const saved=history[i];
+  if(saved.revision!==lastRevision+1)previous=null;
+  lastRevision=saved.revision;
+  if(saved.orderStage!=='finalized')continue;
+  if(previous){
+   for(const c of C.changes(products,previous.quantities,saved.quantities,saved.units,previous.units)){
+    if(!Number.isSafeInteger(c.before)||!Number.isSafeInteger(c.after))continue;
+    const unitOnly=!c.before&&!c.after;
+    const before=unitOnly?(c.beforeUnit||'未选'):amountLabel(c.before,c.beforeUnit);
+    const after=unitOnly?(c.unit||'未选'):amountLabel(c.after,c.unit);
+    const label=(unitOnly?'单位 ':'')+before+' → '+after;
+    if(!edits.has(c.id))edits.set(c.id,[]);
+    const actor=(saved.updatedByName||'店员')+(previous.revision+1===saved.revision?'':'重新定稿');
+    edits.get(c.id).push({actor,at:saved.updatedAt,label,revision:saved.revision});
+   }
+  }
+  previous=saved;
+ }
+ return edits;
+}
+function productEditHtml(p,entries){
+ if(!entries?.length)return '';
+ const last=entries.at(-1);
+ const lines=entries.slice().reverse().map(entry=>{
+  const date=entry.at?.toDate?.()||new Date(entry.at??NaN);
+  const when=Number.isFinite(date.getTime())?date.toLocaleString('zh-CN',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+  return '<li>第 '+entry.revision+' 版 '+E(when)+'<br>'+E(entry.actor+' · '+entry.label)+'</li>';
+ }).join('');
+ return '<details class="product-edits"><summary aria-label="'+E(p.name+' 修改记录，'+last.actor+' · '+last.label)+'">'+E(last.actor+' · '+last.label)+'</summary><ol aria-label="已保存的修改，韩国时间">'+lines+'</ol></details>';
+}
+function rowsOf(cat,edits=new Map()){
  const changes=new Map(bossChanges().map(c=>[c.id,c]));
  const list=catalog().filter(p=>Flow.catOf(p)===cat);
  const active=[],gray=[];
@@ -1606,7 +1642,7 @@ function rowsOf(cat){
   const typing=editId===p.id||canAmend()&&(amendmentCell===p.id||!!currentAmendment()?.changes[p.id]);
   if(yellowOnly&&changes.size&&!changed&&!typing)continue;
   if(Flow.showsOnOrder(qty)||typing||deferred(p.id))active.push(p);
-  else if(heldPrev[p.id]||(changed&&!changed.after))gray.push(p);
+  else if(edits.has(p.id)||heldPrev[p.id]||(changed&&!changed.after))gray.push(p);
  }
  return {active,gray,changes};
 }
@@ -2107,7 +2143,8 @@ function warnHtml(list){
   return `<div class="card"><strong>请核对数量</strong><p class="muted">跟上次差了大约十倍，或是多写了一个 0。这只是提醒按错。</p>${rows}</div>`;
 }
 function blockHtml(cat){
- const {active,gray,changes}=rowsOf(cat);
+ const edits=confirmedProductEdits(catalog());
+ const {active,gray,changes}=rowsOf(cat,edits);
  const row=(p,i)=>{
   const c=changes.get(p.id);const dead=!Flow.showsOnOrder(qtyOf(p.id))&&editId!==p.id&&!deferred(p.id);
   const tags=[deferredBadge(p.id),!dead&&order&&!(baseQty[p.id]>0)?'<span class="tag">新加</span>':'',!dead&&!order&&draft?.added?.[p.id]?'<span class="tag">新加</span>':''].join('');
@@ -2115,7 +2152,7 @@ function blockHtml(cat){
   const picking=editId===p.id&&editField==='qty'&&!dead;
   const unit=E((order?order.units[p.id]:draft?.items[p.id]?.unit||p.unit)||'');
   const editor=canAmend()?amendmentEditor(p):order?.orderStage==='finalized'?`<span class="num">${finalQuantityHtml(finalQuantityDisplay(p))}</span>`:historicalShopOrder()?`<span class="num">${E(shown)}${unit}</span>`:dead?`<button class="ghost" type="button" data-act="restore" data-id="${E(p.id)}">恢复</button>`:(picking&&textMode?`<input class="plain on" value="${E(shown)}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:`<button class="num${picking?' on':''}" type="button" data-act="edit" data-id="${E(p.id)}">${picking?keypadValueHtml(shown,true,'order',p.id,'qty')+unit:`${E(shown)}${unit}`}</button>`);
-  return `<div class="order ${Flow.stripe(i)} ${c?'yellow':''} ${dead?'dead':''} ${editId===p.id?'on':''}" data-id="${E(p.id)}"><div>${spokenNameHtml(p)} ${tags}<div class="muted">${E(detailLine(p,c?changeNote(c):''))}</div></div><div>${editor}${canAmend()||order?.orderStage==='finalized'&&order.quantities[p.id]===0?'':unitPicker(p,'qty')}</div></div>`;
+  return `<div class="order ${Flow.stripe(i)} ${c?'yellow':''} ${dead?'dead':''} ${editId===p.id?'on':''}" data-id="${E(p.id)}"><div>${spokenNameHtml(p)} ${tags}<div class="muted">${E(detailLine(p,c&&!edits.has(p.id)?changeNote(c):''))}</div></div>${productEditHtml(p,edits.get(p.id))}<div>${editor}${canAmend()||order?.orderStage==='finalized'&&order.quantities[p.id]===0?'':unitPicker(p,'qty')}</div></div>`;
  };
  const body=[...active,...gray].map(row).join('');
  const empty=yellowOnly&&changes.size?'这一块没有她改的。':'本分类暂无订货商品。';
@@ -2356,7 +2393,7 @@ async function performOrderSave(automatic=false){
  orderSaveNotice={id:data.id,epoch,phase:'saved',message:'已保存到云端 · '+at};
  const message=further?'前一批修改已保存；刚输入的内容还需保存':'已保存到云端';
  if(!automatic)toast(message);render();
- try{const versions=await client.history(data.id);if(epoch!==sessionEpoch||order?.id!==data.id)return;history=versions;render();}
+ try{const versions=await client.history(data.id,data.orderStage==='finalized'?data.revision:undefined);if(epoch!==sessionEpoch||order?.id!==data.id)return;history=versions;render();}
  catch(e){if(epoch===sessionEpoch&&order?.id===data.id)toast(message+'；修改记录暂未读到');}
 }
 async function resumeReviewedOrder(){
@@ -2382,7 +2419,7 @@ async function openOrder(id,fixed=false,preserveView=false){
  acceptOrder(data,preserveView);
  const url=new URL(location.href);if(fixed||shopLive())url.searchParams.delete('order');else url.searchParams.set('order',id);url.searchParams.delete('sample');historyReplace(url);
  render();
- try{const versions=await api.history(id);if(epoch!==sessionEpoch||request!==orderOpenRequest||order?.id!==id)return;history=versions;}catch(e){if(epoch!==sessionEpoch||request!==orderOpenRequest)return;toast('修改记录没读到');}
+ try{const versions=await api.history(id,data.orderStage==='finalized'?data.revision:undefined);if(epoch!==sessionEpoch||request!==orderOpenRequest||order?.id!==id)return;history=versions;}catch(e){if(epoch!==sessionEpoch||request!==orderOpenRequest)return;toast('修改记录没读到');}
  render();
 }
 function acceptOrder(data,preserveView=false){
@@ -2416,7 +2453,7 @@ async function changeOrderStage(stage){
  if(stage==='finalized')window.ccxPhone?.finalized?.(current.id,data.mutationId);
  order=data;keypad=false;textMode=false;editId=null;orderBase=C.clone(data);orderObserved=Auto.values(order)+'|null';render();
  toast(stage==='finalized'?'已定稿，尚未代你发送给供货商':'已解除定稿');
- try{const versions=await client.history(data.id);if(epoch!==sessionEpoch||order?.id!==data.id)return;history=versions;render();}catch(e){if(epoch===sessionEpoch&&order?.id===data.id)toast('状态已保存，修改记录暂未读到');}
+ try{const versions=await client.history(data.id,data.orderStage==='finalized'?data.revision:undefined);if(epoch!==sessionEpoch||order?.id!==data.id)return;history=versions;render();}catch(e){if(epoch===sessionEpoch&&order?.id===data.id)toast('状态已保存，修改记录暂未读到');}
 }
 function readPlain(){
  const input=document.querySelector('input.plain');if(!input)return true;
