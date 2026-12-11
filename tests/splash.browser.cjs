@@ -6,9 +6,9 @@ const report={engine:process.env.CCX_BROWSER_ENGINE||'chromium',cases:[],errors:
 const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
 (async()=>{
  const browser=await playwright[report.engine].launch({headless:true});report.browserVersion=browser.version();
- try{for(const width of [320,390,430]){
-  const mode='fade-edges';
-  try{await require('./splash-edges.cjs')(browser,width);report.cases.push({width,mode,pass:true});}
+ try{for(const [width,height,safeTop] of [[320,844,0],[390,844,0],[430,844,0],[393,852,59],[440,956,62],[344,882,24],[360,880,0],[412,915,32]]){
+  const mode='fade-edges-'+width+'x'+height;
+  try{await require('./splash-edges.cjs')(browser,width,{height,safeTop});report.cases.push({width,mode,pass:true});}
   catch(e){report.cases.push({width,mode,pass:false,error:e.message});}
  }
  for(const width of [320,390,430])for(const mode of ['ready','slow-app','failed-image','slow-image','missing-script','reduced-motion','return','mouse-skip','touch-skip','held-expiry','keyboard-skip']){
