@@ -39,4 +39,4 @@ function merge(base,local,remote){
 }
 function copyValue(x){return x===undefined?undefined:copy(x);}
 function signature(d){if(!d)return '';return JSON.stringify([d.id,d.date,d.scope||null,d.status,d.items,d.seen||{},d.stockText||{},d.ackWrong||{},d.deferred||{}]);}
-module.exports={trace:require("./trace.cjs"),merge,signature,failure};
+module.exports={result:require("./item-result.cjs"),trace:require("./trace.cjs"),merge,signature,failure};

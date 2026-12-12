@@ -16,12 +16,16 @@ function fixture(scope) {
  d.scope=scope;d.deferred={};d.trace={id:d.id,events:[]};
  const expected=[],events=d.trace.events;
  for(const [i,p] of d.catalog.entries()){
-  const {id,unit}=p,cat=supplier(id);
+  const {id}=p,unit=p.unit||(id==='cn:45'?'봉':'세트'),cat=supplier(id);
   if(!scope.includes(cat))continue;
-  const row={id,cat,actors:[],check:false,changed:false,status:'未盘',name:p.name+' '+(p.alias||'')};
+  if(!p.unit)Core.edit(d,id,'unit',unit);
+  const row={id,cat,actions:[],check:false,changed:false,status:'未盘',name:p.name+' '+(p.alias||'')};
   const add=(who,k,a,b)=>{
    const u=users[who%3];
-   row.actors.push(u);events.push({t:events.length,k,n:u,u,id,a,b});
+   const e={t:events.length,k,n:u,u,id,a,b};
+   // Independent expectations for this fixture's explicit actions.
+   const result=k==='标为待定'?'待定':['直接下一项','定稿后修改','确认不订'].includes(k)?'不订':'已订';
+   row.actions.push({e,result,changed:row.actions.length>0});events.push(e);
   };
   switch(i%7){
    case 0: break;
@@ -42,9 +46,14 @@ for(const scope of scopes)test('trace filters '+scope.join('+')+' · 432 combina
  for(const user of ['',...users])for(const status of statuses)for(const tab of [0,1,3])
  for(const query of ['','大葱','마늘','豆','콜라','不存在的商品']){
   const context={tab,status,user,query};
-  const all=expected.filter(r=>(!user||r.actors.includes(user))&&r.name.includes(query)&&
-   (!status||(status==='有变动'?r.changed:r.status===status))&&
-   (tab!==3||r.check)&&(tab!==1||r.actors.length));
+  const matchesAction=({e,result,changed})=>(!user||e.u===user)&&
+    (!status||(status==='有变动'?changed:result===status));
+  const all=expected.filter(r=>{
+   if(!r.name.includes(query))return false;
+   if(tab===1)return r.actions.some(matchesAction);
+   return (!user||r.actions.at(-1)?.e.u===user)&&
+     (!status||(status==='有变动'?r.changed:r.status===status))&&(tab!==3||r.check);
+  });
   const counts=[all.length,...scope.map(c=>all.filter(r=>r.cat===c).length)];
   for(const category of ['',...scope]){
    const result=filterTrace(d,Core,{...context,category});
@@ -52,7 +61,8 @@ for(const scope of scopes)test('trace filters '+scope.join('+')+' · 432 combina
    assert.deepEqual(result.rows.map(r=>r.p.id),ids,JSON.stringify({...context,category}));
    assert.equal(result.total,expected.length);
    assert.deepEqual(result.categories.map(a=>a[2]),scope.length>1?counts:[]);
-   if(tab===1)assert.deepEqual(result.timeline,events.filter(e=>ids.includes(e.id)&&(!user||e.u===user)).reverse());
+   if(tab===1)assert.deepEqual(result.timeline,all.filter(r=>ids.includes(r.id))
+     .flatMap(r=>r.actions.filter(matchesAction).map(a=>a.e)).reverse());
   }
   n++;
  }

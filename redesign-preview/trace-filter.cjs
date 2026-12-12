@@ -1,5 +1,6 @@
 'use strict';
 const { CATS, catOf } = require('./count-flow.cjs');
+const Result = require('./item-result.cjs');
 const { events, state } = require('./trace.cjs');
 
 const label = p => [p.name, p.alias].filter(Boolean).join(' · ');
@@ -12,13 +13,17 @@ function flagsFor(list, value) {
   return flags;
 }
 
-// All counts are distinct products, even if the timeline has several edits.
-// Scope comes from this snapshot, never from today's default or latest catalog.
+// Product and review tabs describe the selected snapshot. Timeline filters
+// describe each recorded action. Count distinct products in both cases.
+function ownerOf(d,id,list,value=state(d,id),status=Result.current(d,id)) {
+  const last=list.at(-1);
+  return status!=='未盘' && last?.b===value && last.u ? last : null;
+}
 function filterTrace(d, Core, { tab=0, category='', query='', user='', userName='', status='' }={}) {
   const all = events(d), by = new Map(), names = new Map(), counts = new Map();
   const term = query.trim().toLowerCase();
   const actor = e => !user || user === e.u;
-  const candidates = [], searched = new Set();
+  const candidates = [], searched = new Set(), matched = new Set();
   for (const e of all) if (e.id) {
     if (!by.has(e.id)) by.set(e.id, []);
     by.get(e.id).push(e);
@@ -32,12 +37,23 @@ function filterTrace(d, Core, { tab=0, category='', query='', user='', userName=
     searched.add(p.id);
     if (tab === 2) continue;
     const list = by.get(p.id) || [], value = state(d,p.id);
-    if ((user || tab === 1) && !list.some(actor)) continue;
-    const current = value.startsWith('待定') ? '待定' : /^\d/.test(value) ? '已订' : value;
-    if (status === '有变动' ? !(list.length>1 || list.some(e=>e.a!=='未盘')) : status && current !== status) continue;
+    const current = Result.current(d,p.id), owner = ownerOf(d,p.id,list,value,current);
+    const changed = (e,i) => i>0 || e.a!=='未盘';
+    if (tab===1) {
+      let found=false;
+      list.forEach((e,i)=>{
+        if(!actor(e))return;
+        if(status==='有变动' ? !changed(e,i) : status && Result.recorded(p,e.b)!==status)return;
+        matched.add(e);found=true;
+      });
+      if(!found)continue;
+    } else {
+      if(user && owner?.u!==user)continue;
+      if(status==='有变动' ? !list.some(changed) : status && status!==current)continue;
+    }
     const flags = tab === 3 ? flagsFor(list,value) : [];
     if (tab === 3 && !flags.length) continue;
-    candidates.push({p,cat,list,value,flags});
+    candidates.push({p,cat,list,value,flags,current,owner});
     counts.set(cat,counts.get(cat)+1);
   }
   const categories = tab === 2 || counts.size < 2 ? [] :
@@ -45,11 +61,10 @@ function filterTrace(d, Core, { tab=0, category='', query='', user='', userName=
   const selected = categories.some(([id])=>id===category) ? category : '';
   const rows = selected ? candidates.filter(r=>r.cat===selected) : candidates;
   const ids = new Set(rows.map(r=>r.p.id));
-  // Changing category never turns an order-wide event into a category-only one.
   const timeline = (tab === 1 || tab === 2) ? all.filter(e=>{
-    if (e.left) return (actor(e) || userName === e.from) && (!term || e.left.some(id=>searched.has(id)));
-    if (tab !== 1 || !actor(e)) return false;
-    return e.id ? ids.has(e.id) : !term && !status;
+    if (e.left) return (tab===2||!status) && (actor(e) || userName === e.from) && (!term || e.left.some(id=>searched.has(id)));
+    if (tab !== 1) return false;
+    return e.id ? ids.has(e.id)&&matched.has(e) : actor(e)&&!term&&!status;
   }).reverse() : [];
   return { categories, selected, rows, timeline, names, total:names.size, final:all.findLast(e=>e.k==='确认整单') };
 }
@@ -63,4 +78,4 @@ function firstSigner(versions) {
   }
   return '';
 }
-module.exports = { label, filterTrace, firstSigner };
+module.exports = { label, filterTrace, firstSigner, ownerOf };

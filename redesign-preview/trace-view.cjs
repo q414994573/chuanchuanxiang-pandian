@@ -1,6 +1,7 @@
 'use strict';
 const {events,state}=require('./trace.cjs');
-const {label,filterTrace,firstSigner}=require('./trace-filter.cjs');
+const Result=require('./item-result.cjs');
+const {label,filterTrace,firstSigner,ownerOf}=require('./trace-filter.cjs');
 const {textQuantity,historyHtml}=require('../cloud/core.cjs');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=t=>new Date(t).toLocaleTimeString('zh-CN',{timeZone:'Asia/Seoul',hour12:false});
@@ -9,11 +10,14 @@ function unpack(o){
  if(o.quantities)for(const p of d.catalog){
   const r=d.items[p.id],v=o.quantities[p.id];
   if(v==null)continue;
-  r.quantity=textQuantity(v);r.decision=v?'order':'skip';r.unit=o.units[p.id];
+  // Preserve an equivalent saved spelling (e.g. 1.50) for the trace comparison.
+  const same=v>0&&Result.current(d,p.id)==='已订'&&Math.round(Number(r.quantity)*1000)===v;
+  if(!same)r.quantity=textQuantity(v);
+  r.decision=v?'order':'skip';r.unit=o.units?.[p.id]||'';
  }
  return d;
 }
-module.exports=function open({api,peerApi,record,Core,trigger,archived=false,opened=null,canRestore=()=>false,restore}){
+module.exports=function open({api,peerApi,record,Core,trigger,archived=false,opened=null,subscribe,canRestore=()=>false,restore}){
  const modal=document.createElement('dialog');
  modal.className='ccx-trace';modal.setAttribute('aria-label','盘货轨迹');
  modal.innerHTML=`<header><button data-tr="back">‹ 返回</button><b>盘货轨迹</b><button data-tr="latest">当前单</button></header>
@@ -66,14 +70,15 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   return x;
  }
  async function showVersions(){
-  const token=++request,selected=d;
+  const token=++request;
   versions=[];versionId='';
   const meta=orderMeta();
   if(!meta||!meta.id){out.textContent='这份草稿还没有订单版本。';return;}
   out.textContent='正在读取订单版本…';
   try{
    const list=await api.history(meta.id,meta.revision??Number.MAX_SAFE_INTEGER);
-   if(token!==request||d!==selected||tab!==4)return;
+   // A draft save replaces the local object but does not change this order's versions.
+   if(token!==request||tab!==4||orderMeta()?.id!==meta.id)return;
    if(!list.length){out.textContent='暂无已提交的订单版本。';return;}
    versions=list;versionId=meta.id;
    const signer=firstSigner(list);if(signer)signers.set(meta.id,signer);
@@ -84,12 +89,13 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
    });
    out.innerHTML='<p>共 '+list.length+' 个版本 · 最新在前 · 韩国时间</p>'+historyHtml(d.catalog,labeled,canRestore(versionId)).replaceAll('data-cloud="restore"','data-tr="restore"');
   }catch{
-   if(token===request)out.innerHTML='<p>暂时读不到订单版本，请检查网络。</p><button data-tr="versions">重试</button>';
+   if(token===request&&tab===4&&orderMeta()?.id===meta.id)out.innerHTML='<p>暂时读不到订单版本，请检查网络。</p><button data-tr="versions">重试</button>';
   }
  }
  const overflow=document.body.style.overflow;
  document.body.style.overflow='hidden';document.body.append(modal);
- modal.onclose=()=>{request++;document.body.style.overflow=overflow;modal.remove();};
+ let unsubscribe;
+ modal.onclose=()=>{unsubscribe?.();request++;document.body.style.overflow=overflow;modal.remove();};
  // Safari may paint the first dialog button's focus ring even after a tap.
  // Keep native focus and restore its indicator before any keyboard navigation.
  if(trigger?.detail>0||trigger?.pointerType){
@@ -101,9 +107,16 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  }
  modal.showModal();
  const option=(x,v)=>`<option value="${esc(v)}">${esc(x)}</option>`;
+ function people(previous=''){
+  const opts=new Map(d?events(d).map(e=>[e.u,e.n]):[]);
+  // A truncated trace must not silently broaden a selected person's filter.
+  if(previous&&!opts.has(previous))opts.set(previous,person.selectedOptions[0]?.text||'已选人员');
+  person.innerHTML=option('全部人员','')+[...opts].map(([u,n])=>option(n,u)).join('');
+  person.value=previous;
+ }
  function select(){
   d=docs[picker.selectedIndex];expanded='';category='';$('main').scrollTop=0;search.value='';status.selectedIndex=0;
-  person.innerHTML=option('全部人员','')+[...new Map(events(d).map(e=>[e.u,e.n]))].map(([u,n])=>option(n,u)).join('');
+  people();
   draw();
  }
  function set(list){
@@ -127,14 +140,14 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   const hand=e=>`<section><b>${esc(e.from)} → ${esc(e.n)}</b><small>${esc(time(e.t))}</small><p>首次操作前还剩 ${e.left.length} 项（整单，含待定）</p>${e.left.map(id=>esc(names.get(id)||id)).join('、')}</section>`;
   const signer=d.status!=='reviewed'?(archived&&d===record?.draft?'已保留草稿':'盘货中'):
    final?.n?'定稿人 '+esc(final.n):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
-  const summary=`<p>整单 ${total} 样 · ${signer} · 韩国时间</p>${d.trace?.partial?'<p>部分早期记录未保留</p>':''}`;
+  const count=tab===2?'交接 '+timeline.length+' 次':tab===1?'当时操作 · '+filtered.length+' 样 · '+timeline.filter(e=>e.id).length+' 条商品记录':(person.value?'最后操作 · ':'')+'匹配 '+filtered.length+' 样';
+  const summary=`<p>${count} · 整单 ${total} 样 · ${signer} · 韩国时间</p>${d.trace?.partial?'<p>部分早期记录未保留</p>':''}`;
   let html='';
   if(tab===1||tab===2){
    html=timeline.map(e=>e.left?hand(e):`<section>${esc(names.get(e.id))}${event(e)}</section>`).join('');
-  }else for(const {p,list,value:v,flags} of filtered){
-   const last=list.at(-1);
-   const known=last&&last.b===v;
-   html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${expanded===p.id}"><strong>${esc(label(p))}</strong><b>${esc(v)}</b><span>${known?esc(last.n)+' · '+esc(last.k)+' · '+esc(time(last.t)):'操作人未记录'}</span><small>${list.length} 条 ${expanded===p.id?'⌃':'⌄'}</small></button>
+  }else for(const {p,list,value:v,flags,current,owner:last} of filtered){
+   const shown=current==='未盘'&&v!=='未盘'?'未盘 · 待核对':current==='待定'?'待定':v;
+   html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${expanded===p.id}"><strong>${esc(label(p))}</strong><b>${esc(shown)}</b><span>${last?esc(last.n)+' · '+esc(last.k)+' · '+esc(time(last.t)):'操作人未记录'}</span><small>${list.length} 条 ${expanded===p.id?'⌃':'⌄'}</small></button>
     ${tab===3?'<p>'+flags.join(' · ')+'</p>':''}
     ${expanded===p.id?(list.map(event).join('')||'<p>没有已保存的逐项记录</p>')+`<button data-tr="history" data-id="${esc(p.id)}">商品历史 ›</button>`:''}</section>`;
   }
@@ -168,8 +181,8 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
     if(o.orderStage!=='finalized')continue;
     const x=unpack(o),p=x.catalog.find(p=>p.id===id);
     if(!p||!Core.inScope(x,p))continue;
-    const last=events(x).findLast(e=>e.id===id),v=state(x,id);
-    rows.set(o.id,`<section><b>${esc(x.date)} · ${esc(v)}</b><p>最后操作 · ${last?.b===v?esc(last.n):'未记录'}</p></section>`);
+    const v=state(x,id),last=ownerOf(x,id,events(x).filter(e=>e.id===id),v);
+    rows.set(o.id,`<section><b>${esc(x.date)} · ${esc(v)}</b><p>最后操作 · ${last?esc(last.n):'未记录'}</p></section>`);
    }
    cursor=page.cursor;
    out.innerHTML=title+([...rows.values()].join('')||'暂无记录')+(page.hasMore?'<button data-tr="more">加载更早订单</button>':'');
@@ -206,4 +219,14 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   const x=fromOrder(opened);date.value=x.date;set([x]);
  }else if(record?.draft){date.value=record.draft.date;set([record.draft]);}
  else load(true);
+ unsubscribe=subscribe?.(next=>{
+  if(!modal.open||archived||!d||d!==record?.draft||!next?.draft||
+      next.orderId!==record.orderId||next.draft.id!==d.id||
+      !(next.revision>record.revision))return;
+  const versionsChanged=next.stage==='finalized'||next.stage!==record.stage;
+  docs[picker.selectedIndex]=d=next.draft;record=next;
+  picker.selectedOptions[0].textContent=(d.status==='reviewed'?'已定稿':'盘货中')+(docs.length>1?' · 第'+(picker.selectedIndex+1)+'单':'');
+  people(person.value);
+  if(!historyId&&(tab!==4||versionsChanged))draw();
+ });
 };

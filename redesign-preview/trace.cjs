@@ -1,5 +1,5 @@
 'use strict';
-const {progressSeen}=require('./count-flow.cjs');
+const {complete}=require('./item-result.cjs');
 const state=(d,id)=>{
  const r=d.items[id];
  return (d.deferred?.[id]?'待定':'')+(r.decision==='skip'?'不订':r.quantity?r.quantity+r.unit:'未盘');
@@ -26,7 +26,7 @@ function record(before,d,Core,uid,name,kind='save',local=null){
   }
   const last=old.findLast(e=>e.id&&e.k!=='定稿后修改');
   if(kind==='save'&&add.length&&last&&last.u!==uid){
-   const left=before.catalog.filter(p=>Core.inScope(before,p)&&!progressSeen(before,p.id)).map(p=>p.id);
+   const left=before.catalog.filter(p=>Core.inScope(before,p)&&!complete(before,p.id)).map(p=>p.id);
    add.unshift({k:'换人操作',t,u:uid,n:name,from:last.n,left});
   }
  }else push(kind==='reopen'?'重新打开':'确认整单');
