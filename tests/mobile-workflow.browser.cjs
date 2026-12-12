@@ -104,6 +104,31 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
    });
    // Reset after the baseline failure so the second defect is independently observable.
    await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
+   if(!baseline)await runCase(prefix+' supplier buttons distinguish press, expanded preview and disabled state',async()=>{
+    const buttons=page.locator('.order-actions button');
+    const colors=()=>buttons.evaluateAll(nodes=>nodes.map(el=>{
+     const s=getComputedStyle(el);
+     return [s.backgroundColor,s.color,s.borderTopColor,s.opacity];
+    }));
+    const normal=['rgb(255, 255, 255)','rgb(28, 25, 23)','rgb(228, 221, 216)','1'];
+    const active=['rgb(253, 236, 239)','rgb(187, 24, 39)','rgb(187, 24, 39)','1'];
+    const idle=[normal,normal,normal];
+    assert.deepEqual(await colors(),idle);
+    for(let i=0;i<3;i++){
+     const b=buttons.nth(i);await b.scrollIntoViewIfNeeded();const box=await b.boundingBox();
+     await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+     try{const expected=idle.slice();expected[i]=active;assert.deepEqual(await colors(),expected);}
+     finally{await page.mouse.move(1,1);await page.mouse.up();}
+     assert.deepEqual(await colors(),idle);
+    }
+    await buttons.nth(2).tap();await settle(page);
+    assert.deepEqual(await colors(),[normal,normal,active]);
+    await page.locator('[data-act="export-close"]').tap();await settle(page);
+    assert.deepEqual(await colors(),idle);
+    await buttons.evaluateAll(nodes=>nodes.forEach(b=>b.disabled=true));
+    assert.deepEqual(await colors(),idle.map(c=>[...c.slice(0,3),'0.5']));
+   });
+   await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
    await runCase(prefix+' preview follows supplier switch and copy/share',async()=>{
     await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await page.locator('[data-act="preview"]').click();await settle(page);
     const before=await page.locator('textarea[readonly]').inputValue();
