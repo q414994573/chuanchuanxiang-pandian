@@ -34,6 +34,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   },error);
  }
  async function start(candidate,expectedId=null){
+  candidate=C.clone(candidate);delete candidate.trace;delete candidate.traceHints;
   valid(candidate);if(candidate.status!=='draft')throw Error('新盘货必须是草稿');
   const mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
@@ -49,6 +50,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   });
  }
  async function newBlank(candidate,base){
+  candidate=C.clone(candidate);delete candidate.trace;delete candidate.traceHints;
   valid(candidate);if(candidate.status!=='draft'||candidate.id===base.localId)throw Error('新盘货编号不正确');
   const mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
@@ -74,6 +76,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    if(!current||current.stage!=='draft'||current.localId!==base.localId)throw Shared.failure('当前盘货已定稿或已更换，本机修改已保留');
    const merged=valid(Shared.merge(base.draft,local,current.draft));
    if(Shared.signature(merged)===Shared.signature(current.draft))return current;
+   Shared.trace.record(current.draft,merged,Core,uid,name,'save',local);
    const data={body:JSON.stringify(merged),date:merged.date,...metadata(current.revision+1,mutationId)};
    tx.update(head,data);
    // runTransaction resolves only after this version is committed. A separate
@@ -84,6 +87,9 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   });
  }
  async function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId){
+   reviewed=C.clone(reviewed);
+   Shared.trace.record(current.draft,reviewed,Core,uid,name,previous?.orderStage==='finalized'?'amend':'finalize');
+   payload={...payload,snapshot:JSON.stringify(reviewed)};
    const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:previous?.orderStage==='finalized'?(previous.stockEdits||''):'',stockUnits:previous?.orderStage==='finalized'?(previous.stockUnits||{}):{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
    const change={stage:'finalized',body:JSON.stringify(reviewed),...metadata(current.revision+1,mutationId)};
    if(approve&&!test)await approve({stage:change.stage,body:change.body,localId:current.localId,revision:change.revision,mutationId,date:data.date,snapshot:data.snapshot,units:data.units,quantities:data.quantities});
@@ -145,6 +151,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    const draft=C.clone(current.draft);draft.status='draft';draft.reviewedAt=null;
    const data={...snap.data(),orderStage:'pending',...metadata(snap.data().revision+1,mutationId)};
    tx.update(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
+   Shared.trace.record(current.draft,draft,Core,uid,name,'reopen');
    const change={stage:'draft',body:JSON.stringify(draft),...metadata(current.revision+1,mutationId)};
    tx.update(head,change);return {...current,...change,draft,updatedAt:null};
   });

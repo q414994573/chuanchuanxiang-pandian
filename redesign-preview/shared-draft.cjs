@@ -30,10 +30,13 @@ function merge(base,local,remote){
   }
  }
  if(conflicts.length)throw failure('多人修改了同一格，自动保存已暂停；本机输入仍保留',conflicts);
+ for(const [id,h] of Object.entries(local.traceHints||{})){
+  if(next.items[id]?.decision==='skip'&&remote.items[id]?.decision!=='skip')(next.traceHints??={})[id]=h;
+ }
  next.seq=Math.max(local.seq,remote.seq);next.contentVersion=Math.max(local.contentVersion,remote.contentVersion);
  next.log=[...new Map([...remote.log,...local.log].map(x=>[JSON.stringify(x),x])).values()].slice(-1000);
  next.savedAt=local.savedAt;return next;
 }
 function copyValue(x){return x===undefined?undefined:copy(x);}
 function signature(d){if(!d)return '';return JSON.stringify([d.id,d.date,d.scope||null,d.status,d.items,d.seen||{},d.stockText||{},d.ackWrong||{},d.deferred||{}]);}
-module.exports={merge,signature,failure};
+module.exports={trace:require("./trace.cjs"),merge,signature,failure};
