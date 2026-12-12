@@ -13,7 +13,7 @@ function unpack(o){
  }
  return d;
 }
-module.exports=function open({api,peerApi,record,Core,archived=false,opened=null,canRestore=()=>false,restore}){
+module.exports=function open({api,peerApi,record,Core,trigger,archived=false,opened=null,canRestore=()=>false,restore}){
  const modal=document.createElement('dialog');
  modal.className='ccx-trace';modal.setAttribute('aria-label','盘货轨迹');
  modal.innerHTML=`<header><button data-tr="back">‹ 返回</button><b>盘货轨迹</b><button data-tr="latest">当前单</button></header>
@@ -56,6 +56,15 @@ module.exports=function open({api,peerApi,record,Core,archived=false,opened=null
  const overflow=document.body.style.overflow;
  document.body.style.overflow='hidden';document.body.append(modal);
  modal.onclose=()=>{request++;document.body.style.overflow=overflow;modal.remove();};
+ // Safari may paint the first dialog button's focus ring even after a tap.
+ // Keep native focus and restore its indicator before any keyboard navigation.
+ if(trigger?.detail>0||trigger?.pointerType){
+  const backButton=$('[data-tr="back"]');
+  backButton.style.outline='none';
+  const restoreRing=()=>backButton.style.removeProperty('outline');
+  modal.addEventListener('keydown',restoreRing,{once:true,capture:true});
+  backButton.addEventListener('blur',restoreRing,{once:true});
+ }
  modal.showModal();
  const option=(x,v)=>`<option value="${esc(v)}">${esc(x)}</option>`;
  function select(){

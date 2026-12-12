@@ -2618,7 +2618,7 @@ document.body.addEventListener('click',async e=>{
  if((act==='trace-open'||act==='trace-archive')&&user&&member&&peerEnabled&&!sample){
   const opened=order,epoch=sessionEpoch;
   const canRestore=id=>!!(opened&&opened===order&&order.id===id&&epoch===sessionEpoch&&canCount()&&!sample&&!historicalShopOrder()&&order.orderStage!=='finalized'&&!orderFlight&&!orderStageWriting);
-  Shared.trace.open({api,peerApi,opened:act==='trace-open'?opened:null,canRestore,restore:(id,v)=>{
+  Shared.trace.open({api,peerApi,trigger:e,opened:act==='trace-open'?opened:null,canRestore,restore:(id,v)=>{
    if(!canRestore(id))throw Error('订单状态已变化，请重新打开订单。');
    restoreVersion(v);
   },record:act==='trace-archive'?peerArchiveDetail:peerLatest||peerBase,Core:Core(),archived:act==='trace-archive'});return;

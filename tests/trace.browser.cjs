@@ -24,8 +24,17 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
     if(id==='current')return new Promise(resolve=>window.resume=()=>resolve([{...version,updatedByName:'延迟返回'}]));
     return [{...version,revision:2,updatedByName:'于姐',quantities:{'kr:3':3000}},version];
    }};
-   T.open({Core,record:{draft:d,orderId:'current'},api:demo});
+   const opener=document.createElement('button');opener.textContent='盘货轨迹';document.body.append(opener);
+   opener.onclick=trigger=>T.open({Core,record:{draft:d,orderId:'current'},api:demo,trigger});
   },d);
+  const opener=page.locator('body > button'),back=page.locator('[data-tr=back]');
+  await opener.tap();
+  const ring=()=>back.evaluate(el=>getComputedStyle(el).outlineStyle);
+  assert.equal(await ring(),'none');
+  await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');
+  assert(await back.evaluate(el=>el===document.activeElement));assert.notEqual(await ring(),'none');
+  await page.keyboard.press('Escape');await page.waitForSelector('dialog',{state:'detached'});
+  await opener.focus();await page.keyboard.press('Enter');assert.notEqual(await ring(),'none');
   const content=()=>page.locator('article').innerText();
   assert.match(await content(),/定稿人 老板娘/);
   await page.fill('input[type=search]','大葱');assert.match(await content(),/于姐 · 直接下一项/);
