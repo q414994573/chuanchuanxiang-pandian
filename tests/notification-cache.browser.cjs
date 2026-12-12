@@ -41,6 +41,7 @@ self.fetch = async (url, options) => {
   return new Response(null, {status:204});
 };
 add('message', event => event.waitUntil((async () => {
+  if(event.data==='ccx-shell-status')return;
   try {
     const {full, payload} = event.data;
     fixture.full = full;
@@ -58,7 +59,8 @@ add('message', event => event.waitUntil((async () => {
   res.setHeader('Cache-Control', 'no-store');
   if (url.pathname === '/sw.js') {
    res.setHeader('Content-Type', 'application/javascript');
-   res.end(instrument + '\n' + source + '\n// fixture version ' + Number(url.searchParams.get('v')));
+   const script=url.searchParams.get('v')==='3'?source.replace(/("index.html":")[a-f0-9]{64}/,(_,head)=>head+'0'.repeat(64)):source;
+   res.end(instrument + '\n' + script + '\n// fixture version ' + Number(url.searchParams.get('v')));
   } else if (assets.has(url.pathname)) {
    res.end(fs.readFileSync(assets.get(url.pathname)));
   } else if (url.pathname === '/') {
@@ -135,6 +137,22 @@ add('message', event => event.waitUntil((async () => {
    assert.deepEqual(r.shown,['count-fixture/third']);
    assert.equal(r.stages.filter(s => s === 'duplicate').length,2);
   });
+  await check('invalid new build cannot replace the active shell or disrupt push',async()=>{
+   await assert.rejects(activate(3),/worker became redundant/);
+   const active=await page.evaluate(async()=>{
+    const registration=await navigator.serviceWorker.getRegistration();
+    const channel=new MessageChannel();
+    const status=await new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>reject(Error('cache status timeout')),5000);
+     channel.port1.onmessage=event=>{clearTimeout(timer);resolve(event.data);};
+     registration.active.postMessage('ccx-shell-status',[channel.port2]);
+    });
+    return {url:registration.active.scriptURL,status};
+   });
+   assert.match(active.url,/sw.js\?v=2$/);
+   assert.equal(active.status.ok,true);
+   assert.deepEqual((await push('fourth')).shown,['count-fixture/third','count-fixture/fourth']);
+  });
  } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
@@ -144,7 +162,7 @@ add('message', event => event.waitUntil((async () => {
   fs.writeFileSync(path.join(output,'notification-cache-report.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify(report));
  }
- assert.equal(report.passed,3);
+ assert.equal(report.passed,4);
  assert.equal(report.failed,0);
  assert.deepEqual(report.errors,[]);
 })().catch(err => { console.error(err); process.exitCode=1; });
