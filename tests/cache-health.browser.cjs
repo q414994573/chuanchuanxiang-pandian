@@ -1,0 +1,63 @@
+// Exercise the real status handler and the built service worker on loopback.
+// Never register a worker on a shop URL or use a signed-in browser profile.
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),http=require('node:http'),path=require('node:path');
+const pw=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
+const engine=process.env.CCX_BROWSER_ENGINE||'chromium';
+const root=path.resolve(__dirname,'..');
+const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+const src=read('redesign-preview/preview.js');
+const start=src.indexOf('function checkOfflineShell('),end=src.indexOf("document.addEventListener('input',",start);
+assert(start>0&&end>start);
+const code=src.slice(start,end);
+const worker=read('ordering/phone-service.js');
+const manifest=JSON.parse(worker.match(/const shellManifest=(.*);/)[1]);
+const fixture='<details id="ccx-health"><summary>检查</summary><p id="cache-health"></p></details>';
+const assets=new Map(Object.keys(manifest.digests).map(p=>{
+ const u=new URL(p,'http://localhost/ordering/index.html');
+ return [u.pathname+u.search,path.join(root,u.pathname)];
+}));
+const server=http.createServer((req,res)=>{
+ if(req.url==='/ordering/check.html'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(fixture);}
+ if(req.url==='/ordering/phone-service.js'){res.setHeader('Content-Type','application/javascript');return res.end(worker);}
+ if(assets.has(req.url))return res.end(fs.readFileSync(assets.get(req.url)));
+ res.writeHead(404);res.end();
+});
+(async()=>{
+ const browser=await pw[engine].launch({headless:true}),cases=[],errors=[];
+ try{
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const page=await browser.newPage();
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:'+server.address().port+'/ordering/check.html');
+  await page.addScriptTag({content:code});
+  async function check(){
+   await page.click('summary');
+   await page.waitForFunction(()=>document.querySelector('#cache-health').textContent.includes('资源完整'),null,{timeout:12000});
+   const text=await page.locator('#cache-health').innerText();
+   assert(text.includes(manifest.version));
+   assert(await page.locator('[data-storage-estimate]').count()<=1);
+   return text;
+  }
+  await page.evaluate(async()=>{await navigator.serviceWorker.register('./phone-service.js');await navigator.serviceWorker.ready;});
+  const first=await check();
+  if(!await page.evaluate(()=>!!navigator.serviceWorker.controller))assert.match(first,/重开后生效/);
+  cases.push('first visit with newly activated worker');
+  await page.click('summary');await check();
+  await page.waitForFunction(async()=>!navigator.storage?.estimate||!(await navigator.storage.estimate()).quota||
+   document.querySelectorAll('[data-storage-estimate]').length===1);
+  cases.push('one estimate after reopening');
+  await page.reload();await page.addScriptTag({content:code});
+  assert(await page.evaluate(()=>!!navigator.serviceWorker.controller));
+  assert.doesNotMatch(await check(),/重开后生效/);
+  cases.push('controlled page');
+  assert.deepEqual(errors,[]);
+  const report={engine,browserVersion:browser.version(),passed:cases.length,failed:0,cases,errors};
+  if(process.env.CCX_BROWSER_OUTPUT){
+   fs.mkdirSync(process.env.CCX_BROWSER_OUTPUT,{recursive:true});
+   fs.writeFileSync(path.join(process.env.CCX_BROWSER_OUTPUT,'cache-health-report.json'),JSON.stringify(report,null,2));
+  }
+  console.log(JSON.stringify(report));
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
