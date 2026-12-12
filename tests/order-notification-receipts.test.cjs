@@ -6,8 +6,9 @@ const t0 = Date.UTC(2026, 11, 10, 15, 19, 28, 627);
 const day = 86400000;
 
 async function fixture(t) {
-  const { startReceipt, orderReceipt } = await import('../notifications/order-receipts.mjs');
+  const { startReceipt, orderReceipt, pruneReceipts } = await import('../notifications/order-receipts.mjs');
   const sql = new DatabaseSync(':memory:');
+  sql.exec(require('node:fs').readFileSync(require.resolve('../notifications/schema.sql'),'utf8'));
   t.after(() => sql.close());
   t.mock.timers.enable({ apis: ['Date'], now: t0 });
   function statement(query, values = []) {
@@ -22,7 +23,7 @@ async function fixture(t) {
   const row = ticket => sql.prepare('SELECT * FROM order_receipts WHERE id=?').get(ticket.id);
   const report = (ticket, stage, listed) =>
     orderReceipt({ json: async () => ({ ...ticket, stage, listed }) }, db, status => status);
-  return { start, row, report, advance: ms => t.mock.timers.tick(ms) };
+  return { start, row, report, prune:()=>pruneReceipts(db), advance: ms => t.mock.timers.tick(ms) };
 }
 
 test('an attempt without a handset receipt leaves receive, display and click unknown', async t => {
@@ -99,7 +100,7 @@ test('unknown list result values cannot turn a device with no evidence into a co
   assert.equal(f.row(a).received, null);
 });
 
-test('the two-day receipt cutoff and seven-day lazy removal are different boundaries', async t => {
+test('the two-day receipt cutoff and seven-day scheduled removal are different boundaries', async t => {
   const f = await fixture(t), a = await f.start();
   f.advance(2 * day - 1);
   assert.equal(await f.report(a, 'received'), 204);
@@ -111,6 +112,8 @@ test('the two-day receipt cutoff and seven-day lazy removal are different bounda
   assert.ok(f.row(a));
   f.advance(1);
   await f.start();
+  assert.ok(f.row(a));
+  await f.prune();
   assert.equal(f.row(a), undefined);
   assert.ok(f.row(newer));
 });

@@ -38,7 +38,17 @@
    if(bounds.height>0)bottom=Math.min(bottom,bounds.top);
   }
   const target=Math.max(top,Math.min(position.top,bottom-rect.height));
-  window.scrollBy(0,rect.top-target);
+  const root=document.scrollingElement;
+  const delta=rect.top-target;
+  // Reserve only the missing scroll distance when the keyboard spacer disappears.
+  if(root&&delta>0){
+   const missing=Math.ceil(root.scrollTop+delta-root.scrollHeight+root.clientHeight);
+   if(missing>0&&missing<innerHeight){
+    const pad=document.createElement('div');pad.dataset.foldSpace='';pad.style.height=missing+'px';
+    pad.setAttribute('aria-hidden','true');app.appendChild(pad);
+   }
+  }
+  window.scrollBy(0,delta);
  }
  function update(){
   frame=0;

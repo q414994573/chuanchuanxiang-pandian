@@ -2,14 +2,15 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),pw=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
 (async()=>{
+const manifest=JSON.parse(fs.readFileSync('ordering/phone-service.js','utf8').match(/const shellManifest=(.*);/)[1]);
+const shell='ccx-ordering-opening-'+manifest.version,count=Object.keys(manifest.digests).length;
 let denyHTML=false;const server=http.createServer(async(req,res)=>{
  const f=new URL(req.url,'http://localhost').pathname.replace(/^\//,'').replace(/\/$/,'/index.html');
  const disk=path.join(root,f);
- if(f==='ordering/index.html'&&denyHTML){res.statusCode=503;return res.end('network unavailable');}
+ if(denyHTML&&f!=='ordering/phone-service.js'){res.statusCode=503;return res.end('network unavailable');}
  if(f==='ordering/index.html')res.setHeader('Cache-Control','no-store');
  if(f==='ordering/index.html')await new Promise(r=>setTimeout(r,850));
  if(f.endsWith('preview.bundle.js'))await new Promise(r=>setTimeout(r,2400));
- if(f.endsWith('.js')&&!['ordering/phone-service.js','ordering/install.js'].includes(f)){res.setHeader('Content-Type','application/javascript');return res.end('');}
  if(!disk.startsWith(root+'/')||!fs.existsSync(disk)||!fs.statSync(disk).isFile()){res.statusCode=404;return res.end();}
  res.setHeader('Content-Type',({html:'text/html',png:'image/png',css:'text/css',js:'application/javascript',webmanifest:'application/manifest+json'})[f.split('.').pop()]||'application/json');
  res.end(fs.readFileSync(disk));
@@ -23,22 +24,24 @@ try{for(const [engine,width,height] of [['webkit',393,852],['webkit',440,956],['
  await page.goto(url,{waitUntil:'commit'});await page.waitForFunction(()=>window.trace?.some(x=>x[1]>.4&&x[1]<.95&&x[2]),{},{timeout:12000});
  const rows=await page.evaluate(()=>window.trace);assert(rows.some(x=>x[1]<.15&&x[2]));assert(rows.some(x=>x[1]>.15&&x[1]<.4&&x[2]));
  await page.evaluate(()=>navigator.serviceWorker.ready);let keys=[];
- const inventory=()=>page.evaluate(async()=>{const native=await(await caches.open('ccx-ordering-opening-stamp1')).keys();if(native.length===3)return native.map(k=>k.url);
- const db=await new Promise((res,rej)=>{const r=indexedDB.open('ccx-ordering-opening',1);r.onupgradeneeded=()=>r.result.createObjectStore('assets');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+ const inventory=()=>page.evaluate(async({shell,count})=>{const native=await(await caches.open(shell)).keys();if(native.length===count)return native.map(k=>k.url);
+ const db=await new Promise((res,rej)=>{const r=indexedDB.open(shell,1);r.onupgradeneeded=()=>r.result.createObjectStore('assets');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
  try{return await new Promise(res=>{const r=db.transaction('assets').objectStore('assets').getAllKeys();r.onsuccess=()=>res(r.result);});}finally{db.close();}
- });
- for(let n=0;n<120;n++){keys=await inventory();if(keys.length===3)break;await page.waitForTimeout(100);}
- assert.equal(keys.length,3,JSON.stringify(keys));await page.waitForTimeout(200);
+ },{shell,count});
+ for(let n=0;n<120;n++){keys=await inventory();if(keys.length===count)break;await page.waitForTimeout(100);}
+ assert.equal(keys.length,count,JSON.stringify(keys));await page.waitForTimeout(200);
  const nav=await page.evaluate(()=>performance.getEntriesByType('navigation')[0].toJSON());
  console.log(JSON.stringify({engine,width,height,run,firstRedFrameMs:Math.round(rows[0][0]),responseMs:Math.round(nav.responseStart),worker:nav.workerStart}));
  if(run==='relaunch'){
+
  const visual=await page.evaluate(()=>{const el=document.querySelector('#ccx-welcome');const b=document.createElement('button');b.id='press-probe';b.style.cssText='position:fixed;left:10px;top:200px;z-index:999';b.textContent='test';b.onclick=()=>b.dataset.ok='yes';document.body.append(b);
  return {duration:el&&getComputedStyle(el).animationDuration,mark:el&&getComputedStyle(document.body,'::before').opacity};
  });
  assert.equal(visual.duration,'1s');assert.equal(+visual.mark,0);
  await page.waitForFunction(()=>{const e=document.querySelector('#ccx-welcome');return e?.style.pointerEvents==='none';});
  await page.locator('#press-probe').click({timeout:1200});assert.equal(await page.locator('#press-probe').getAttribute('data-ok'),'yes');
- assert(await page.evaluate(()=>!!navigator.serviceWorker.controller));const names=await inventory();assert.equal(names.length,3);}
+ await page.waitForFunction(()=>document.querySelector('#app').innerText.includes('请登录'),null,{timeout:10000});
+ assert(await page.evaluate(()=>!!navigator.serviceWorker.controller));const names=await inventory();assert.equal(names.length,count);}
  }finally{await ctx.close();}
  }fs.rmSync(dir,{recursive:true,force:true});
 }}finally{server.close();}

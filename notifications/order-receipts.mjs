@@ -1,17 +1,10 @@
-const createTable = `CREATE TABLE IF NOT EXISTS order_receipts (
-  id TEXT PRIMARY KEY, event TEXT NOT NULL, uid TEXT NOT NULL, provider TEXT NOT NULL,
-  started INTEGER NOT NULL, token_hash TEXT NOT NULL, upstream INTEGER,
-  received INTEGER, display TEXT, listed TEXT, seen INTEGER, duplicate INTEGER
-)`;
 const day=86400000;
 async function hash(token){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
 export async function startReceipt(db,item){
-  await db.prepare(createTable).run();
   const id=crypto.randomUUID(),token=crypto.randomUUID(),now=Date.now();
-  await db.prepare('DELETE FROM order_receipts WHERE started<?').bind(now-7*day).run();
   await db.prepare('INSERT INTO order_receipts(id,event,uid,provider,started,token_hash) VALUES(?,?,?,?,?,?)')
     .bind(id,item.event,item.uid,new URL(item.endpoint).hostname,now,await hash(token)).run();
   return {id,token};
@@ -36,4 +29,11 @@ export async function orderReceipt(req,db,reply){
   const result=await db.prepare('UPDATE order_receipts SET '+change+' WHERE id=? AND token_hash=? AND started>?')
     .bind(...params,data.id,await hash(data.token),now-2*day).run();
   return reply(result.meta.changes?204:404);
+}
+
+// Run after the delivery scan, outside the customer request path.
+export async function pruneReceipts(db,now=Date.now()){
+ const cutoff=now-7*day;
+ await db.prepare('DELETE FROM order_receipts WHERE started<?').bind(cutoff).run();
+ await db.prepare('DELETE FROM phone_tests WHERE started<?').bind(cutoff).run();
 }

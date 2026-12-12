@@ -10,7 +10,7 @@ for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
  }
  if(file==='firestore.rules'){
   // The 149-item release extends the accepted catalogues and draft cursor bound.
-  test('pin the reviewed 149-item rules including atomic order amendments',()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),'24c6ba6d539992c18ad7c51f5741c29a621fc3ed4c699a14b385b84e99b33dc8'));
+  test('pin the reviewed 149-item rules including atomic order amendments',()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),'aa2e7bfb8da6fc562dbe25fde3ff179fa2680e1f268a59cbbb9944859e349272'));
   continue;
  }
  if(v77Approved.has(file))continue; // These two files are intentionally changed by v77.

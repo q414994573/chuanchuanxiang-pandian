@@ -282,7 +282,7 @@ for(const failure of ['network','json','http','shape']){
    await h.run('boot()');
    assert.equal(h.run('releaseLocked'),production);
    assert.equal(h.saved.get(h.run('KEY')),h.run('envelope'));
-   if(production){assert.equal(h.run('draft'),null);assert.equal(requests.length,1);assert.match(h.run('app.innerHTML'),/正式入口准备中/);}
+   if(production){assert.equal(h.run('draft'),null);assert.equal(requests.length,1);assert.match(h.run('app.innerHTML'),/暂时无法连接川川香/);}
    else{
     assert.equal(h.run(`draft.items['cn:9'].quantity`),'12');assert.equal(h.run(`draft.items['kr:3'].stock`),'0');
     assert.match(h.run('backupMessage()'),/配置加载失败.*暂未备份/);
@@ -959,4 +959,31 @@ test('shared login lists three distinct handles and onboarding describes the sha
  for(const pair of ['大伟 dawei','老板娘 laobanniang','于姐 yujie'])assert.ok(login.includes(pair));
  const overview=h.run('countHtml()');
  assert.doesNotMatch(overview+login,/两个账号|双方当前盘货/);
+});
+
+function draftPhone(){
+ const h=harness(true);
+ h.run(`peerEnabled=true;backupUid='first';user={uid:'first'};peerBase={localId:draft.id,stage:'draft',revision:1,draft:C.clone(draft)};saveLocalEnvelope();loadLocal();`);
+ return h;
+}
+test('offline requires matching saved account and intact draft',()=>{
+ const h=draftPhone();
+ assert.equal(h.run("openLocalOnly({uid:'second'})"),false);
+ assert.equal(h.run("openLocalOnly(user)"),true);
+ assert.match(h.run("localOnlyHtml()"),/仅保存到本机/);
+ assert.equal(h.run("draft.catalog[0].alias='invalid';openLocalOnly(user)"),false);
+});
+test('switching accounts preserves original local edits without importing them',()=>{
+ const h=draftPhone();
+ assert.equal(h.run("selectLocalAccount('second');draft"),null);
+ assert.equal(h.run("selectLocalAccount('first');openLocalOnly(user)"),true);
+});
+for(const [answer,expected] of [['1','2'],['2','3'],[null,'2']])test('same product conflict '+answer,()=>{
+ const h=draftPhone();
+ h.ctx.prompt=()=>answer;
+ h.run(`globalThis.pid=draft.catalog[0].id;peerLatest=C.clone(peerBase);peerLatest.revision++;
+ Core().edit(draft,pid,'quantity','2');Core().edit(peerLatest.draft,pid,'quantity','3');
+ cloudConflict=true;resolveCells()`);
+ assert.equal(h.run('draft.items[pid].quantity'),expected);
+ assert.equal(h.run('cloudConflict'),answer===null);
 });

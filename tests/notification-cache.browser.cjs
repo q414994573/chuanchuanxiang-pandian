@@ -12,7 +12,11 @@ const engine = process.env.CCX_BROWSER_ENGINE || 'chromium';
 const output = process.env.CCX_BROWSER_OUTPUT || '/tmp/ccx-notification-cache';
 const source = fs.readFileSync(require.resolve('../ordering/phone-service.js'), 'utf8');
 
+const assets=new Map(Object.keys(JSON.parse(source.match(/const shellManifest=(.*);/)[1]).digests)
+ .map(p=>[new URL(p,'http://localhost/').pathname,path.join(__dirname,'../ordering',p.split('?')[0])]));
 const instrument = `
+// Only the isolated push fixture swaps workers immediately.
+self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
 const fixture = { full:false, shown:[], stages:[] };
 const add = self.addEventListener.bind(self);
 let handlePush;
@@ -29,7 +33,9 @@ Object.defineProperties(self.registration, {
   showNotification: { value:async (_title, options) => { fixture.shown.push(options.tag); } },
   getNotifications: { value:async ({tag}) => fixture.shown.filter(t => t === tag).map(t => ({tag:t})) }
 });
+const nativeFetch=self.fetch.bind(self);
 self.fetch = async (url, options) => {
+  if (typeof url==='string' && new URL(url).origin===location.origin && options?.method!=='POST' && new URL(url).pathname!=='/order-receipt')return nativeFetch(url,options);
   if (new URL(url).pathname !== '/order-receipt') throw Error('unexpected request');
   fixture.stages.push(JSON.parse(options.body).stage);
   return new Response(null, {status:204});
@@ -53,6 +59,8 @@ add('message', event => event.waitUntil((async () => {
   if (url.pathname === '/sw.js') {
    res.setHeader('Content-Type', 'application/javascript');
    res.end(instrument + '\n' + source + '\n// fixture version ' + Number(url.searchParams.get('v')));
+  } else if (assets.has(url.pathname)) {
+   res.end(fs.readFileSync(assets.get(url.pathname)));
   } else if (url.pathname === '/') {
    res.setHeader('Content-Type', 'text/html');
    res.end('<!doctype html><title>Isolated notification cache fixture</title>');

@@ -2,7 +2,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Apple SD Gothic Neo",sans-serif}
 button,input{font:inherit}
-button{cursor:pointer}
+button{cursor:pointer;color:var(--ink)}
 img{max-width:100%}
 .banner{position:sticky;top:0;z-index:40;background:var(--red);color:#fff;text-align:center;padding:calc(7px + var(--safe-top)) 12px 8px;font-size:16px;font-weight:800}
 .banner small{display:block;margin-top:2px;font-size:12px;font-weight:500}
@@ -202,7 +202,7 @@ body.order-search.key-open #app{padding-bottom:calc(430px + env(safe-area-inset-
 body.order-search.text-mode #app{padding-bottom:calc(52vh + env(safe-area-inset-bottom))}
 body.order-search:has(#find:focus) #app{padding-bottom:calc(100vh + env(safe-area-inset-bottom))}
 .order-search-page{min-height:calc(100vh - 28px);min-height:calc(100dvh - 28px)}
-.search-hub-bar{top:0;background:#fff;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:7px;border-bottom:1px solid #f0ece9}
+.search-hub-bar{top:0;background:linear-gradient(to bottom,var(--red) 0,var(--red) var(--safe-top),#fff var(--safe-top),#fff 100%);padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:7px;border-bottom:1px solid #f0ece9}
 .bar .search-hub-header{gap:5px;margin:0 0 6px}
 .search-hub-header .find{border:0;border-radius:24px;background:#f4f3f2;padding-left:14px;font-size:16px}
 .search-back,.search-submit{flex:none;min-height:44px;border:0;background:transparent;padding:4px;color:var(--ink)}
@@ -221,7 +221,7 @@ body.order-search .pad{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bo
 .search-hot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:4px}
 .search-hot-card{display:flex;align-items:flex-start;gap:7px;min-width:0;min-height:90px;padding:10px 3px;border:0;border-bottom:1px solid #f4f1ee;background:#fff;color:var(--ink);text-align:left;border-radius:7px}
 .search-hot-card:active,.history-chip:active{background:#fceff0}
-.hot-rank{flex:none;min-width:16px;padding-top:1px;color:#8b817c;font-size:15px;font-weight:800}
+.hot-rank{flex:none;min-width:16px;padding-top:1px;color:#6e6560;font-size:15px;font-weight:800}
 .hot-rank.leading{color:var(--red)}
 .hot-product{display:block;min-width:0;overflow-wrap:anywhere}
 .hot-product>b{display:block;font-size:14px;line-height:1.35;font-weight:750}
@@ -249,7 +249,6 @@ body::before{content:"";display:block;position:fixed;left:50%;top:50%;transform:
 body.key-open::before,body.text-mode::before,body.order-search::before{display:none}
 
 /* Keep the standalone status area red, including the separate search screen. */
-.search-hub-bar{background:linear-gradient(to bottom,var(--red) 0,var(--red) var(--safe-top),#fff var(--safe-top),#fff 100%)}
 
 /* Native status-bar color sampling must see red, not the gray canvas. */
 html{background:#bb1827}
@@ -259,7 +258,6 @@ html:has(#ccx-welcome),body:has(>#ccx-welcome){background:#a8001c}
 body:has(>#ccx-welcome)::after{content:"";position:fixed;inset:var(--safe-top) 0 0;z-index:-1;background:var(--bg);pointer-events:none}
 body.order-search:has(>#ccx-welcome)::after{background:#fff}
 
-.amend-editor{display:grid;gap:3px;max-width:100%;min-width:0;text-align:center;font-size:12px}
 .amend-editor input,.amend-editor select{width:100%;min-width:0;box-sizing:border-box;font:inherit;font-size:16px;min-height:38px;text-align:center}
 .amend-editor button{min-width:0;white-space:normal}
 .amend-dock:not(:has(.amend-review)):not(:has(button)){display:none}
@@ -282,7 +280,7 @@ body.compact-keyboard .line,body.compact-keyboard .order{padding-block:3px}
 body.compact-keyboard .bar>:not(.count-columns,.textbar,#search-edit-tools),
 body.compact-keyboard :is(.order-actions,.order-export-note,.search-result-note,.dock,[aria-label="订货文字预览"]){display:none}
 body.compact-keyboard .bar{min-height:0}
-.amend-editor{display:flex;align-items:center;justify-content:center;gap:.2em;border:2px solid var(--red);border-radius:10px;padding:2px 4px;color:var(--ink);background:white;font-weight:800;font-size:16px}
+.amend-editor{max-width:100%;min-width:0;text-align:center;display:flex;align-items:center;justify-content:center;gap:.2em;border:2px solid var(--red);border-radius:10px;padding:2px 4px;color:var(--ink);background:white;font-weight:800;font-size:16px}
 .amend-editor input{width:4ch;min-width:1ch;flex:1;border:0;outline:0;color:inherit;background:transparent;font:inherit;text-align:right}
 .amend-editor select{width:auto;max-width:65%}
 .amend-pad .fold{margin-left:auto}
@@ -329,3 +327,14 @@ input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
 .product-edits summary{cursor:pointer;padding:8px 0}
 .product-edits ol{margin:0;padding:0;list-style:none;max-height:32vh;overflow:auto}
 .product-edits li{padding:5px 0;border-top:1px solid #b7aaa0}
+
+/* Keep the primary action legible without changing touch geometry. */
+.cats button.on,.order-actions button[data-act="copy"]:enabled{background:#fdecef;color:var(--red);border-color:var(--red)}
+.keys button,.step button{box-shadow:inset 0 0 0 1px var(--line),0 1px 0 #d4ccc4}
+.line.band .cell{border-color:rgba(28,25,23,.18)}
+button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
+#local-find{width:100%;padding:10px;font-size:16px}
+[data-local-row] button{width:100%;text-align:left}
+@media(min-width:640px){
+ #app,.tabs,.dock,.pad{max-width:560px;margin-inline:auto}
+}

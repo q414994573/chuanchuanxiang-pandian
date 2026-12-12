@@ -1,0 +1,5 @@
+{
+ "functions":{"source":"validator","runtime":"nodejs22","predeploy":["npm run build:validator"]},
+ "firestore":{"rules":"firestore.strict.rules","indexes":"firestore.indexes.json","location":"asia-northeast3"},
+ "emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}
+}

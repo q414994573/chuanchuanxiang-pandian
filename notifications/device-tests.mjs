@@ -1,9 +1,3 @@
-// Test receipts belong to a push attempt, independently of the order delivery queue.
-const schema = `CREATE TABLE IF NOT EXISTS phone_tests (
-  id TEXT PRIMARY KEY, uid TEXT NOT NULL, started INTEGER NOT NULL, provider TEXT,
-  key_check TEXT NOT NULL, selection TEXT NOT NULL, upstream INTEGER, receipt_hash TEXT NOT NULL,
-  received INTEGER, display TEXT, listed TEXT, seen INTEGER
-)`;
 const day = 86400000;
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),n=>n.toString(16).padStart(2,'0')).join('');
@@ -14,7 +8,6 @@ export async function handleDeviceTest({path,req,env,uid,reply,valid,send}){
   const data=await req.json().catch(()=>null);
   if(!uuid(data?.id))return reply(400);
   const db=env.DB, now=Date.now();
-  await db.prepare(schema).run();
   if(path==='/phone-test/receipt'){
     if(!uuid(data.token)||!['received','displayed','display-error','seen'].includes(data.stage))return reply(400);
     if(data.stage==='displayed'&&!['yes','no','unknown'].includes(data.listed))return reply(400);
@@ -53,7 +46,6 @@ export async function handleDeviceTest({path,req,env,uid,reply,valid,send}){
       selection=!same?'unregistered':keyCheck==='mismatch'?'key-mismatch':'selected';
     }
   }
-  await db.prepare('DELETE FROM phone_tests WHERE started<?').bind(now-7*day).run();
   const token=crypto.randomUUID();
   const inserted=await db.prepare(`INSERT OR IGNORE INTO phone_tests(id,uid,started,provider,key_check,selection,receipt_hash)
     SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM phone_tests WHERE uid=? AND started>?)`)

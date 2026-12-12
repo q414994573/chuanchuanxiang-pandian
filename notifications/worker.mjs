@@ -1,4 +1,4 @@
-import {startReceipt,orderReceipt} from './order-receipts.mjs';
+import {startReceipt,orderReceipt,pruneReceipts} from './order-receipts.mjs';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {handleDeviceTest} from './device-tests.mjs';
 import {messages} from './scanner.mjs';
@@ -154,9 +154,12 @@ async function sendPush(env,sub,data,ttl){
   return fetch(sub.endpoint,{...payload,redirect:'manual',signal:AbortSignal.timeout(8000)});
 }
 export default {
-  async scheduled(_event,env){await scan(env);},
+  async scheduled(event,env){
+    await scan(env);
+    if(new Date(event.scheduledTime??Date.now()).getUTCMinutes()===0)await pruneReceipts(env.DB);
+  },
   async fetch(req,env) {
-    const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Cache-Control':'no-store'};
+    const cors={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Cache-Control':'no-store'};
     const reply=(status,data)=>new Response(data?JSON.stringify(data):null,{status,headers:cors});
     if(req.headers.get('Origin')!==origin) return reply(403);
     if(req.method==='OPTIONS') return reply(204);
@@ -171,6 +174,7 @@ export default {
     if(!uid) return reply(403);
     if(path==='/phone-test/start'||path==='/phone-test/status')return handleDeviceTest({...args,uid});
     if(path==='/order-history') {
+      // One imported historical sheet only. Never expose arbitrary dates here.
       const row=await env.DB.prepare('SELECT day,amounts FROM legacy_order_history WHERE day=?').bind('2026-10-18').first();
       if(!row)return reply(503);
       return reply(200,{day:row.day,amounts:JSON.parse(row.amounts)});

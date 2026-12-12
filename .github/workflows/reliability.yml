@@ -1,0 +1,56 @@
+name: Candidate reliability
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - run: npm ci && npm ci --prefix notifications && npm ci --prefix validator
+      - run: npm run build:candidate && git diff --exit-code
+      - run: npm test && npm run test:order-sequences
+      - run: node --test tests/order-audit/{independent-v88,session-isolation-v88}.cjs tests/{last-held,supplier-copies}.audit.cjs
+      - run: npm test --prefix notifications && npm run test:edge --prefix notifications
+      - run: |
+          for name in rules shared shared-view shared-transitions supplier-rehearsal order-receipts; do
+            npm run "test:$name"
+          done
+          for option in '' '--capacity'; do
+            npx firebase emulators:exec --only firestore --project demo-ccx-catalog-versions "node tests/catalog-versions.test.mjs $option"
+          done
+          npx firebase emulators:exec --only firestore --project demo-strict-ccx "node tests/strict-count.mjs"
+          npx firebase emulators:exec --only firestore --project demo-ccx-order-notifications "node notifications/three-account-flow.mjs"
+  mobile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium webkit
+      - run: |
+          for spec in tests/*.browser.cjs tests/independent-v88.mobile.cjs; do
+            export CCX_BROWSER_OUTPUT="$RUNNER_TEMP/$(basename "$spec")"
+            export CCX_FEEDBACK_OUTPUT="$CCX_BROWSER_OUTPUT"
+            mkdir -p "$CCX_BROWSER_OUTPUT"
+            node "$spec"
+          done
+        env:
+          CCX_BROWSER_ENGINE: ${{ matrix.engine }}
+      - if: matrix.engine == 'webkit'
+        run: node tests/opening-cold.audit.cjs

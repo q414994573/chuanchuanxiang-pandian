@@ -30,7 +30,7 @@ const aliases=JSON.parse(fs.readFileSync(path.join(sourceDir,'redesign-preview/a
 const expose=`
 window.__ccx={copied:[],shared:[],reads:0,
  setup(role='owner',mode='finalized'){
-  clearTimeout(cloudTimer);clearTimeout(orderTimer);localStorage.clear();lastLocalRaw=null;
+  clearTimeout(cloudTimer);clearTimeout(orderTimer);sessionStorage.clear();amendment=null;amendmentCell=null;amendInput=null;localStorage.clear();lastLocalRaw=null;
   source=${JSON.stringify(fixture)};aliasById=new Map(${JSON.stringify(aliases.items)}.map(x=>[x.id,x.aliases]));
   releaseLocked=false;configFailed=false;sample=false;demoRole=null;peerEnabled=true;peerViewing=true;
   member={role,name:role==='owner'?'测试甲':'测试乙'};user={uid:'test-'+role};

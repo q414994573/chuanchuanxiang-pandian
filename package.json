@@ -5,9 +5,13 @@
   "main": "count-app.js",
   "directories": {
     "doc": "docs",
+    "build:validator": "esbuild validator/index.cjs --bundle --platform=node --external:firebase-admin/* --external:firebase-functions/* --outfile=validator/dist/index.cjs",
+    "build:candidate": "npm run build:preview && npm run build:validator && esbuild notifications/worker.mjs --format=esm --bundle --minify --outfile=notifications/dist/worker.js && npm run rules:generate && node scripts/strict-rules.cjs && node scripts/shell.cjs",
     "test": "tests"
   },
   "scripts": {
+    "build:validator": "esbuild validator/index.cjs --bundle --platform=node --external:firebase-admin/* --external:firebase-functions/* --outfile=validator/dist/index.cjs",
+    "build:candidate": "npm run build:preview && npm run build:validator && esbuild notifications/worker.mjs --format=esm --bundle --minify --outfile=notifications/dist/worker.js && npm run rules:generate && node scripts/strict-rules.cjs && node scripts/shell.cjs",
     "test": "node --test tests/*.test.cjs",
     "test:order-sequences": "node --test tests/order-audit/sequences.cjs",
     "test:order-receipts": "firebase emulators:exec --only firestore --project demo-ccx-order-receipts \"node tests/order-audit/receipts.mjs\"",
@@ -41,6 +45,7 @@
     "firebase-tools": "15.35.0"
   },
   "private": true,
+  "engines": {"node": ">=22.14.0"},
   "overrides": {
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.6"

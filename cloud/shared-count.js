@@ -1,7 +1,7 @@
 import {doc,collection,query,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore';
 import Shared from '../redesign-preview/shared-draft.cjs';
 import C from './core.cjs';
-export function sharedCountStore(db,uid,name,Core,source,test=false){
+export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null){
  const head=doc(db,'sharedCounts',test?'test-current':'current');
  const archiveGroup=collection(head,'archives');
  const valid=d=>{if(!Core.validate(d,source))throw Error('共享盘货格式不正确');return d;};
@@ -17,7 +17,12 @@ export function sharedCountStore(db,uid,name,Core,source,test=false){
  async function transact(action){
   for(let attempt=0;;attempt++){
    let observed=null;
-   try{return await runTransaction(db,async tx=>{const snap=await tx.get(head);observed=snap.exists()?snap.data().revision:0;return action(tx,snap);});}
+   try{return await runTransaction(db,async tx=>{const snap=await tx.get(head);observed=snap.exists()?snap.data().revision:0;const result=await action(tx,snap);
+    if(approve&&!test&&result?.revision===observed+1){
+     const {body,stage,localId,revision,mutationId,date}=result;
+     await approve({body,stage,localId,revision,mutationId,date});
+    }
+    return result;});}
    catch(e){
     if(attempt>=2||e.code!=='permission-denied'||observed===null)throw e;
     const fresh=await getDocFromServer(head),revision=fresh.exists()?fresh.data().revision:0;

@@ -3,6 +3,7 @@ const Core=require('../count-core.js');
 const Cloud=require('../cloud/core.cjs');
 function validate(d,source){source=Core.sourceFor(d,source);
  if(!Core.validate(d,source))throw Error('备份内容或商品目录不匹配');
+ if(d.catalog.some((p,i)=>p.alias!==(source.products[i].alias||'')||p.category!==source.products[i].category))throw Error('商品别名或分类名称与原目录不一致');
  for(let i=0;i<d.catalog.length;i++)if(d.catalog[i].unit!==(source.products[i].unit||'')||(Cloud.units.choices[d.catalog[i].id]?!Cloud.units.valid(d.catalog[i].id,d.items[d.catalog[i].id].unit):d.items[d.catalog[i].id].unit!==(source.products[i].unit||'')))throw Error('备份单位与永久目录不同，请先核对');
  for(const [id,value] of Object.entries(d.stockText||{}))if(!d.items[id]||typeof value!=='string'||value.length>40)throw Error('文字库存备份格式错误');
  return d;
@@ -23,4 +24,4 @@ function restore(raw,source,id){
  d.log=d.log.slice(-9998);d.log.push({at:new Date().toISOString(),text:'从备份恢复为独立盘货，原云端订单保持不变'});
  validate(d,source);return d;
 }
-module.exports={fromOrder,restore};
+module.exports={fromOrder,restore,validate};

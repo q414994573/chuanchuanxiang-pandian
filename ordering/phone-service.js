@@ -2,7 +2,6 @@
 let showing=Promise.resolve();
 // Retain only tags not yet saved while this worker is running.
 const unsavedTags = new Map();
-self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 async function showOnce(message,tracking,diagnostics){
   if(typeof message.tag!=='string'||!message.tag)return;
   const key = new URL('./recent-notifications', self.registration.scope).href;
@@ -128,69 +127,84 @@ self.addEventListener('notificationclick',event=>{
   event.waitUntil(Promise.all([openNotice(event.notification.tag),tracking?receipt(tracking,'seen'):Promise.resolve()]));
 });
 
-// Only the public, self-contained opening document belongs to this cache.
-const shellPrefix='ccx-ordering-opening-',shellName=shellPrefix+'stamp1';
-function openingParts(scope){
- return [new URL('../redesign-preview/preview.css?v=20261212-relief',scope).href,new URL('./assets/overlay-relief-aligned.png',scope).href];
+// A worker owns exactly one build. Leave the old worker in charge until its tabs close.
+const shellManifest={"version":"a7188c6e0b555dd8","digests":{"index.html":"a21a7528f1c37513db9a3c13d4acea2396a93d9f2e97daef5c1bf32f1f0c9635","./assets/emblem-v65.png":"a30b02800ed66b65cdc5742e09dacf40d96ae427a967cc9e7a68c550d670319d","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"dbad9f6200849068f833ab06da34f1f670084054a97452d30a841df24bd42d21","../current-order.json":"b266f9d93664bb78bec2fab683fd3c2166f6d0fd756011fd677e816017c37e2b","../redesign-preview/aliases.json":"7e804485aea48ebc9446d64103883ca977c314a0babac86a157d161900539660","../redesign-preview/preview.css?v=20261212-safe1":"b51b9ad42aa0b21e3683308bdecff023c66e5c4cf6232afa79c8b077981d76cd","./install.js?v=20261212-stamp":"9db47b37e2b58374a33fd50f6406597abb4772c1e0765b602b693914f0d78984","./notice-navigation.js?v=20261211-order8":"caa5d6fa521f5c23c2f53e2cb0f4dd92e4cf45862615e3fe31eaa9d4ea3e3797","../count-core.js?v=20261212-safe1":"967ce2c7aec8911c1d3cdf81b8f39d9f147b48bc3b7cf9294f0a1a78fccd52fe","./phone-push.js?v=20261211-order8":"89301c68d189546ee0d956979ec98e38994c26946003012493a2a791adad8c24","../redesign-preview/preview.bundle.js?v=20261212-safe1":"0cc08edcd5764ec0622665bcc006fbeb0fe5c25ca0766f336202ca39e1cea221","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
+const prefix='ccx-ordering-opening-',nameOfShell=prefix+shellManifest.version;
+const rootURL=new URL('index.html',self.registration.scope).href;
+const resources=new Map(Object.entries(shellManifest.digests).map(([p,d])=>[new URL(p,rootURL).href,d]));
+function openDB(){
+ return new Promise((resolve,reject)=>{
+  const r=indexedDB.open(nameOfShell,1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('assets');
+  r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+ });
 }
-let database;
-function assetDB(){
- if(!database)database=new Promise((resolve,reject)=>{
-  const req=indexedDB.open('ccx-ordering-opening',1);
-  req.onupgradeneeded=()=>req.result.createObjectStore('assets');
-  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
- }).catch(e=>{database=null;throw e;});return database;
-}
-async function dbRead(key){
- const db=await assetDB();const row=await new Promise((resolve,reject)=>{
-  const r=db.transaction('assets').objectStore('assets').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
- });return row&&new Response(row.bytes,{headers:{'Content-Type':row.type}});
-}
-async function saved(key){
- try{const r=await dbRead(key);if(r)return r;}catch{}
- try{return await(await caches.open(shellName)).match(key);}catch{return null;}
-}
-let updating;
-function refreshShell(){
- if(!updating)updating=update().finally(()=>{updating=null;});return updating;
-}
-async function update(){
- const key=new URL('index.html',self.registration.scope).href;
- const res=await fetch(key,{cache:'no-cache'});
- if(!res.ok||res.redirected||!res.headers.get('content-type')?.includes('text/html'))return;
- const html=await res.clone().text();
- if(!html.includes('<meta name="ccx-opening" content="stamp1">')||!html.includes('</html>'))return;
- const parts=openingParts(self.registration.scope);
- const prior=await saved(key);
- if(prior&&await prior.text()===html&&(await Promise.all(parts.map(saved))).every(Boolean))return;
- const entries=await Promise.all(parts.map(async url=>{
-  const r=await saved(url)||await fetch(url);
-  if(!r.ok||r.redirected)throw Error('Incomplete startup asset');return [url,r];
- }));entries.push([key,res]);
+async function saved(url){
+ try{const hit=await(await caches.open(nameOfShell)).match(url);if(hit)return hit;}catch{}
+ const db=await openDB();
  try{
-  if(await dbRead(key).catch(()=>null))throw Error('Use existing fallback');
-  const c=await caches.open(shellName);
-  for(const [url,r] of entries){await c.put(url,r.clone());if(!await c.match(url))throw Error('Readback failed');}
- }catch{
-  const rows=await Promise.all(entries.map(async ([url,r])=>[url,{bytes:await r.arrayBuffer(),type:r.headers.get('Content-Type')}]));
-  const db=await assetDB();await new Promise((resolve,reject)=>{
-   const tx=db.transaction('assets','readwrite'),st=tx.objectStore('assets');st.clear();
-   for(const [url,row] of rows)st.put(row,url);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  const row=await new Promise((resolve,reject)=>{
+   const r=db.transaction('assets').objectStore('assets').get(url);
+   r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
   });
-  if(!await dbRead(key))throw Error('Startup readback failed');
- }
- try{for(const n of await caches.keys())if(n.startsWith(shellPrefix)&&n!==shellName)await caches.delete(n);}catch{}
+  if(row)return new Response(row.bytes,{headers:{'Content-Type':row.type}});
+ }finally{db.close();}
 }
-self.addEventListener('install',e=>e.waitUntil(refreshShell().catch(()=>{})));
-self.addEventListener('fetch',event=>{
- const req=event.request,u=new URL(req.url),scope=new URL(self.registration.scope);
- if(req.method==='GET'&&openingParts(scope).includes(u.href)){
-  event.respondWith(saved(u.href).then(r=>r||fetch(req)).catch(()=>fetch(req)));return;
+async function stage(){
+ const rows=await Promise.all([...resources].map(async ([url,digest])=>{
+  const r=await fetch(url,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
+  if(!r.ok||r.redirected)throw Error('资源不可用');
+  const bytes=await r.arrayBuffer();
+  const sum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+  if(sum!==digest)throw Error('启动资源版本不一致');
+  return [url,{bytes,type:r.headers.get('Content-Type')}];
+ }));
+ try{
+  const c=await caches.open(nameOfShell);
+  for(const [url,row] of rows){
+   await c.put(url,new Response(row.bytes,{headers:{'Content-Type':row.type}}));
+   if(!await c.match(url))throw Error('缓存无法读回');
+  }
+ }catch{
+  const db=await openDB();
+  try{await new Promise((resolve,reject)=>{
+   const tx=db.transaction('assets','readwrite');
+   for(const [url,row] of rows)tx.objectStore('assets').put(row,url);
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  });}finally{db.close();}
  }
- if(req.method!=='GET'||req.mode!=='navigate'||u.origin!==scope.origin||
-    ![scope.pathname,scope.pathname+'index.html'].includes(u.pathname))return;
- const key=new URL('index.html',scope).href;
- const hit=saved(key);
- event.waitUntil(hit.then(()=>refreshShell()).catch(()=>{}));
- event.respondWith(hit.then(r=>r||fetch(req)).catch(()=>new Response('<meta charset=utf-8>暂时无法连接川川香。<a href="./">重新打开</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}})));
+ if(!(await complete()))throw Error('离线资源不完整');
+}
+async function complete(){return (await Promise.all([...resources.keys()].map(saved))).every(Boolean);}
+self.addEventListener('install',ev=>ev.waitUntil(stage().catch(async err=>{
+ // Keep push available on a first installation even if the network drops.
+ if(self.registration.active)throw err;
+})));
+self.addEventListener('activate',ev=>ev.waitUntil((async()=>{
+ if(!await complete().catch(()=>false))return;
+ for(const key of await caches.keys().catch(()=>[]))if(key.startsWith(prefix)&&key!==nameOfShell)await caches.delete(key).catch(()=>{});
+ if(typeof indexedDB.databases==='function')for(const x of await indexedDB.databases().catch(()=>[])){
+  if(x.name?.startsWith(prefix)&&x.name!==nameOfShell)indexedDB.deleteDatabase(x.name);
+ }
+})()));
+self.addEventListener('message',ev=>{
+ if(ev.data==='ccx-shell-status')ev.waitUntil(complete().catch(()=>false).then(ok=>ev.ports[0]?.postMessage({ok,version:shellManifest.version})));
+});
+let repair;
+self.addEventListener('fetch',ev=>{
+ const req=ev.request,u=new URL(req.url),scope=new URL(self.registration.scope);
+ if(req.method!=='GET'||u.origin!==scope.origin)return;
+ const nav=req.mode==='navigate'&&[scope.pathname,scope.pathname+'index.html'].includes(u.pathname);
+ if(!nav&&!resources.has(u.href))return;
+ if(nav)ev.waitUntil(complete().catch(()=>false).then(ok=>{
+  if(!ok)return repair??=stage().catch(()=>{}).finally(()=>{repair=null;});
+ }));
+ ev.respondWith((async()=>{
+  const hit=await saved(nav?rootURL:u.href).catch(()=>null);
+  if(hit)return hit;
+  try{return await fetch(req);}catch(e){
+   if(!nav)throw e;
+   return new Response('<meta charset=utf-8><meta name="viewport" content="width=device-width"><p>本机启动资料不完整，请联网后重试。请勿清除草稿。</p><a href="./">重新打开</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}});
+  }
+ })());
 });
