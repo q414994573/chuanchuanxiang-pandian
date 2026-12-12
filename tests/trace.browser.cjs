@@ -1,10 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {chromium}=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
+const engine=process.env.CCX_BROWSER_ENGINE||'chromium';
+const playwright=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
 const Core=require('../count-core.js'),source=require('../current-order.json'),T=require('../redesign-preview/trace.cjs');
 const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./redesign-preview/trace.cjs');window.Core=require('./count-core.js')",resolveDir:process.cwd()},bundle:true,write:false}).outputFiles[0].text;
 (async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await playwright[engine].launch({headless:true});
  try{
  const base={...Core.create(source,'2026-12-11','fake'),scope:['kr']},first=Core.clone(base);
  Core.edit(first,'kr:7','decision','skip');const local=Core.clone(first);T.hint(local,'kr:7','a','next');
@@ -25,7 +26,12 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
     return [{...version,revision:2,updatedByName:'于姐',quantities:{'kr:3':3000}},version];
    }};
    const opener=document.createElement('button');opener.textContent='盘货轨迹';document.body.append(opener);
-   opener.onclick=trigger=>T.open({Core,record:{draft:d,orderId:'current'},api:demo,trigger});
+   window.latestReads=0;
+   const peerApi={read:async()=>{
+    if(++window.latestReads===1)throw Error('offline');
+    return {draft:d,orderId:'current'};
+   }};
+   opener.onclick=trigger=>T.open({Core,record:{draft:d,orderId:'current'},api:demo,peerApi,trigger});
   },d);
   const opener=page.locator('body > button'),back=page.locator('[data-tr=back]');
   await opener.tap();
@@ -37,6 +43,14 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await opener.focus();await page.keyboard.press('Enter');assert.notEqual(await ring(),'none');
   const content=()=>page.locator('article').innerText();
   assert.match(await content(),/定稿人 老板娘/);
+  const person=page.locator('[aria-label="操作人"]'),status=page.locator('[aria-label="订货状态"]');
+  await person.selectOption('a');await status.selectOption({label:'不订'});
+  await page.fill('input[type=search]','대파');
+  assert.equal(await page.locator('.tr-row').count(),1);assert.match(await content(),/于姐 · 直接下一项/);
+  await person.selectOption('b');assert.equal(await page.locator('.tr-row').count(),0);
+  await status.selectOption({label:'已订'});await page.fill('input[type=search]','蒜');
+  assert.equal(await page.locator('.tr-row').count(),1);assert.match(await content(),/大伟 · 填写订货/);
+  await person.selectOption('');await status.selectOption({label:'全部状态'});
   await page.fill('input[type=search]','大葱');assert.match(await content(),/于姐 · 直接下一项/);
   await page.click('.tr-row');await page.click('[data-tr=history]');assert.match(await content(),/未记录/);
   await page.click('[data-tr=back]');await page.fill('input[type=search]','');
@@ -51,6 +65,24 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   assert.equal(await page.locator('[data-tr=restore]').count(),0);
   await page.click('[data-i="0"]');await page.fill('input[type=date]','2026-12-10');await page.waitForSelector('.tr-row');
   assert.match(await content(),/操作人未记录/);
+  await page.evaluate(d=>{
+   let offline=true;
+   demo.onDate=async date=>{
+    if(offline){offline=false;throw Error('offline');}
+    return ['one','two'].map((id,i)=>({id,date,revision:1,orderStage:'finalized',snapshot:JSON.stringify({...d,id,date,trace:null}),quantities:{'kr:7':1000*(i+1)},units:{'kr:7':'단'}}));
+   };
+   demo.history=async id=>[{revision:1,updatedByName:id==='one'?'甲':'乙',orderStage:'finalized'}];
+  },d);
+  await page.fill('input[type=date]','2026-12-09');
+  await page.click('[data-tr=retry]');await page.waitForSelector('.tr-row');
+  await page.fill('input[type=search]','大葱');assert.match(await content(),/1단/);
+  await page.click('[data-i="4"]');assert.match(await content(),/甲 · 首次定稿/);
+  await page.selectOption('[aria-label="选择盘货"]','1');assert.match(await content(),/乙 · 首次定稿/);
+  await page.click('[data-i="0"]');await page.fill('input[type=search]','大葱');assert.match(await content(),/2단/);
+  await page.click('[data-tr=latest]');await page.click('[data-tr=retry]');
+  assert.equal(await page.evaluate(()=>window.latestReads),2,'retry must request current, not the previous date');
+  assert.equal(await page.inputValue('input[type=date]'),d.date);
+  assert.match(await content(),/定稿人 老板娘/);
   assert(await page.evaluate(()=>[...document.querySelectorAll('dialog,main,article,nav')].every(x=>x.scrollWidth<=x.clientWidth+1)));
   await page.click('[data-tr=back]');await page.waitForSelector('dialog',{state:'detached'});
   await page.evaluate(d=>{
@@ -64,7 +96,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.evaluate(()=>window.allowed=true);await page.click('[data-i="4"]');
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-tr=restore]').last().click();
   await page.waitForSelector('dialog',{state:'detached'});assert.equal(await page.evaluate(()=>window.loaded),1);
-  assert.deepEqual(errors,[]);await page.close();console.log('PASS',width);
+  assert.deepEqual(errors,[]);await page.close();console.log('PASS',engine,browser.version(),width);
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

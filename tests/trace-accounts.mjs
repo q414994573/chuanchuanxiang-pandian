@@ -25,12 +25,29 @@ try{
  const edit=Core.clone(same.draft);Core.edit(edit,'kr:4','quantity','2');edit.seen['kr:4']=true;
  const saved=await dw.save(opened,edit);
  assert.deepEqual(T.events(saved.draft).find(e=>e.left).left,['kr:4']);
+ // Two accounts started with the same missing garlic row. A rejected save must
+ // never take credit or invent a handoff.
+ const stale=Core.clone(opened.draft);Core.edit(stale,'kr:4','quantity','9');stale.seen['kr:4']=true;
+ await assert.rejects(boss.save(opened,stale),e=>e.code==='shared/conflict');
+ const afterConflict=await yu.read();
+ assert.equal(afterConflict.revision,saved.revision);
+ assert.deepEqual(T.events(afterConflict.draft),T.events(saved.draft));
  const reviewed=Core.clone(saved.draft);
  for(const p of d.catalog)if(Core.inScope(d,p))Core.finish(reviewed,p.id,p.id!=='kr:4');
  reviewed.status='reviewed';reviewed.reviewedAt=new Date().toISOString();
  const final=await dw.finalize(saved,reviewed);
  const unit=d.items['kr:4'].unit;
- await boss.amend(final.orderId,[{id:'kr:4',quantity:'3',unit,base:{amount:2000,unit}}],crypto.randomUUID());
+ const change=[{id:'kr:4',quantity:'3',unit,base:{amount:2000,unit}}],mutation=crypto.randomUUID();
+ const amended=await boss.amend(final.orderId,change,mutation);
+ const retry=await boss.amend(final.orderId,change,mutation);
+ assert.equal(retry.revision,amended.revision);
+ assert.deepEqual(T.events(retry.draft),T.events(amended.draft));
+ await assert.rejects(yu.amend(final.orderId,[{...change[0],quantity:'5'}],crypto.randomUUID()),e=>e.code==='shared/conflict');
+ const revisions=await store(env.authenticatedContext('a').firestore(),'a','orders','大伟').history(final.orderId);
+ assert.equal(revisions.length,2);
+ assert.deepEqual(revisions.map(v=>v.quantities['kr:4']),[3000,2000]);
+ assert.deepEqual(revisions.map(v=>v.updatedByName),['老板娘','大伟']);
+ assert.equal(T.events(JSON.parse(revisions[1].snapshot)).some(e=>e.k==='定稿后修改'),false);
  const history=await store(env.authenticatedContext('b').firestore(),'b','orders','于姐').onDate(d.date);
  const entries=T.events(JSON.parse(history[0].snapshot));
  assert.deepEqual(entries.filter(e=>e.id==='kr:7').map(e=>[e.n,e.k]),[['于姐','直接下一项']]);

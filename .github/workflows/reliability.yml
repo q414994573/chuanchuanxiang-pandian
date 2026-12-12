@@ -29,6 +29,7 @@ jobs:
           for option in '' '--capacity'; do
             npx firebase emulators:exec --only firestore --project demo-ccx-catalog-versions "node tests/catalog-versions.test.mjs $option"
           done
+          npx firebase emulators:exec --only firestore --project demo-ccx-trace "node tests/trace-accounts.mjs"
           npx firebase emulators:exec --only firestore --project demo-strict-ccx "node tests/strict-count.mjs"
           npx firebase emulators:exec --only firestore --project demo-ccx-order-notifications "node notifications/three-account-flow.mjs"
   mobile:

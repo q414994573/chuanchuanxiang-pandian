@@ -23,7 +23,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  <nav>${['商品','时间轴','交接记录','核查清单','订单版本'].map((x,i)=>`<button data-tr="tab" data-i="${i}">${x}</button>`).join('')}</nav></section>
  <article aria-live="polite"></article></main>`;
  const $=s=>modal.querySelector(s),[date,search]=modal.querySelectorAll('input'),[picker,person,status]=modal.querySelectorAll('select'),out=$('article');
- let docs=[],d,tab=0,expanded='',request=0,historyId='',cursor,rows,scroll=0;
+ let retryLatest=false,docs=[],d,tab=0,expanded='',request=0,historyId='',cursor,rows,scroll=0;
  const orders=new WeakMap();
  let versions=[],versionId='';
  function fromOrder(o){
@@ -112,6 +112,8 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   out.innerHTML=summary+(html||'<p>没有符合条件的记录</p>')+'<p>只显示已保存的操作。换人操作按保存顺序判断。</p>';
  }
  async function load(latest){
+  // The date input still shows the previous order while current is offline.
+  retryLatest=latest;
   const token=++request;d=null;picker.innerHTML='';out.textContent='读取中…';
   try{
    const current=latest&&peerApi?.read?await peerApi.read():record;
@@ -154,7 +156,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   const {tr,id,i}=b.dataset;
   if(tr==='back')return back();
   if(tr==='latest'){if(historyId)back();return load(true);}
-  if(tr==='retry')return load(!date.value);
+  if(tr==='retry')return load(retryLatest);
   if(tr==='history')return history(id);
   if(tr==='more')return history(historyId,true);
   if(tr==='versions')return showVersions();
