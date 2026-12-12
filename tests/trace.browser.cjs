@@ -6,6 +6,7 @@ const Core=require('../count-core.js'),source=require('../current-order.json'),T
 const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./redesign-preview/trace.cjs');window.Core=require('./count-core.js')",resolveDir:process.cwd()},bundle:true,write:false}).outputFiles[0].text;
 (async()=>{
  const browser=await playwright[engine].launch({headless:true});
+ const cases=[];
  try{
  const base={...Core.create(source,'2026-12-11','fake'),scope:['kr']},first=Core.clone(base);
  Core.edit(first,'kr:7','decision','skip');const local=Core.clone(first);T.hint(local,'kr:7','a','next');
@@ -96,7 +97,15 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.evaluate(()=>window.allowed=true);await page.click('[data-i="4"]');
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-tr=restore]').last().click();
   await page.waitForSelector('dialog',{state:'detached'});assert.equal(await page.evaluate(()=>window.loaded),1);
-  assert.deepEqual(errors,[]);await page.close();console.log('PASS',engine,browser.version(),width);
+  assert.deepEqual(errors,[]);await page.close();cases.push({width,pass:true});console.log('PASS',engine,browser.version(),width);
  }
+  const dir=process.env.CCX_BROWSER_OUTPUT;
+  if(dir){
+   const fs=require('node:fs');
+   fs.mkdirSync(dir,{recursive:true});
+   fs.writeFileSync(require('node:path').join(dir,'trace-report.json'),JSON.stringify({
+    engine,browserVersion:browser.version(),cases,passed:cases.length,failed:0,errors:[]
+   },null,2));
+  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

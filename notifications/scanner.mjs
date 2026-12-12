@@ -1,4 +1,5 @@
 import catalog from '../current-order.json' with {type:'json'};
+import groups from '../redesign-preview/categories.cjs';
 const names = new Map(catalog.products.map(p=>[p.id,p.alias || p.name]));
 
 function ordered(row,includeZero=false) {
@@ -36,10 +37,10 @@ function summary(row,previous,again){
   if(!current || (again && !previous))return who+'已确认整单，点开查看。';
   if(!again){
     if(!current.size)return who+'定稿，本单未订商品。';
-    const labels={kr:'韩国食品',cn:'中国食品',other:'其他商品'};
+    const labels=groups.NAMES;
     const counts=new Map();
     for(const id of current.keys()){
-      const category=id.split(':')[0];
+      const category=groups.catOf({id,cat:id.split(':')[0]});
       if(!Object.hasOwn(labels,category))return who+'定稿，共订 '+current.size+' 种商品。';
       counts.set(category,(counts.get(category)||0)+1);
     }

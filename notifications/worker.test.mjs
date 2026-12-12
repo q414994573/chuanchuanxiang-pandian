@@ -269,3 +269,34 @@ test('catalogue amendments show the saved bean name and names for both new veget
  const current=scan(['cn:87','kr:65','kr:66']);
  for(const line of ['冻豆角 1包','韭菜 1단','青阳辣椒 1봉'])assert.ok(current.includes(line),line);
 });
+
+test('first notice separates drinks from other goods in supplier order',()=>{
+  const body=ids=>messages('fixture',[{revision:1,date:'2026-12-11',orderStage:'finalized',updatedByName:'甲',
+    units:Object.fromEntries(ids.map(id=>[id,'箱'])),quantities:ids.map(()=>'1000').join(',')}])[0].body;
+  assert.equal(body(['other:18']),'甲定稿，饮料 1 样。');
+  assert.equal(body(['other:18','other:19','other:20','other:21','other:22','other:3','kr:4','cn:4']),
+    '甲定稿，韩国食品 1 样、中国食品 1 样、其他商品 1 样、饮料 5 样。');
+});
+
+test('149 single items and 360 mixed scope, actor and quantity combinations',async()=>{
+  const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
+  const keys=['韩国食品','中国食品','其他商品','饮料'];
+  const drinkIds=new Set(['other:18','other:19','other:20','other:21','other:22']);
+  const group=id=>drinkIds.has(id)?3:id.startsWith('kr:')?0:id.startsWith('cn:')?1:2;
+  const ids=catalog.products.map(p=>p.id).sort();
+  const units=Object.fromEntries(ids.map(id=>[id,'箱']));let n=0;
+  function run(actor,qty){
+    const counts=[0,0,0,0];
+    qty.forEach((q,i)=>{if(q>0)counts[group(ids[i])]++});
+    const parts=keys.map((k,i)=>counts[i]?k+' '+counts[i]+' 样':'').filter(Boolean);
+    const [notice]=messages('fixture',[{date:'2026-12-11',orderStage:'finalized',revision:1,updatedByName:actor,updatedBy:actor,units,quantities:qty.join(',')}]);
+    assert.equal(notice.actor,actor);
+    assert.equal(notice.body,actor+'定稿，'+(parts.join('、')||'本单未订商品')+'。');
+    n++;
+  }
+  for(const id of ids)run('甲',ids.map(other=>other===id?1000:0));
+  for(let mask=1;mask<=15;mask++)for(const actor of ['甲','乙','丙'])for(let p=0;p<8;p++){
+    run(actor,ids.map((id,i)=>(mask&(1<<group(id)))&&i%8<=p?(i+1)*13:0));
+  }
+  assert.equal(n,509);
+});

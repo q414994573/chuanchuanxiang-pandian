@@ -2955,13 +2955,51 @@ function toolsHealth(){
  if(!member||sample)return '';
  return '<details class="card" id="ccx-health"><summary>系统诊断与恢复</summary><p>目录 '+source.products.length+' 项 · '+(exportOffline()?'离线':'网络已连接')+'</p><p>'+E(backupMessage())+'</p><p>最近同步 '+(cloudAt?E(new Date(cloudAt).toLocaleString()):'尚未确认')+'</p><p id="cache-health">展开后检查本机缓存</p><button class="ghost" data-act="verified-copy">下载上次核验的草稿副本</button></details>';
 }
+function checkOfflineShell(service,Channel,timeout=5000){
+ // A first visit may have an active worker but no controller until next launch.
+ return new Promise(resolve=>{
+  let channel,done=false;
+  const finish=text=>{
+   if(done)return;
+   done=true;clearTimeout(timer);channel?.port1.close();resolve(text);
+  };
+  const timer=setTimeout(()=>finish('检查超时，请联网后重新打开检查'),timeout);
+  async function inspect(){
+   if(!service||!Channel)return finish('此浏览器无法检查离线资源');
+   const worker=service.controller||(await service.getRegistration('./'))?.active;
+   if(done)return;
+   if(!worker)return finish('离线资源尚未就绪，请联网后重新打开');
+   channel=new Channel();
+   channel.port1.onmessage=({data})=>{
+    if(typeof data?.ok!=='boolean'||!data.version)return finish('无法核实离线资源，请联网后重试');
+    finish('版本 '+data.version+' · 离线资源'+(data.ok?'完整'+(service.controller?'':'，重开后生效'):'未齐，请联网重开'));
+   };
+   worker.postMessage('ccx-shell-status',[channel.port2]);
+  }
+  inspect().catch(()=>finish('无法核实离线资源，请联网后重试'));
+ });
+}
+let healthRequest=0;
 document.addEventListener('toggle',async e=>{
- if(e.target.id!=='ccx-health'||!e.target.open)return;
- const el=e.target.querySelector('#cache-health');el.textContent='暂未确认离线资源';
- const channel=new MessageChannel();
- channel.port1.onmessage=m=>{el.textContent='版本 '+m.data.version+' · 离线资源'+(m.data.ok?'完整':'未齐，请联网重开');channel.port1.close();};
- navigator.serviceWorker?.controller?.postMessage('ccx-shell-status',[channel.port2]);
- try{const stats=await navigator.storage.estimate();if(stats.quota){const line=document.createElement('p');line.textContent='已用 '+Math.ceil(stats.usage/1048576)+' MB，估算配额 '+Math.floor(stats.quota/1048576)+' MB';el.after(line);}}catch{}
+ if(e.target.id!=='ccx-health')return;
+ const request=++healthRequest;
+ if(!e.target.open)return;
+ const el=e.target.querySelector('#cache-health');
+ el.textContent='正在检查离线资源…';
+ e.target.querySelector('[data-storage-estimate]')?.remove();
+ try{
+  const message=await checkOfflineShell(navigator.serviceWorker,globalThis.MessageChannel);
+  if(request!==healthRequest||!el.isConnected)return;
+  el.textContent=message;
+ }catch{if(request===healthRequest)el.textContent='无法核实离线资源，请联网后重试';}
+ try{
+  const stats=await navigator.storage.estimate();
+  if(stats.quota&&request===healthRequest&&el.isConnected){
+   const line=document.createElement('p');line.dataset.storageEstimate='';
+   line.textContent='已用 '+Math.ceil(stats.usage/1048576)+' MB，估算配额 '+Math.floor(stats.quota/1048576)+' MB';
+   el.after(line);
+  }
+ }catch{}
 },true);
 document.addEventListener('input',e=>{
  if(e.target.id==='local-find')for(const row of app.querySelectorAll('[data-local-row]'))row.hidden=!row.dataset.name.includes(e.target.value.trim().toLowerCase());

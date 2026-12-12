@@ -1,9 +1,9 @@
 'use strict';
 const {events,state}=require('./trace.cjs');
+const {label,filterTrace,firstSigner}=require('./trace-filter.cjs');
 const {textQuantity,historyHtml}=require('../cloud/core.cjs');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=t=>new Date(t).toLocaleTimeString('zh-CN',{timeZone:'Asia/Seoul',hour12:false});
-const label=p=>[p.name,p.alias].filter(Boolean).join(' · ');
 function unpack(o){
  const d=JSON.parse(o.snapshot||o.body);
  if(o.quantities)for(const p of d.catalog){
@@ -20,11 +20,44 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  <main><section class="tr-filter"><div><input aria-label="订单日期" type="date"><select aria-label="选择盘货"></select></div>
  <div class="tr-fields"><input type="search" placeholder="搜商品名或别名，如 大葱" aria-label="搜索商品">
  <div><select aria-label="操作人"></select><select aria-label="订货状态"><option>全部状态</option><option>已订</option><option>不订</option><option>待定</option><option>未盘</option><option>有变动</option></select></div></div>
- <nav>${['商品','时间轴','交接记录','核查清单','订单版本'].map((x,i)=>`<button data-tr="tab" data-i="${i}">${x}</button>`).join('')}</nav></section>
+ <nav>${['商品','时间轴','交接记录','核查清单','订单版本'].map((x,i)=>`<button data-tr="tab" data-i="${i}">${x}</button>`).join('')}</nav><div class="tr-categories" role="group" aria-label="商品分类" hidden></div></section>
  <article aria-live="polite"></article></main>`;
  const $=s=>modal.querySelector(s),[date,search]=modal.querySelectorAll('input'),[picker,person,status]=modal.querySelectorAll('select'),out=$('article');
  let retryLatest=false,docs=[],d,tab=0,expanded='',request=0,historyId='',cursor,rows,scroll=0;
- const orders=new WeakMap();
+ const orders=new WeakMap(),signers=new Map(),checking=new Set();
+ const bar=$('.tr-categories');
+ let category='';
+ function orderMeta(){
+  return orders.get(d)||((d===record?.draft&&record.orderId)?{id:record.orderId}:null);
+ }
+ function drawCategories(groups,selected){
+  bar.hidden=!groups.length;
+  if(!groups.length){bar.replaceChildren();return;}
+  if(bar.childElementCount!==groups.length||groups.some(([id],i)=>bar.children[i]?.dataset.cat!==id)){
+   bar.innerHTML=groups.map(([id])=>`<button type="button" data-tr="cat" data-cat="${esc(id)}"></button>`).join('');
+  }
+  groups.forEach(([id,title,n],i)=>{
+   const b=bar.children[i];
+   b.setAttribute('aria-pressed',String(id===selected));
+   b.innerHTML=esc(title)+'<small>'+n+'</small>';
+  });
+ }
+ function signerText(id){
+  if(!id)return '定稿人未记录';
+  if(signers.has(id))return signers.get(id)?'首次定稿人 '+signers.get(id):'首次定稿人未记录';
+  if(!checking.has(id)){
+   checking.add(id);
+   // For old orders without item traces, fetch only revision 1 once per dialog.
+   Promise.resolve().then(()=>api.history(id,1)).then(list=>{
+    if(!signers.has(id))signers.set(id,firstSigner(list));
+   }).catch(()=>{}).finally(()=>{
+    const target=$('[data-first-signer]');
+    if(modal.open&&target&&orderMeta()?.id===id)target.textContent=signerText(id);
+   });
+   return '正在核对首次定稿人…';
+  }
+  return '暂无法核实首次定稿人';
+ }
  let versions=[],versionId='';
  function fromOrder(o){
   const x=unpack(o);x.date=o.date||x.date;
@@ -35,7 +68,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  async function showVersions(){
   const token=++request,selected=d;
   versions=[];versionId='';
-  const meta=orders.get(d)||((d===record?.draft&&record.orderId)?{id:record.orderId}:null);
+  const meta=orderMeta();
   if(!meta||!meta.id){out.textContent='这份草稿还没有订单版本。';return;}
   out.textContent='正在读取订单版本…';
   try{
@@ -43,6 +76,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
    if(token!==request||d!==selected||tab!==4)return;
    if(!list.length){out.textContent='暂无已提交的订单版本。';return;}
    versions=list;versionId=meta.id;
+   const signer=firstSigner(list);if(signer)signers.set(meta.id,signer);
    const labeled=list.map((v,i)=>{
     const prev=list[i+1],final=v.orderStage==='finalized';
     const action=final?(prev?.orderStage==='finalized'?'定稿后修改':v.revision===1?'首次定稿':prev?'确认定稿':'已定稿'):prev?.orderStage==='finalized'?'重新修改':'保存订单';
@@ -68,7 +102,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  modal.showModal();
  const option=(x,v)=>`<option value="${esc(v)}">${esc(x)}</option>`;
  function select(){
-  d=docs[picker.selectedIndex];expanded='';search.value='';status.selectedIndex=0;
+  d=docs[picker.selectedIndex];expanded='';category='';$('main').scrollTop=0;search.value='';status.selectedIndex=0;
   person.innerHTML=option('全部人员','')+[...new Map(events(d).map(e=>[e.u,e.n]))].map(([u,n])=>option(n,u)).join('');
   draw();
  }
@@ -76,34 +110,29 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   docs=list;picker.innerHTML=list.map((x,i)=>option((x.status==='reviewed'?'已定稿':archived&&x===record?.draft?'已保留草稿':'盘货中')+(list.length>1?' · 第'+(i+1)+'单':''),i)).join('');
   select();
  }
- const matches=p=>label(p).toLowerCase().includes(search.value.toLowerCase().trim());
  function draw(){
   if(historyId)return;
   modal.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
   $('.tr-fields').hidden=tab===4;
   status.disabled=tab===2;
+  if(!d||tab===4)drawCategories([]);
   if(!d){if(!picker.options.length&&out.querySelector('[data-tr=retry]'))return;out.textContent='这一天没有可查看的盘货记录';return;}
   if(tab===4)return showVersions();
-  const all=events(d),products=d.catalog.filter(p=>Core.inScope(d,p)),names=new Map(d.catalog.map(p=>[p.id,label(p)]));
-  const by=new Map();
-  for(const e of all)if(e.id){if(!by.has(e.id))by.set(e.id,[]);by.get(e.id).push(e);}
-  const actor=e=>!person.value||person.value===e.u;
-  function match(p){
-   const v=state(d,p.id),list=by.get(p.id)||[];
-   return matches(p)&&(!person.value||list.some(actor))&&[true,!/^(未盘|不订|待定)/.test(v),v==='不订',v.startsWith('待定'),v==='未盘',list.length>1||list.some(e=>e.a!=='未盘')][status.selectedIndex];
-  }
-  const filtered=products.filter(match),ids=new Set(filtered.map(p=>p.id));
+  const {categories,selected,rows:filtered,timeline,names,total,final}=filterTrace(d,Core,{
+   tab,category,query:search.value,user:person.value,userName:person.selectedOptions[0]?.text,
+   status:status.selectedIndex>0?status.value:''
+  });
+  drawCategories(categories,selected);
   const event=e=>`<div class="tr-event"><b>${esc(e.n)} · ${esc(e.k)}</b><small>${esc(time(e.t))}</small>${e.id?`<p>${esc(e.a)} → ${esc(e.b)}</p>`:''}</div>`;
-  const hand=e=>`<section><b>${esc(e.from)} → ${esc(e.n)}</b><small>${esc(time(e.t))}</small><p>首次操作前还剩 ${e.left.length} 项（含待定）</p>${e.left.map(id=>esc(names.get(id)||id)).join('、')}</section>`;
-  const final=all.findLast(e=>e.k==='确认整单');
-  const summary=`<p>共 ${products.length} 样 · ${d.status==='reviewed'?'定稿人 '+esc(final?.n||'未记录'):archived&&d===record?.draft?'已保留草稿':'盘货中'} · 韩国时间</p>${d.trace?.partial?'<p>部分早期记录未保留</p>':''}`;
+  const hand=e=>`<section><b>${esc(e.from)} → ${esc(e.n)}</b><small>${esc(time(e.t))}</small><p>首次操作前还剩 ${e.left.length} 项（整单，含待定）</p>${e.left.map(id=>esc(names.get(id)||id)).join('、')}</section>`;
+  const signer=d.status!=='reviewed'?(archived&&d===record?.draft?'已保留草稿':'盘货中'):
+   final?.n?'定稿人 '+esc(final.n):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
+  const summary=`<p>整单 ${total} 样 · ${signer} · 韩国时间</p>${d.trace?.partial?'<p>部分早期记录未保留</p>':''}`;
   let html='';
   if(tab===1||tab===2){
-   html=all.filter(e=>e.left?(actor(e)||person.selectedOptions[0]?.text===e.from)&&(!search.value||e.left.some(id=>ids.has(id)||d.catalog.some(p=>p.id===id&&matches(p)))):tab===1&&actor(e)&&(e.id?ids.has(e.id):!search.value&&!status.selectedIndex)).reverse().map(e=>e.left?hand(e):`<section>${esc(names.get(e.id))}${event(e)}</section>`).join('');
-  }else for(const p of filtered){
-   const list=by.get(p.id)||[],v=state(d,p.id),last=list.at(-1);
-   const flags=[new Set(list.map(e=>e.u)).size>1?'多人操作':'',list.some(e=>e.k==='直接下一项')?'直接下一项':'',list.some(e=>e.k==='删空后不订'||/^\d/.test(e.a)&&['不订','未盘'].includes(e.b))?'取消订货':'',v.startsWith('待定')?'待定':''].filter(Boolean);
-   if(tab===3&&!flags.length)continue;
+   html=timeline.map(e=>e.left?hand(e):`<section>${esc(names.get(e.id))}${event(e)}</section>`).join('');
+  }else for(const {p,list,value:v,flags} of filtered){
+   const last=list.at(-1);
    const known=last&&last.b===v;
    html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${expanded===p.id}"><strong>${esc(label(p))}</strong><b>${esc(v)}</b><span>${known?esc(last.n)+' · '+esc(last.k)+' · '+esc(time(last.t)):'操作人未记录'}</span><small>${list.length} 条 ${expanded===p.id?'⌃':'⌄'}</small></button>
     ${tab===3?'<p>'+flags.join(' · ')+'</p>':''}
@@ -114,7 +143,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  async function load(latest){
   // The date input still shows the previous order while current is offline.
   retryLatest=latest;
-  const token=++request;d=null;picker.innerHTML='';out.textContent='读取中…';
+  const token=++request;d=null;drawCategories([]);picker.innerHTML='';out.textContent='读取中…';
   try{
    const current=latest&&peerApi?.read?await peerApi.read():record;
    if(token===request&&latest&&!current?.draft){out.textContent='';set([]);return;}
@@ -168,7 +197,8 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
    return;
   }
   if(tr==='item')expanded=expanded===id?'':id;
-  if(tr==='tab'){tab=Number(i);expanded='';}
+  if(tr==='cat'){category=b.dataset.cat;expanded='';$('main').scrollTop=0;}
+  if(tr==='tab'){tab=Number(i);expanded='';$('main').scrollTop=0;}
   draw();
  };
  date.onchange=()=>load(false);picker.onchange=select;search.oninput=person.onchange=status.onchange=draw;
