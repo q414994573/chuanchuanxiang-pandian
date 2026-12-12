@@ -17,7 +17,7 @@ const db=new DatabaseSync(':memory:');db.exec(readFileSync('notifications/schema
 const vapid=createECDH('prime256v1');vapid.generateKeys();
 const env={VAPID_PUBLIC:vapid.getPublicKey('base64url'),VAPID_PRIVATE:vapid.getPrivateKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid',
  FIRESTORE_READER:JSON.stringify({client_email:'reader@example.invalid',private_key:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'pem',type:'pkcs8'})}),
- DB:{prepare(q){const st=db.prepare(q);let args=[];return {bind(...a){args=a;return this},first(){return st.get(...args)},run(){return {meta:st.run(...args)}},all(){return {results:st.all(...args)}}}}}};
+ DB:{batch(stmts){return stmts.map(s=>s.run())},prepare(q){const st=db.prepare(q);let args=[];return {bind(...a){args=a;return this},first(){return st.get(...args)},run(){return {meta:st.run(...args)}},all(){return {results:st.all(...args)}}}}}};
 const origin='https://q414994573.github.io',nativeFetch=globalThis.fetch,phones=new Map(),queue=[];
 const invoke=(path,body,uid)=>worker.fetch(new Request('https://fixture.invalid'+path,{method:'POST',headers:{Origin:origin,...(uid?{Authorization:'Bearer x.'+Buffer.from(JSON.stringify({sub:uid})).toString('base64url')+'.x'}:{})},body:JSON.stringify(body)}),env);
 function decrypt(buffer,receiver,auth){
@@ -29,10 +29,26 @@ function decrypt(buffer,receiver,auth){
 }
 try{
  await app.clearFirestore();
+ let checks=0;
+ const archive=async()=>{
+  const work=[];await worker.scheduled({},env,{waitUntil:p=>work.push(p)});
+  await Promise.all(work);
+  assert.equal(db.prepare("SELECT value FROM state WHERE name='archive-error'").get(),undefined);
+  assert.equal(db.prepare("SELECT MAX(revision) AS rev FROM verified_counts").get().rev,head.revision);
+ };
  const accounts={yu:'于姐',dawei:'大伟',boss:'老板娘'}, stores={},orderStores={};
  for(const [uid,name] of Object.entries(accounts)){
   await app.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'members',uid),{role:'editor',name,active:true}));
-  const client=app.authenticatedContext(uid).firestore();stores[uid]=sharedCountStore(client,uid,name,Core,source);
+  const client=app.authenticatedContext(uid).firestore();stores[uid]=sharedCountStore(client,uid,name,Core,source,false,async data=>{
+   checks++;
+   assert.equal(data.stage,'finalized');
+   for(const patch of [{body:'invalid'},{snapshot:'{}'},{quantities:'0'},{units:{}}])
+    assert.equal((await invoke('/validate-count',{...data,...patch},uid)).status,422);
+   assert.equal((await invoke('/validate-count',data,null)).status,403);
+   const res=await invoke('/validate-count',data,uid);
+   assert.equal(res.status,200);
+   assert.deepEqual(await res.json(),{ok:true,revision:data.revision,mutationId:data.mutationId});
+  });
   orderStores[uid]=store(client,uid,'orders',name);
   assert.equal((await getDocFromServer(doc(client,'members',uid))).data().name,name);
  }
@@ -65,6 +81,7 @@ try{
     draft.seen[product.id] = true;
    }
    head = await api.save(head, draft);
+   await archive();
    draft.status = 'reviewed';
    draft.reviewedAt = new Date().toISOString();
    head = await api.finalize(head, draft);
@@ -73,6 +90,7 @@ try{
    const recipients = Object.keys(stores).filter(uid => uid !== actor).sort();
    assert.deepEqual(queue.map(([phone]) => phone.uid).sort(), recipients);
 
+   await archive();
    for (const [phone, message] of queue.splice(0)) {
     assert.equal(message.tag, event);
     assert.ok(message.title.endsWith(again ? '已重新定稿' : '已定稿'));
@@ -132,4 +150,8 @@ try{
    }
   }
  }
+ await archive();await archive();
+ assert.equal(checks,9);
+ assert.equal(db.prepare('SELECT count(*) n FROM verified_counts').get().n,3);
+ console.log('PASS nine verified submissions; no draft calls; three committed backups');
 }finally{globalThis.fetch=nativeFetch;await app.cleanup();db.close();}

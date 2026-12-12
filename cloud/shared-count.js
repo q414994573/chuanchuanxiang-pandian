@@ -18,10 +18,6 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   for(let attempt=0;;attempt++){
    let observed=null;
    try{return await runTransaction(db,async tx=>{const snap=await tx.get(head);observed=snap.exists()?snap.data().revision:0;const result=await action(tx,snap);
-    if(approve&&!test&&result?.revision===observed+1){
-     const {body,stage,localId,revision,mutationId,date}=result;
-     await approve({body,stage,localId,revision,mutationId,date});
-    }
     return result;});}
    catch(e){
     if(attempt>=2||e.code!=='permission-denied'||observed===null)throw e;
@@ -87,10 +83,11 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    return {...current,...data,draft:merged,updatedAt:null};
   });
  }
- function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId){
+ async function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId){
    const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:previous?.orderStage==='finalized'?(previous.stockEdits||''):'',stockUnits:previous?.orderStage==='finalized'?(previous.stockUnits||{}):{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
-   tx.set(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
    const change={stage:'finalized',body:JSON.stringify(reviewed),...metadata(current.revision+1,mutationId)};
+   if(approve&&!test)await approve({stage:change.stage,body:change.body,localId:current.localId,revision:change.revision,mutationId,date:data.date,snapshot:data.snapshot,units:data.units,quantities:data.quantities});
+   tx.set(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
    tx.update(head,change);return {...current,...change,draft:C.clone(reviewed),updatedAt:null};
  }
  // Merge only touched order quantities and units against the latest confirmed

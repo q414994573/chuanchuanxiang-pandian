@@ -1,3 +1,4 @@
+import {validateRequest,archive,backupStatus} from './verified.mjs';
 import {startReceipt,orderReceipt,pruneReceipts} from './order-receipts.mjs';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {handleDeviceTest} from './device-tests.mjs';
@@ -154,7 +155,17 @@ async function sendPush(env,sub,data,ttl){
   return fetch(sub.endpoint,{...payload,redirect:'manual',signal:AbortSignal.timeout(8000)});
 }
 export default {
-  async scheduled(event,env){
+  async scheduled(event,env,ctx){
+    if(ctx?.waitUntil)ctx.waitUntil((async()=>{
+      try{
+        const headers={Authorization:'Bearer '+await reader(env)};
+        await archive(env.DB,async path=>(await json(root+'/'+path,{headers})).fields);
+        await env.DB.prepare("DELETE FROM state WHERE name='archive-error'").run();
+      }catch{
+        console.error('Shared backup delayed; retry next minute');
+        await env.DB.prepare("INSERT OR IGNORE INTO state(name,value) VALUES('archive-error',?)").bind(String(Date.now())).run();
+      }
+    })());
     await scan(env);
     if(new Date(event.scheduledTime??Date.now()).getUTCMinutes()===0)await pruneReceipts(env.DB);
   },
@@ -166,12 +177,17 @@ export default {
     const path=new URL(req.url).pathname;
     if(req.method==='GET' && path==='/order-notice/version')return reply(200,{version:'order9'});
     if(req.method==='GET' && path==='/phone-test/version')return reply(200,{version:'phone5'});
+    if(req.method==='GET' && path==='/validation/version'){
+      const delayed=!!await env.DB.prepare("SELECT 1 FROM state WHERE name='archive-error'").first();
+      return reply(200,{version:'verified1',ready:await backupStatus(env.DB),delayed});
+    }
     if(req.method!=='POST') return reply(405);
     const args={path,req,env,reply,valid,send:(sub,msg,ttl)=>sendPush(env,sub,msg,ttl)};
     if(path==='/order-receipt')return orderReceipt(req,env.DB,reply);
     if(path==='/phone-test/receipt')return handleDeviceTest(args);
     const uid=await user(req);
     if(!uid) return reply(403);
+    if(path==='/validate-count')return validateRequest(req,reply);
     if(path==='/phone-test/start'||path==='/phone-test/status')return handleDeviceTest({...args,uid});
     if(path==='/order-history') {
       // One imported historical sheet only. Never expose arbitrary dates here.

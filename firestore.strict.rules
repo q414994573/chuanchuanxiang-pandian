@@ -72,7 +72,7 @@ service cloud.firestore {
     && d.keys().hasOnly(['schema','localId','orderId','date','stage','body','revision','mutationId','updatedBy','updatedByName','updatedAt'])
     && d.schema == 'ccx-shared-1' && d.localId.matches('^count-[a-zA-Z0-9-]{1,80}$')
     && d.orderId == (headId == 'current' ? d.localId : 'test-'+d.localId)
-    && d.stage in ['draft','finalized'] && (headId != "current" || verified(d)) && d.body is string && d.body.size() > 20 && d.body.size() < 400000
+    && d.stage in ['draft','finalized'] && (headId != "current" || d.stage != "finalized" || verified(d)) && d.body is string && d.body.size() > 20 && d.body.size() < 400000
     && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.revision is int && d.revision > 0
     && d.mutationId.matches('^[a-zA-Z0-9-]{10,80}$') && d.updatedBy == request.auth.uid && d.updatedAt == request.time
     && d.updatedByName == get(/databases/$(database)/documents/members/$(request.auth.uid)).data.name; }

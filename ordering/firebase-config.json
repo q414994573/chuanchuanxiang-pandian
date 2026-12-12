@@ -9,5 +9,6 @@
     "appId": "1:981479838460:web:12c8db27cd7821f9c6fd79"
   },
   "sharedCounts": true,
+  "verifyFinalOrders": true,
   "phonePushUrl": "https://ccx-order-notices.q414994573.workers.dev"
 }

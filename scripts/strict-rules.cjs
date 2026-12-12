@@ -14,7 +14,7 @@ function strict(){
     && p.quantities==d.quantities && p.units==d.units;
   }
   match /members/`)
- .replace('&& d.body is string','&& (headId != "current" || verified(d)) && d.body is string')
+ .replace('&& d.body is string','&& (headId != "current" || d.stage != "finalized" || verified(d)) && d.body is string')
  .replace("&& (request.resource.data.get('orderStage','pending') == 'pending' || sharedFinal(id))",
  `&& (group=='sandboxOrders' || id.matches('^test-.*') ? (request.resource.data.get('orderStage','pending')=='pending'||sharedFinal(id)) : confirmed(id,request.resource.data))`)
  .replace('&& request.resource.data.revision == resource.data.revision + 1 && audit()',`&& (group!='orders' || id.matches('^test-.*') || (linked(id) && (request.resource.data.orderStage=='pending' || confirmed(id,request.resource.data))))

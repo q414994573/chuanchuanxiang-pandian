@@ -2875,10 +2875,13 @@ async function approveCount(data){
  const current=auth.currentUser;
  if(!current||current.uid!==user?.uid)throw Error('账号已变化，请重新核对');
  const token=await current.getIdToken();
- const response=await fetch('https://asia-northeast3-chuanchuanxiang-order.cloudfunctions.net/validateCount',{
+ let response;
+ try{response=await fetch('https://ccx-order-notices.q414994573.workers.dev/validate-count',{
  method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
- body:JSON.stringify({data}),signal:AbortSignal.timeout(18000)});
- if(!response.ok||!(await response.json()).result?.ok)throw Error('未通过云端核验，已暂停提交，请保留本机备份');
+ body:JSON.stringify(data),signal:AbortSignal.timeout(10000)});}
+ catch{throw Error('暂时无法联网核验订单，尚未提交。请保留修改并重试。');}
+ const ack=response.ok?await response.json():null;
+ if(current.uid!==auth.currentUser?.uid||ack?.ok!==true||ack.mutationId!==data.mutationId||ack.revision!==data.revision)throw Error('未通过云端核验，已暂停提交，请保留本机备份');
 }
 // Keep the original draft in place on a shared phone. Never reattribute it.
 function selectLocalAccount(uid){
@@ -3027,7 +3030,7 @@ async function boot(){
  const expectedSize=Core().catalogSize; // Current catalog contract, never trust the downloaded JSON length alone.
  if(!source.products||source.products.length!==expectedSize)throw Error('商品目录应为'+expectedSize+'种，请刷新更新');
  phonePushUrl=PRODUCTION&&cfg.phonePushUrl?cfg.phonePushUrl:null;
- approvalRequired=PRODUCTION&&cfg.requireValidation===true;peerEnabled=cfg.sharedCounts===true;loadLocal();
+ approvalRequired=PRODUCTION&&cfg.verifyFinalOrders===true;peerEnabled=cfg.sharedCounts===true;loadLocal();
  if(PRODUCTION){
   const tidy=()=>{if(document.hidden)return;try{
    Entry.storageCleanup.dailyDuplicates(localStorage,{key:KEY,source,legacy:true,activeIds:[draft?.id,peerLatest?.localId,order?.id]});

@@ -23,3 +23,5 @@ CREATE TABLE IF NOT EXISTS order_receipts (
 );
 CREATE INDEX IF NOT EXISTS phone_tests_started ON phone_tests(started);
 CREATE INDEX IF NOT EXISTS order_receipts_started ON order_receipts(started);
+
+CREATE TABLE IF NOT EXISTS verified_counts (revision INTEGER PRIMARY KEY, saved INTEGER NOT NULL, payload TEXT NOT NULL);
