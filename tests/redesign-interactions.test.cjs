@@ -987,3 +987,27 @@ for(const [answer,expected] of [['1','2'],['2','3'],[null,'2']])test('same produ
  assert.equal(h.run('draft.items[pid].quantity'),expected);
  assert.equal(h.run('cloudConflict'),answer===null);
 });
+
+test('production confirmation requires a matching worker reply and unchanged account',async()=>{
+ const h=harness(true);
+ h.run("user={uid:'first'};auth={currentUser:{uid:'first',getIdToken:async()=>'fixture'}}");
+ h.ctx.AbortSignal=AbortSignal;
+ const request={mutationId:'test-approval',revision:8};
+ h.ctx.data=request;
+ let reply={ok:true,...request};
+ h.ctx.fetch=async(url,opt)=>{
+  assert.equal(url,'https://ccx-order-notices.q414994573.workers.dev/validate-count');
+  assert.equal(opt.headers.Authorization,'Bearer fixture');
+  assert.deepEqual(JSON.parse(opt.body),request);
+  return {ok:true,json:async()=>reply};
+ };
+ await h.run('approveCount(data)');
+ for(const patch of [{ok:false},{revision:9},{mutationId:'other-approval'}]){
+  reply={ok:true,...request,...patch};
+  await assert.rejects(h.run('approveCount(data)'),/未通过云端核验/);
+ }
+ h.ctx.fetch=async()=>{throw Error('offline');};
+ await assert.rejects(h.run('approveCount(data)'),/暂时无法联网核验/);
+ h.run("auth.currentUser.uid='other'");
+ await assert.rejects(h.run('approveCount(data)'),/账号已变化/);
+});
