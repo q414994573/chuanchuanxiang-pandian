@@ -1,5 +1,5 @@
 import catalog from '../current-order.json' with {type:'json'};
-import groups from '../redesign-preview/categories.cjs';
+import groups from '../redesign-preview/count-flow.cjs';
 const names = new Map(catalog.products.map(p=>[p.id,p.alias || p.name]));
 
 function ordered(row,includeZero=false) {
