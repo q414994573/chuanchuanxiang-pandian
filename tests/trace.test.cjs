@@ -52,5 +52,6 @@ test('trace only appears for signed-in shared users',()=>{
  const h=harness();
  h.run("member={name:'大伟',role:'owner'};user={uid:'dw'};peerEnabled=true;");
  assert.match(h.run('moreHtml()'),/data-act="trace-open"/);
+ assert.doesNotMatch(h.run('moreHtml()'),/data-pane="log"/);
  assert.doesNotMatch(h.run('member=null;user=null;moreHtml()'),/data-act="trace-open"/);
 });

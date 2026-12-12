@@ -365,3 +365,9 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 .ccx-trace .tr-event{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
 .ccx-trace .tr-event small{margin:0}
 .ccx-trace button[data-tr=history]{width:100%;border:1px solid var(--line);border-radius:10px}
+.ccx-trace .tr-filter>.tr-fields{display:block}
+.ccx-trace .tr-filter>.tr-fields[hidden]{display:none}
+.ccx-trace .tr-fields>div{display:flex;gap:6px}
+.ccx-trace nav button{padding-inline:1px;font-size:clamp(13px,3.6vw,16px)}
+.ccx-trace .cloud-version{padding:14px;background:white;margin:10px 0;border-radius:13px}
+.ccx-trace .cloud-version button{border:1px solid var(--line);border-radius:10px;width:100%}

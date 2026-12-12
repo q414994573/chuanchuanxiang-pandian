@@ -19,7 +19,12 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.evaluate(d=>{
    const old={...d,date:'2026-12-10',trace:null,id:'old'};
    const row={id:'old',snapshot:JSON.stringify(old),orderStage:'finalized'};
-   T.open({Core,record:{draft:d},api:{onDate:async()=>[row],listPage:async()=>({records:[row]})}});
+   const version={orderStage:'finalized',revision:1,updatedByName:'大伟',quantities:{'kr:3':2000},units:{'kr:3':'통'}};
+   window.demo={onDate:async()=>[row],listPage:async()=>({records:[row]}),history:async id=>{
+    if(id==='current')return new Promise(resolve=>window.resume=()=>resolve([{...version,updatedByName:'延迟返回'}]));
+    return [{...version,revision:2,updatedByName:'于姐',quantities:{'kr:3':3000}},version];
+   }};
+   T.open({Core,record:{draft:d,orderId:'current'},api:demo});
   },d);
   const content=()=>page.locator('article').innerText();
   assert.match(await content(),/定稿人 老板娘/);
@@ -29,10 +34,27 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.click('[data-i="2"]');assert.match(await content(),/于姐 → 大伟/);assert.doesNotMatch(await content(),/大葱/);
   await page.click('[data-i="1"]');assert.match(await content(),/老板娘 · 确认整单/);
   await page.click('[data-i="3"]');assert.match(await content(),/大葱/);
+  await page.click('[data-i="4"]');await page.fill('input[type=date]','2026-12-10');
+  await page.waitForSelector('.cloud-version');
+  await page.evaluate(()=>resume());
+  assert.match(await content(),/于姐 · 定稿后修改/);assert.match(await content(),/2통 → 3통/);
+  assert.match(await content(),/大伟 · 首次定稿/);assert.doesNotMatch(await content(),/延迟返回/);
+  assert.equal(await page.locator('[data-tr=restore]').count(),0);
   await page.click('[data-i="0"]');await page.fill('input[type=date]','2026-12-10');await page.waitForSelector('.tr-row');
   assert.match(await content(),/操作人未记录/);
   assert(await page.evaluate(()=>[...document.querySelectorAll('dialog,main,article,nav')].every(x=>x.scrollWidth<=x.clientWidth+1)));
   await page.click('[data-tr=back]');await page.waitForSelector('dialog',{state:'detached'});
+  await page.evaluate(d=>{
+   window.allowed=true;
+   T.open({Core,api:demo,opened:{id:'old',snapshot:JSON.stringify(d),orderStage:'pending'},canRestore:id=>id==='old'&&allowed,restore:(id,v)=>window.loaded=v.revision});
+  },d);
+  await page.click('[data-i="4"]');await page.waitForSelector('[data-tr=restore]');
+  await page.evaluate(()=>window.allowed=false);
+  await page.locator('[data-tr=restore]').last().click();assert.match(await content(),/状态已变化/);
+  assert.equal(await page.evaluate(()=>window.loaded),undefined);
+  await page.evaluate(()=>window.allowed=true);await page.click('[data-i="4"]');
+  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-tr=restore]').last().click();
+  await page.waitForSelector('dialog',{state:'detached'});assert.equal(await page.evaluate(()=>window.loaded),1);
   assert.deepEqual(errors,[]);await page.close();console.log('PASS',width);
  }
  }finally{await browser.close();}
