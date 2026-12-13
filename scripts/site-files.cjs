@@ -2,7 +2,7 @@
 // The public site keeps the existing relative URLs, bookmark and service-worker scope.
 const fs=require('node:fs'), path=require('node:path');
 const list=[
- '.nojekyll','index.html','current-order.json','catalog-legacy.json','count-core.js',
+ 'index.html','current-order.json','catalog-legacy.json','count-core.js',
  ...['aliases.json','keyboard-fit.js','preview.bundle.js','preview.css'].map(x=>'redesign-preview/'+x),
  ...['index.html','firebase-config.json','manifest.webmanifest','install.js','notice-navigation.js',
  'phone-push.js','phone-service.js','assets/emblem-small.png','assets/overlay-relief-aligned.png',

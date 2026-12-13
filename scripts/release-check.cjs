@@ -65,7 +65,12 @@ for(const group of publish||!args.length?groups:args){
  else{
   const files=fs.readdirSync('tests').filter(f=>f.endsWith('.browser.cjs')).sort();
   if(!files.length)throw Error('Browser checks missing');
-  for(const spec of [...files,'independent-v88.mobile.cjs'])browser(group,'tests/'+spec);
+  // Each check belongs to exactly one part. Local and --publish runs always
+  // cover all files unless a single browser group was explicitly requested.
+  const part=process.env.CCX_MOBILE_PART;
+  if(part&&(publish||args.length!==1))throw Error('Partial checks are limited to one browser group');
+  const split=require('./mobile-parts.cjs');
+  for(const spec of split([...files,'independent-v88.mobile.cjs'],part))browser(group,'tests/'+spec);
  }
 }
 if(failures.length)throw Error('Release blocked. '+JSON.stringify(failures));

@@ -433,6 +433,7 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 .qty-review,.trace-note{background:#fff4d9;color:#573900;border:1px solid #dcc195;border-radius:12px;padding:10px 12px;margin:8px 0}
 .qty-review summary{font-weight:700;cursor:pointer;min-height:32px;line-height:32px}
 .review-line{padding:7px 0;line-height:1.4;overflow-wrap:anywhere}
+button.review-line{display:block;width:100%;min-height:44px;background:transparent;color:inherit;border:0;border-top:1px solid #dcc195;text-align:left}
 .qty-risk{font-size:14px;color:#8a230f;font-weight:700;margin:3px 0}
 @media(max-height:700px){.line{padding-block:5px}.order{padding-block:6px}}
 ccx-phone-settings .card>button,.card>.latest-action>button,.scope-adjust{min-height:48px;width:100%}

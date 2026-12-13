@@ -30,10 +30,12 @@ window.__ccx={reads:0,saves:0,copied:[],shared:[],
   source=${JSON.stringify(fixture)};aliasById=new Map(${JSON.stringify(aliases.items)}.map(x=>[x.id,x.aliases]));
   releaseLocked=false;configFailed=false;sample=false;demoRole=null;peerEnabled=true;peerViewing=true;
   member={role,name:role==='owner'?'测试甲':'测试乙'};user={uid:'test-'+role};
-  archiveAmounts={'kr:7':[null,120]}; // Synthetic signed-in reference, independent of the public catalogue.
-  draft=Core().create(source,'2026-10-26','count-browser-speech-navigation');draft.seen={};draft.ackWrong={};
+  archiveAmounts=null;
+  draft=Core().create(source,'2026-12-14','count-browser-speech-navigation');draft.seen={};draft.ackWrong={};
   for(const p of draft.catalog){const r=draft.items[p.id];r.stock=p.hasStock?'12':'';r.stockStatus=p.hasStock?'counted':'exempt';r.quantity='12';r.decision='order';r.processed=true;r.acknowledged=true;draft.seen[p.id]=true;}
   draft.items['cn:45'].unit='봉';draft.items['other:11'].unit='세트';draft.status=mode==='draft'?'draft':'reviewed';
+  const previous={id:'previous',date:'2026-12-13',orderStage:'finalized',snapshot:JSON.stringify({...draft,date:'2026-12-13'}),quantities:{'kr:7':120000},units:{'kr:7':draft.items['kr:7'].unit}};
+  baseline={id:draft.id,day:draft.date,epoch:sessionEpoch,refs:Review.index([previous],draft.date)};
   order=mode==='draft'?null:{id:draft.id,schema:'ccx-cloud-1',date:draft.date,revision:3,orderStage:mode==='finalized'?'finalized':'pending',updatedByName:member.name,snapshot:JSON.stringify(draft),quantities:Object.fromEntries(draft.catalog.map(p=>[p.id,12000])),units:Object.fromEntries(draft.catalog.map(p=>[p.id,draft.items[p.id].unit]))};
   orderDirty=false;orderFlight=null;orderStageWriting=false;orderAutoBlocked=false;orderLocalFailed=false;orderSaveNotice=null;
   peerBase={localId:draft.id,orderId:draft.id,stage:mode==='finalized'?'finalized':'draft',revision:3,draft:C.clone(draft)};peerLatest=peerBase;peerSavedBase=null;peerFlight=null;peerRestoreFlight=null;peerConflict='';
@@ -241,7 +243,7 @@ async function nativeCapability(browser){
      await tap(page.locator('[data-act="mode"][data-mode="text"]'));s=await expectSilent(page,()=>page.locator('input.plain').press('Enter'));assert.equal(s.activeId,'kr:8');assert.equal(s.activeField,'stock');return {speechDisabled:true};
     });
     await runCase(prefix+' quantity-warning shortcut narrates the accepted product once',async()=>{
-     await ready(page,role,mode);await tab(page,'order');await resetSpeech(page);const result=await expectNarration(page,()=>tap(page.locator('[data-act="warn"][data-id="kr:7"]')),'kr:7','qty');return {destination:result};
+     await ready(page,role,mode);await tab(page,'order');await tap(page.locator('.qty-review summary'));await resetSpeech(page);const result=await expectNarration(page,()=>tap(page.locator('[data-act="warn"][data-id="kr:7"]')),'kr:7','qty');return {destination:result};
     });
     if(mode==='draft'){
      await runCase(prefix+' accepted hold plays a phrase before the next name and a new tap interrupts it',async()=>{

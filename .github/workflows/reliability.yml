@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main, 'release/**']
+    paths-ignore: ['docs/**', '**.md']
 permissions:
   contents: read
 concurrency:
@@ -32,6 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chromium, webkit]
+        part: [navigation, opening, search, input, general]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,7 +41,9 @@ jobs:
           node-version: '24'
       - run: npm ci && npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium webkit
       - run: npm run release:check -- ${{ matrix.engine }}
-      - if: matrix.engine == 'webkit'
+        env:
+          CCX_MOBILE_PART: ${{ matrix.part }}
+      - if: matrix.engine == 'webkit' && matrix.part == 'general'
         run: npm run release:check -- cold
   package:
     needs: [checks, mobile]

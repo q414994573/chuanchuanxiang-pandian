@@ -61,3 +61,11 @@ for(const [id,word] of [['kr:64','白萝卜'],['other:8','竹签'],['other:23','
   assert(title.includes(word));assert(title.includes('lang="ko"'));
  });
 }
+test('CI runs the full set of browser tests exactly once per engine and never drops new tests',()=>{
+ const split=require('../scripts/mobile-parts.cjs');
+ const files=fs.readdirSync('tests').filter(f=>f.endsWith('.browser.cjs')).concat('independent-v88.mobile.cjs','future.browser.cjs');
+ const matrix=fs.readFileSync('.github/workflows/reliability.yml','utf8').match(/part: \[(.+)\]/)[1].split(', ');
+ assert.deepEqual(matrix.flatMap(part=>split(files,part)).sort(),files.slice().sort());
+ assert.deepEqual(split(files),files);
+ assert.throws(()=>split(files,'unrecognized'));
+});

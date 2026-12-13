@@ -1658,15 +1658,21 @@ function loadReferences(){
 }
 function risks(){
  if(!user||!member||sample)return [];
- if(order)return canAmend()?amendmentEntries().map(([id,c])=>Review.changeRisk(id,c)).filter(Boolean):[];
- if(!draft||baseline?.epoch!==sessionEpoch||baseline.id!==draft.id||baseline.day!==draft.date)return [];
- return catalog().map(p=>Review.draftRisk(baseline.refs,draft,p)).filter(Boolean);
+ if(order?.orderStage==='finalized')return canAmend()?amendmentEntries().map(([id,c])=>Review.changeRisk(id,c)).filter(Boolean):[];
+ if(order&&(order.orderStage!=='pending'||historicalShopOrder()))return [];
+ const current=currentProgressRecord();
+ if(!current||baseline?.epoch!==sessionEpoch||baseline.id!==current.id||baseline.day!==current.date)return [];
+ if(order&&(order.date!==current.date||order.id!==current.id))return [];
+ const goods=catalog();
+ // Pending legacy orders keep the latest inputs separately from their initial snapshot.
+ const record=order?{...current,items:Object.fromEntries(goods.map(({id})=>[id,{decision:'order',quantity:qtyOf(id),unit:order.units?.[id]}]))}:current;
+ return goods.map(p=>Review.draftRisk(baseline.refs,record,p)).filter(Boolean);
 }
 const riskName=id=>Flow.largeName(product(id));
 function warnings(){return risks().map(r=>product(r.id)).filter(Boolean);}
 function reviewPanel(cat){
  const rows=risks().filter(r=>!cat||Flow.catOf(product(r.id))===cat);
- return Review.panel(rows,riskName,E);
+ return Review.panel(rows,riskName,E,order?.orderStage!=='finalized');
 }
 async function checkNumbers(rows,action){
  const before=JSON.stringify(amendmentEntries());
@@ -2086,8 +2092,12 @@ function productNavigationAction(b){
    moduleEnd=false;return openCount(i,'stock');
   };
   case 'warn':return ()=>{
-   query='';const p=product(b.dataset.id);if(p)orderCat=Flow.catOf(p);
-   return openOrderKey(b.dataset.id);
+   const p=product(b.dataset.id);
+   if(!p||!risks().some(r=>r.id===p.id)||order?.orderStage==='finalized')return;
+   query='';
+   if(screen==='count'&&!order)return openCount(draft.catalog.findIndex(row=>row.id===p.id),'qty');
+   orderCat=Flow.catOf(p);
+   return openOrderKey(p.id);
   };
   case 'hot-find':return ()=>{
    const p=product(b.dataset.id);

@@ -2,6 +2,9 @@
 import concurrent.futures
 import email.utils
 import hashlib
+import json
+import subprocess
+import urllib.error
 import sys
 import time
 import urllib.request
@@ -9,14 +12,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://q414994573.github.io/chuanchuanxiang-pandian/'
-ASSETS = ['ordering/index.html', 'index.html', 'ordering/manifest.webmanifest',
-          'redesign-preview/index.html', 'redesign-preview/preview.bundle.js',
-          'redesign-preview/keyboard-fit.js', 'redesign-preview/preview.css',
-          'count-core.js', 'current-order.json', 'cloud-test/index.html',
-          'old-website-backup-2026-10-19.html', 'ordering/firebase-config.json',
-          'ordering/splash.js']
-ASSETS += sorted(str(p.relative_to(ROOT)) for d in ('archive', 'backups')
-                 for p in (ROOT / d).rglob('*.html'))
+ASSETS = json.loads(subprocess.check_output(
+    ['node', '-p', "JSON.stringify(require('./scripts/site-files.cjs'))"], cwd=ROOT))
+PRIVATE_PATHS = ['docs/工作日志.md', 'tests/history-vault.mjs', 'redesign-preview/preview.js',
+                 'firestore.release.rules', 'old-website-backup-2026-10-19.html',
+                 'cloud-test/index.html', 'redesign-preview/index.html']
+
+
+def unavailable(name):
+    from urllib.parse import quote
+    try:
+        with urllib.request.urlopen(BASE + quote(name) + '?verify=' + str(time.time_ns()), timeout=15) as res:
+            print('UNEXPECTEDLY PUBLISHED', name, res.status, flush=True)
+    except urllib.error.HTTPError as err:
+        print(name, err.code, flush=True)
+        return err.code == 404
+    except OSError as err:
+        print(name, type(err).__name__, flush=True)
+    return False
+
 
 def check(name):
     expected = (ROOT / name).read_bytes()
@@ -60,5 +74,7 @@ if __name__ == '__main__':
         raise SystemExit(0)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         checked = list(pool.map(check, ASSETS))
+        hidden = list(pool.map(unavailable, PRIVATE_PATHS))
+    print('Excluded', sum(hidden), 'of', len(hidden))
     print('Verified', sum(checked), 'of', len(checked))
-    raise SystemExit(0 if all(checked) else 1)
+    raise SystemExit(0 if all(checked) and all(hidden) else 1)

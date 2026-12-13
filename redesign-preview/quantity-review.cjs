@@ -55,9 +55,12 @@ function changeRisk(id,c){
 function summary(rows,name){
  return rows.map(r=>name(r.id)+'　'+r.source+' '+r.from+' → '+r.to).join('\n');
 }
-function panel(rows,name,escape){
+function panel(rows,name,escape,editable=false){
  if(!rows.length)return '';
- const lines=rows.map(r=>'<div class="review-line">'+escape(summary([r],name))+'</div>').join('');
+ const lines=rows.map(r=>{
+  const text=escape(summary([r],name));
+  return editable?'<button type="button" class="review-line" data-act="warn" data-id="'+escape(r.id)+'">'+text+' ›</button>':'<div class="review-line">'+text+'</div>';
+ }).join('');
  return '<details class="card qty-review"><summary>请核对数量 · '+rows.length+' 样</summary>'+lines+'</details>';
 }
 module.exports={unusual,typoRisk,index,previous,draftRisk,changeRisk,summary,panel};
