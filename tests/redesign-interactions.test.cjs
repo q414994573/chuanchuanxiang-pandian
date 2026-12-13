@@ -52,7 +52,7 @@ function harness(production=false,feedbackOverride=null,speechOverride=null){
  let js=fs.readFileSync(require.resolve('../redesign-preview/preview.js'),'utf8');
  js=js.replace(/^import .*;\n/gm,'').replace(/boot\(\)\.catch\([\s\S]*$/,'');vm.runInContext(js,ctx);
  const run=s=>vm.runInContext(s,ctx);
- run(`source=fixture;draft=Core().create(source,'2026-10-20','count-test-interactions');draft.seen={};draft.ackWrong={};screen='order';render=()=>{};scrollActive=()=>{};toast=t=>globalThis.lastToast=t;`);
+ run(`sheetRequest=spec=>spec.choices||spec.input!=null?globalThis.prompt?.(spec.body,spec.input)??null:globalThis.confirm?.(spec.body)??false;source=fixture;draft=Core().create(source,'2026-10-20','count-test-interactions');draft.seen={};draft.ackWrong={};screen='order';render=()=>{};scrollActive=()=>{};toast=t=>globalThis.lastToast=t;`);
  return {handlers,viewportHandlers,ctx,run,saved,find,document,window};
 }
 test('production mode guards IDs and ignores clicks while entry is locked',async()=>{
@@ -579,7 +579,7 @@ test('a manual save cannot bypass a failed local journal write',async()=>{
 test('conflict resolution preserves partial input and does not replace edits made while reading',async()=>{
  const h=autosaveHarness('editor');h.ctx.confirm=()=>true;
  h.run(`globalThis.remote=C.clone(order);applyQty('kr:7','2');editId='kr:7';editField='qty';editRaw='2.';orderEdited();orderAutoBlocked=true;api.read=()=>new Promise(resolve=>globalThis.finishRead=resolve);`);
- const reading=h.run('useCloudOrder()');h.run(`editRaw='2.5';applyQty(editId,editRaw);finishRead({...remote,revision:2})`);
+ const reading=h.run('useCloudOrder()');await new Promise(resolve=>setImmediate(resolve));assert.equal(h.run('typeof finishRead'),'function');h.run(`editRaw='2.5';applyQty(editId,editRaw);finishRead({...remote,revision:2})`);
  await assert.rejects(reading,/读取期间/);assert.equal(h.run(`order.quantities['kr:7']`),2500);
  h.run(`editRaw='2.';api.read=async()=>({...remote,revision:2,orderStage:'finalized'})`);await h.run('useCloudOrder()');
  assert.equal(h.run('order.revision'),2);assert.equal(h.run('order.orderStage'),'finalized');assert.equal(h.run('orderAutoBlocked'),false);
@@ -863,7 +863,7 @@ test('backup restoration preserves typing that happens during shared creation',a
 test('starting a new shared count does not discard an edit made while creating it',async()=>{
  const h=harness();h.ctx.confirm=()=>true;h.ctx.crypto={randomUUID:()=> 'next-race'};
  h.run(`peerEnabled=true;member={role:'owner'};peerLatest={localId:draft.id,stage:'finalized'};peerApi={start:next=>new Promise(resolve=>globalThis.finishNext=()=>resolve({localId:next.id,stage:'draft',revision:1,draft:next}))};`);
- const starting=h.run('peerStartFresh()');h.run(`Core().edit(draft,'kr:43','stock','9');localSerial++;finishNext()`);
+ const starting=h.run('peerStartFresh()');await new Promise(resolve=>setImmediate(resolve));assert.equal(h.run('typeof finishNext'),'function');h.run(`Core().edit(draft,'kr:43','stock','9');localSerial++;finishNext()`);
  await assert.rejects(starting,/创建期间有新输入/);assert.equal(h.run(`draft.items['kr:43'].stock`),'9');assert.equal(h.run('cloudConflict'),true);
 });
 test('restore watch arriving before start response cannot overwrite new input or local envelope',async()=>{
@@ -953,10 +953,10 @@ test('v86 refresh merges two offline/peer changes and resumes upload without ope
  await h.run('openSharedSession(sessionEpoch)');assert.equal(h.run('cloudConflict'),false);assert.equal(h.run("draft.items['kr:7'].quantity"),'1.05');assert.equal(h.run("draft.items['kr:6'].quantity"),'3');await h.run('peerSave()');assert.equal(h.run('peerBase.revision'),9);assert.equal(h.run('cloudPending'),false);
 });
 
-test('shared login lists three distinct handles and onboarding describes the shared order',()=>{
+test('shared login protects member handles and onboarding describes the shared order',()=>{
  const h=harness(true);h.run('peerEnabled=true;member=null;user=null');
  const login=h.run('moreHtml()');
- for(const pair of ['大伟 dawei','老板娘 laobanniang','于姐 yujie'])assert.ok(login.includes(pair));
+ assert.doesNotMatch(login,/dawei|laobanniang|yujie|scope-adjust|scope-start/);assert.match(login,/password/);
  const overview=h.run('countHtml()');
  assert.doesNotMatch(overview+login,/两个账号|双方当前盘货/);
 });
@@ -978,10 +978,10 @@ test('switching accounts preserves original local edits without importing them',
  assert.equal(h.run("selectLocalAccount('second');draft"),null);
  assert.equal(h.run("selectLocalAccount('first');openLocalOnly(user)"),true);
 });
-for(const [answer,expected] of [['1','2'],['2','3'],[null,'2']])test('same product conflict '+answer,()=>{
+for(const [answer,expected] of [['1','2'],['2','3'],[null,'2']])test('same product conflict '+answer,async()=>{
  const h=draftPhone();
  h.ctx.prompt=()=>answer;
- h.run(`globalThis.pid=draft.catalog[0].id;peerLatest=C.clone(peerBase);peerLatest.revision++;
+ await h.run(`globalThis.pid=draft.catalog[0].id;peerLatest=C.clone(peerBase);peerLatest.revision++;
  Core().edit(draft,pid,'quantity','2');Core().edit(peerLatest.draft,pid,'quantity','3');
  cloudConflict=true;resolveCells()`);
  assert.equal(h.run('draft.items[pid].quantity'),expected);

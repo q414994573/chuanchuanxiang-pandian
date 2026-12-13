@@ -73,7 +73,14 @@ const sourceInputs=Object.fromEntries(Object.keys(build.metafile.inputs).map(fil
 for(const file of ['redesign-preview/preview.js','redesign-preview/preview.css','current-order.json','redesign-preview/aliases.json'])sourceInputs[file]=hash(fs.readFileSync(path.join(sourceDir,file)));
 const report={sourceInputs,engine:process.env.CCX_BROWSER_ENGINE||'chromium',source:sourceDir,sourceHashes:{preview:hash(raw),css:hash(css),core:hash(fs.readFileSync(path.join(sourceDir,'count-core.js'))),speech:hash(fs.readFileSync(path.join(sourceDir,files.Speech))),feedback:hash(fs.readFileSync(path.join(sourceDir,files.Feedback))),units:hash(fs.readFileSync(path.join(sourceDir,files.StockRepair))),runner:hash(fs.readFileSync(__filename))},cases:[],errors:[],limitations:['SpeechSynthesis and AudioContext are controlled instrumentation; no audible iPhone or native voice quality/latency claim.','Real Chromium/WebKit trusted touch/click/keyboard events and actual CSS at mobile viewport sizes.','No production Firebase requests, order writes, clipboard delivery or message sending.']};
 const settle=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-const tap=async locator=>{await locator.tap();};
+async function approveStock(page){
+ const modal=page.locator('dialog.ccx-sheet[open]');
+ if(await modal.count()){
+  assert.equal(await modal.locator('h2').innerText(),'修改实际库存');
+  await modal.locator('[data-sheet=accept]').tap();
+ }
+}
+const tap=async locator=>{await locator.tap();await approveStock(locator.page());};
 const metrics=page=>page.evaluate(()=>({speech:window.__speech.summary(),audio:window.__audio.summary(),state:window.__ccx.state()}));
 const row=(page,id)=>page.evaluate(id=>window.__ccx.row(id),id);
 const values=page=>page.evaluate(()=>window.__ccx.values());
@@ -118,7 +125,7 @@ async function instrument(context){await context.addInitScript(()=>{
  document.addEventListener('keydown',event=>{if(event.target.classList.contains('plain'))audio.clicks.push({act:'native-key',key:event.key,trusted:event.isTrusted,time:performance.now()});},true);
  document.addEventListener('input',event=>{if(event.target.classList.contains('plain'))audio.inputs.push({value:event.target.value,trusted:event.isTrusted});},true);
 });}
-async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>report.errors.push(e.message));page.on('dialog',dialog=>dialog.accept());await page.route('**/*',async request=>{if(request.request().url()==='https://ccx.invalid/ordering/')await request.fulfill({status:200,contentType:'text/html',body:html});else if(request.request().url()==='https://ccx.invalid/ordering/assets/overlay-relief-aligned.png')await request.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../ordering/assets/overlay-relief-aligned.png'))});else{report.errors.push('Unexpected network '+request.request().url());await request.abort();}});}
+async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>report.errors.push(e.message));await page.route('**/*',async request=>{if(request.request().url()==='https://ccx.invalid/ordering/')await request.fulfill({status:200,contentType:'text/html',body:html});else if(request.request().url()==='https://ccx.invalid/ordering/assets/overlay-relief-aligned.png')await request.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../ordering/assets/overlay-relief-aligned.png'))});else{report.errors.push('Unexpected network '+request.request().url());await request.abort();}});}
 
 const action=(page,act)=>page.locator(`[data-act="${act}"]`);
 function stockCell(page,mode,id,field='stock'){
@@ -130,7 +137,7 @@ async function resetSpeech(page){await finishSpeech(page);await page.evaluate(()
 async function expectNarration(page,fn,id,field,{cold=true}={}){
  if(cold)await finishSpeech(page);
  const before=await metrics(page),expected=(await row(page,id)).name;
- await fn();await settle(page);const after=await metrics(page);
+ await fn();await approveStock(page);await settle(page);const after=await metrics(page);
  assert.equal(after.speech.texts.length,before.speech.texts.length+1,'one destination narration per accepted navigation');
  assert.equal(after.speech.texts.at(-1),expected,'narration must name the destination product');
  assert.equal(after.speech.current,expected,'latest destination remains the only current utterance');
@@ -140,7 +147,7 @@ async function expectNarration(page,fn,id,field,{cold=true}={}){
  return {id,field,name:expected};
 }
 async function expectSilent(page,fn){
- await finishSpeech(page);const before=await metrics(page);await fn();await settle(page);const after=await metrics(page);
+ await finishSpeech(page);const before=await metrics(page);await fn();await approveStock(page);await settle(page);const after=await metrics(page);
  assert.equal(after.speech.texts.length,before.speech.texts.length,'rejected or no-op navigation must not announce a destination');return after.state;
 }
 async function nativeCapability(browser){

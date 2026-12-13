@@ -15,7 +15,7 @@ prelude=prelude.replace(' state(){return {screen,',String.raw`
   localStorage.setItem('unrelated-site-data','keep-other');
   localStorage.setItem(KEY+':feedback','keep-preferences');
   peerApi.archive=async id=>{this.cleanupCalls++;if(mode==='offline'||id!=='count-safe-old')throw Error('not found or offline');return {localId:old.id,draft:C.clone(old)};};
-  window.confirm=()=>mode!=='cancel';
+
   if(mode==='full'){
    let i=0;for(const size of [262144,4096,256]){while(true){try{localStorage.setItem('quota-fixture-'+i,'x'.repeat(size));i++;}catch(e){if(e.name!=='QuotaExceededError')throw e;break;}}}
    this.fullConfirmed=false;try{localStorage.setItem('extra-quota-probe','x'.repeat(65536));}catch(e){this.fullConfirmed=e.name==='QuotaExceededError';}
@@ -37,7 +37,7 @@ const run=String.raw`
    const before=await page.evaluate(()=>window.__ccx.cleanupState());assert.equal(before.plan.removable,mode==='offline'?1:2);assert.ok(before.duplicate);assert.ok(before.archived);
    if(mode==='full')assert.equal(before.full,true);
    if(mode==='changed')await page.evaluate(()=>window.__ccx.cleanupChange());
-   await page.locator('[data-act="storage-clean"]').click();await settle(page);
+   await page.locator('[data-act="storage-clean"]').click();await page.locator(mode==='cancel'?'[data-sheet=cancel]':'[data-sheet=danger]').click();await settle(page);
    const state=await page.evaluate(()=>window.__ccx.cleanupState());
    if(mode==='cancel'||mode==='changed'){assert.ok(state.duplicate);assert.ok(state.archived);if(mode==='changed')assert.match(await page.locator('#toast').innerText(),/已变化/);}
    else{assert.equal(state.duplicate,null);assert.equal(state.archived===null,mode!=='offline');assert.match(state.notice,mode==='offline'?/已清理 1/:/已清理 2/);}

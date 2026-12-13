@@ -10,6 +10,7 @@
     "test": "tests"
   },
   "scripts": {
+    "release:check": "node scripts/release-check.cjs",
     "build:validator": "esbuild validator/index.cjs --bundle --platform=node --external:firebase-admin/* --external:firebase-functions/* --outfile=validator/dist/index.cjs",
     "build:candidate": "npm run build:preview && npm run build:validator && esbuild notifications/worker.mjs --format=esm --bundle --minify --outfile=notifications/dist/worker.js && npm run rules:generate && node scripts/strict-rules.cjs && node scripts/shell.cjs",
     "test": "node --test tests/*.test.cjs",

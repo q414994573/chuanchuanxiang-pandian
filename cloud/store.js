@@ -1,3 +1,4 @@
+import {sealHistory} from './history-vault.js';
 import {doc,collection,getDocFromServer,getDocsFromServer,query,orderBy,limit,startAfter,where,runTransaction,serverTimestamp} from 'firebase/firestore';
 import Core from './core.cjs';
 // Canonical ID-sorted thousandths sequence keeps rules validation bounded for 129 products.
@@ -56,5 +57,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
+ return {sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
 }

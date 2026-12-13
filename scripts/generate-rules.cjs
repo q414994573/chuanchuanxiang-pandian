@@ -93,7 +93,7 @@ service cloud.firestore {
     allow update, delete: if false;
    }
   }
-  match /{draftGroup}/{uid} {
+${fs.readFileSync(require('node:path').join(__dirname,'history.rules.inc'),'utf8')}  match /{draftGroup}/{uid} {
     allow read: if draftGroup in ['countDrafts','liveCountDrafts'] && request.auth != null && request.auth.uid == uid && owner();
     allow create, update: if draftGroup in ['countDrafts','liveCountDrafts'] && request.auth != null && request.auth.uid == uid && owner()
       && request.resource.data.keys().hasOnly(['schema','date','localId','pos','field','body','updatedAt'])

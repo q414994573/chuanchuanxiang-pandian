@@ -4,6 +4,18 @@ import C from './core.cjs';
 export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null){
  const head=doc(db,'sharedCounts',test?'test-current':'current');
  const archiveGroup=collection(head,'archives');
+ function rollover(tx,current){
+  return ()=>{
+   const {draft,...saved}=current;
+   tx.set(doc(head,'tracePages',current.mutationId),saved);
+   return current.mutationId;
+  };
+ }
+ async function readTracePage(id){
+  const snap=await getDocFromServer(doc(head,'tracePages',id));
+  if(!snap.exists()||snap.data().mutationId!==id)throw Error('暂时读不到早期轨迹');
+  return unpack(snap).draft;
+ }
  const valid=d=>{if(!Core.validate(d,source))throw Error('共享盘货格式不正确');return d;};
  function unpack(snapshot){
   if(!snapshot.exists())return null;
@@ -76,7 +88,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    if(!current||current.stage!=='draft'||current.localId!==base.localId)throw Shared.failure('当前盘货已定稿或已更换，本机修改已保留');
    const merged=valid(Shared.merge(base.draft,local,current.draft));
    if(Shared.signature(merged)===Shared.signature(current.draft))return current;
-   Shared.trace.record(current.draft,merged,Core,uid,name,'save',local);
+   Shared.trace.record(current.draft,merged,Core,uid,name,'save',local,rollover(tx,current));
    const data={body:JSON.stringify(merged),date:merged.date,...metadata(current.revision+1,mutationId)};
    tx.update(head,data);
    // runTransaction resolves only after this version is committed. A separate
@@ -88,7 +100,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
  }
  async function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId){
    reviewed=C.clone(reviewed);
-   Shared.trace.record(current.draft,reviewed,Core,uid,name,previous?.orderStage==='finalized'?'amend':'finalize');
+   Shared.trace.record(current.draft,reviewed,Core,uid,name,previous?.orderStage==='finalized'?'amend':'finalize',null,rollover(tx,current));
    payload={...payload,snapshot:JSON.stringify(reviewed)};
    const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:previous?.orderStage==='finalized'?(previous.stockEdits||''):'',stockUnits:previous?.orderStage==='finalized'?(previous.stockUnits||{}):{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
    const change={stage:'finalized',body:JSON.stringify(reviewed),...metadata(current.revision+1,mutationId)};
@@ -151,10 +163,10 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    const draft=C.clone(current.draft);draft.status='draft';draft.reviewedAt=null;
    const data={...snap.data(),orderStage:'pending',...metadata(snap.data().revision+1,mutationId)};
    tx.update(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
-   Shared.trace.record(current.draft,draft,Core,uid,name,'reopen');
+   Shared.trace.record(current.draft,draft,Core,uid,name,'reopen',null,rollover(tx,current));
    const change={stage:'draft',body:JSON.stringify(draft),...metadata(current.revision+1,mutationId)};
    tx.update(head,change);return {...current,...change,draft,updatedAt:null};
   });
  }
- return {read,watch,start,newBlank,archives,archive,save,finalize,amend,reopen};
+ return {readTracePage,read,watch,start,newBlank,archives,archive,save,finalize,amend,reopen};
 }

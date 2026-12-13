@@ -102,7 +102,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.locator('[data-tr=restore]').last().click();assert.match(await content(),/状态已变化/);
   assert.equal(await page.evaluate(()=>window.loaded),undefined);
   await page.evaluate(()=>window.allowed=true);await page.click('[data-i="4"]');
-  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-tr=restore]').last().click();
+  await page.locator('[data-tr=restore]').last().click();await page.locator('[data-sheet=accept]').click();
   await page.waitForSelector('dialog',{state:'detached'});assert.equal(await page.evaluate(()=>window.loaded),1);
   assert.deepEqual(errors,[]);await page.close();cases.push({width,pass:true});console.log('PASS',engine,browser.version(),width);
  }
