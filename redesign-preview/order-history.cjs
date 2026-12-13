@@ -16,10 +16,8 @@ function heading(latest,current){
  return '最近提交的订单 · '+latest.date+' · '+time.update(latest)+' · '+
   (latest.orderStage==='finalized'?'已定稿':'未定稿')+(current&&current.id!==latest.id?' · 正在查看另一份订单':'');
 }
-function returnPanel(d,head,shared,escape){
- const same=shared&&head?.localId===d.id&&head.stage==='draft';
- if(shared&&!same)return '';
- const note=same?'当前共同盘货 · '+d.date+' · '+time.update(head):'本机未提交盘货 · '+d.date+' · '+time.saved(d);
- return '<div class="card"><p>'+escape(note)+'</p><button class="ghost" type="button" data-act="return-draft">'+(same?'返回当前共同盘货':'返回未提交盘货')+'</button></div>';
+function localReturnPanel(d,escape){
+ const note='本机未提交盘货 · '+d.date+' · '+time.saved(d);
+ return '<div class="card"><p>'+escape(note)+'</p><button class="ghost" type="button" data-act="return-draft">返回未提交盘货</button></div>';
 }
-module.exports={returnPanel,period,vaultPanel,report,archiveLabel,listHtml,heading};
+module.exports={localReturnPanel,period,vaultPanel,report,archiveLabel,listHtml,heading};

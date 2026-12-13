@@ -601,14 +601,23 @@ function toolSection(id,title,content){return `<details class="card" data-more-s
 
 const testOrders=records=>Entry.orders(records,MODE.test);
 function fixedEntryUrl(){const url=new URL(location.href);url.searchParams.delete('order');url.searchParams.delete('sample');return url.href;}
-function latestText(){if(!latestOrder&&latestMessage.includes('暂无'))return '暂无正式订单';return Orders.heading(latestOrder,order);}
+function latestText(){
+ if(!latestOrder&&latestMessage.includes('暂无'))return '暂无正式订单';
+ if(!latestOrder&&latestMessage.startsWith('还没有提交的'))return '暂无订单';
+ return Orders.heading(latestOrder,order);
+}
 function entryHtml(){
- if(!member||sample)return '';
- if(peerEnabled)return `<p>当前共同盘货 · ${peerLatest?E(readableDay(peerLatest.date||peerLatest.draft?.date))+(peerLatest.stage==='draft'?' · 草稿':' · 已定稿')+' · '+headTimeHtml(peerLatest):'尚未读取'}</p><button class="ghost" data-act="peer-current">打开当前共同盘货</button>`+legacyEntryHtml();
- return legacyEntryHtml();
+ if(!peerEnabled||!user||!member||sample)return '';
+ const head=peerLatest;
+ const info=head?E(readableDay(head.date||head.draft?.date))+(head.stage==='draft'?' · 草稿':' · 已定稿')+' · '+headTimeHtml(head):'尚未读取';
+ return `<div class="count-overview"><h2>当前共同盘货</h2><span class="muted">${info}</span></div>`;
+}
+function lookupHtml(){
+ if(!api||sample)return '<p class="muted">'+(sample?'样例不查询云端订单。':'登录后可按日期查看已提交订单。')+'</p>';
+ return member?legacyEntryHtml():'';
 }
 function legacyEntryHtml(){
- return `<div class="card" data-order-entry><strong data-latest-title>${E(latestText())}</strong><p class="muted" data-latest-note>${E(latestMessage)}</p><details><summary>最新订单、日期查找与固定入口</summary><div class="latest-action"><button class="ghost" data-act="latest-order">查看最新订单</button><details class="action-help"><summary aria-label="查看最新订单的说明">ⓘ</summary><p>打开最近提交的订单，并进入“订单”页面。若当前有未保存的修改，会先提醒保存。早于 2026 年 12 月 13 日的记录请按日期查找。</p></details></div><button class="ghost" data-act="fixed-link">复制固定入口</button><label>订单日期<input id="orderDate" type="date" value="${E(directoryDate)}"></label><div class="pair"><button class="ghost" data-act="find-date">查找</button><button class="ghost" data-act="all-orders">${shopLive()?'查看正式订单':'查看全部日期'}</button></div><div data-order-list>${directoryHtml()}</div></details></div>`;
+ return `<div data-order-entry><strong data-latest-title>${E(latestText())}</strong><p class="muted" data-latest-note>${E(latestMessage)}</p><details><summary>最新订单、日期查找与固定入口</summary><div class="latest-action"><button class="ghost" data-act="latest-order">查看最新订单</button><details class="action-help"><summary aria-label="查看最新订单的说明">ⓘ</summary><p>打开最近提交的订单，并进入“订单”页面。若当前有未保存的修改，会先提醒保存。早于 2026 年 12 月 13 日的记录请按日期查找。</p></details></div><button class="ghost" data-act="fixed-link">复制固定入口</button><label>订单日期<input id="orderDate" type="date" value="${E(directoryDate)}"></label><div class="pair"><button class="ghost" data-act="find-date">查找</button><button class="ghost" data-act="all-orders">${shopLive()?'查看正式订单':'查看全部日期'}</button></div><div data-order-list>${directoryHtml()}</div></details></div>`;
 }
 function directoryHtml(){return `<p class="muted">${E(directoryMessage)}</p>`+directoryRecords.map(d=>`<button class="ghost" style="width:100%;margin-top:8px" data-act="open-cloud" data-id="${E(d.id)}">${E(Orders.listHtml(d))}</button>`).join('')+(directoryMore?'<button class="ghost" data-act="older-orders">加载更早订单</button>':'');}
 function paintEntry(){document.querySelectorAll('[data-latest-title]').forEach(el=>{el.textContent=latestText();});document.querySelectorAll('[data-latest-note]').forEach(el=>{el.textContent=latestMessage;});}
@@ -642,7 +651,7 @@ let setup84=null,onlyMissing=false;
 function scopeOf(){return order?currentProgressRecord()?.scope:draft?.scope;}
 function defaults84(date){const day=new Date(date+'T12:00:00Z').getUTCDay();return day===0?CATS.map(c=>c[0]):[1,3,5].includes(day)?['kr']:[];}
 function categories84(){const scope=scopeOf();return scope?CATS.filter(c=>scope.includes(c[0])):CATS;}
-function setupHtml84(){const f=setup84;if(!f)return '';const n=source.products.filter(p=>f.scope.includes(Flow.catOf(p))).length;return '<section class="card"><h2>'+ (f.adjust?'调整本单范围':'新建盘货')+'</h2><label>盘货日期<input id="scope-date" type="date" value="'+E(f.date)+'" '+(f.adjust?'disabled':'')+'></label><fieldset><legend>本次盘哪些货？</legend>'+CATS.map(([v,,name])=>'<label><input type="checkbox" data-scope-cat="'+v+'" '+(f.scope.includes(v)?'checked':'')+'> '+name+'</label>').join('')+'</fieldset><button data-act="scope-start" class="primary" '+(!n?'disabled':'')+'>'+(f.adjust?'保存范围':'开始盘货')+' · '+n+' 项</button><button data-act="scope-cancel">取消</button></section>';}
+function setupHtml84(){const f=setup84;if(!f)return '';const n=source.products.filter(p=>f.scope.includes(Flow.catOf(p))).length;return '<section class="card more-setup"><h2>'+ (f.adjust?'调整本单范围':'新建盘货')+'</h2><label>盘货日期<input id="scope-date" type="date" value="'+E(f.date)+'" '+(f.adjust?'disabled':'')+'></label><fieldset><legend>本次盘哪些货？</legend>'+CATS.map(([v,,name])=>'<label><input type="checkbox" data-scope-cat="'+v+'" '+(f.scope.includes(v)?'checked':'')+'> '+name+'</label>').join('')+'</fieldset><button data-act="scope-start" class="primary" '+(!n?'disabled':'')+'>'+(f.adjust?'保存范围':'开始盘货')+' · '+n+' 项</button><button class="ghost" data-act="scope-cancel">取消</button></section>';}
 document.body.addEventListener('change',e=>{if(!setup84)return;if(e.target.id==='scope-date'){interactionFeedback.play(e);setup84.date=e.target.value;if(!setup84.manual)setup84.scope=defaults84(setup84.date);render();}else if(e.target.dataset.scopeCat){interactionFeedback.play(e);setup84.manual=true;setup84.scope=CATS.filter(c=>c[0]===e.target.dataset.scopeCat?e.target.checked:setup84.scope.includes(c[0])).map(c=>c[0]);render();}});
 function backupList84(){try{return Object.keys(localStorage).filter(k=>k.startsWith(KEY+':before-shared:')).sort().reverse().map(k=>'<button data-act="scope-backup" data-key="'+E(k)+'">下载保留副本 · '+E(Time.show(Number(k.split(':').pop())))+'</button>').join('');}catch{return '';}}
 function catalog(){return rawCatalog().filter(p=>!scopeOf()||scopeOf().includes(Flow.catOf(p))).map(p=>p.id==='kr:59'?{...p,name:'고추장(1kg)'}:p);}
@@ -2360,18 +2369,22 @@ let phonePushUrl=null;
 function feedbackHtml(){
  const supported=interactionFeedback.support(),settings=interactionFeedback.settings(),speech=productSpeech.settings();
  const toggle=(kind,label)=>`<button class="ghost" type="button" data-act="feedback-toggle" data-kind="${kind}" aria-pressed="${settings[kind]}" ${supported[kind]?'':'disabled'}>${label}：${supported[kind]?(settings[kind]?'开':'关'):'不支持'}</button>`;
- return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">开关记在这部手机上。播报商品名时暂停按键提示音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p></div>`;
+ return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">仅对本机生效。播报时暂停按键音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p></div>`;
 }
 function restoreVersion(v){
  C.units.checkChange(order.units,v.units);order.quantities=C.clone(v.quantities);order.units=C.clone(v.units);orderDirty=true;morePane='';screen='order';render();toast('旧数量和订货单位已放回，还没保存');
 }
 function moreHtml(){
- const who=member?`<div class="card"><h1>账号 · ${E(member.name)}</h1><p class="muted">${peerEnabled?'共同盘货成员':member.role==='owner'?'盘货负责人':'订单编辑者'}</p></div>`:`<div class="card"><h1>登录</h1><p class="muted">请使用自己的门店账号登录</p><form id="login"><label>账号<input name="account" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">登录</button></form></div>`;
+ const who=member?`<div class="card more-account"><h1>账号 · ${E(member.name)}</h1><p class="muted">${peerEnabled?'共同盘货成员':member.role==='owner'?'盘货负责人':'订单编辑者'}</p></div>`:`<div class="card"><h1>登录</h1><p class="muted">请使用自己的门店账号登录</p><form id="login"><label>账号<input name="account" autocomplete="username" required></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">登录</button></form></div>`;
  const accountTools=member?`<div class="card"><h2>修改密码</h2><form id="pass"><label>当前密码<input name="current" type="password" required></label><label>新密码<input name="next" type="password" required></label><label>再输入一次<input name="confirm" type="password" required></label><button class="ghost" type="submit">保存新密码</button></form>${logoutControls()}</div>`:'';
  const date=!peerEnabled&&draft&&canCount()?`<div class="card"><h2>盘货日期</h2><label>日期<input id="countDate" type="date" value="${E(draft.date)}"></label><button class="ghost" type="button" data-act="set-date">用这个日期</button></div>`:'';
  const completed=draft?.status==='reviewed';
  const restart=!peerEnabled&&draft&&canCount()&&!sample?toolButton(completed?'开始下一次盘货':peerEnabled?'打开当前盘货':'作废当前盘货','fresh',completed?'保留这份盘货的本机副本，开始一份空白盘货。不会删除已提交的云端订单。':(peerEnabled?'打开大家正在盘的那张单。':'放弃当前未提交的盘货，重新填写。操作前会确认并保留本机副本；这不是删除云端订单。')):'';
- const quick=peerEnabled&&user&&member&&canCount()&&!sample?`<div class="card count-shortcuts"><div class="pair">${toolButton('打开当前盘货','peer-current','继续大家共同填写的当前表，不会新建或清空内容。')}${toolButton('新建空白盘货','scope-new','保留当前记录，选择盘货日期和本次类别。所有成员都会进入新表；未定稿内容会先确认并保留，未上传修改需先核对。')}</div></div>`:'';
+ const sharedMember=!!(peerEnabled&&user&&member&&!sample);
+ const actions=Entry.more.shortcuts({
+  current:entryHtml(),canOpen:sharedMember&&canCount(),canTrace:sharedMember,
+  canAdjust:!!(member&&user&&canCount()&&draft?.scope&&!order&&!setup84)
+ });
  const legacy=PRODUCTION&&canCount()?toolSection('legacy','旧版资料与入口',legacyImportHtml()):'';
  const backupDraft=canCount()&&draft?`<p>这部手机上的盘货：${E(draftDate(draft))}${completed?'（已复核的本机记录）':(peerEnabled?'（未定稿）':'（尚未提交）')}</p>${toolButton('保存这份盘货备份','backup-export','下载这部手机上的盘货记录，包括库存和订货数量。请将文件保存到手机；请同时核对云端同步状态。')}`:'';
  const backupOrder=order?`<p>当前打开的订单：${E(recordDate(order))} · 第 ${order.revision} 版</p>${toolButton('保存这份订单备份','order-backup','下载当前打开的订单，包括尚未保存的修改。下载备份不会把修改上传云端。')}`:'';
@@ -2380,7 +2393,21 @@ function moreHtml(){
  const historyTools=toolSection('history','历史资料',`${PRODUCTION&&member&&user&&!sample&&api?.sealHistory?Orders.vaultPanel(E(vaultStatus),vaultRunning):''}${peerEnabled&&db&&user&&member?.role==='owner'&&!sample?'<p>私人旧草稿 · 非当前共同盘货</p><button data-act="private-history-download">下载我的私人旧草稿</button>':''}<p>这里只查看以前确认的记录，不代表当前库存。新版云端订单请用上方“查订单”。</p>${toolButton('查看基准存档','pane','查看最初确认的历史订单快照，仅供查证，不会替换当前盘货。','data-pane="archive"')}${toolButton('查看旧历史档案','pane','查看原来保留的历史记录，不会改变当前订单。','data-pane="history"')}${peerEnabled&&canCount()?peerArchivesHtml():''}${['archive','history'].includes(morePane)?morePaneHtml():''}${legacy}`);
  const account=member?toolSection('account','账号设置',accountTools):'';
  const home=window.ccxInstallAvailable||window.navigator?.standalone||window.matchMedia?.('(display-mode: standalone)')?.matches?'':toolSection('home','添加到手机桌面','<p>iPhone：用 Safari 打开，选择分享 → 添加到主屏幕。安卓：在浏览器菜单中选择添加到主屏幕或安装应用。名称是“천천향 盘货”。如果在聊天软件里打开，请先转到手机浏览器。</p>');
- return `${who}${quick}${peerEnabled&&user&&member&&!sample?toolButton('盘货轨迹','trace-open','查谁盘过、交接记录、订单版本和定稿后修改。'):''}${toolsHealth()}${member&&user&&canCount()?setupHtml84():''}${member&&user&&canCount()&&draft?.scope&&!order&&!setup84?'<button class="ghost scope-adjust" data-act="scope-adjust">调整本单范围</button>':''}${feedbackHtml()}${phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':''}${order&&draft?.status==='draft'&&canCount()&&!sample?Orders.returnPanel(draft,peerLatest,peerEnabled,E):''}${date}${completed&&restart?'<div class="card">'+restart+'</div>':''}<div class="card"><h2>查订单</h2><div id="cloudList">${api&&!sample?entryHtml():'<p class="muted">'+(sample?'样例不查询云端订单。':'登录后可按日期查看已提交订单。')+'</p>'}</div><p class="muted">${E(status)}</p></div>${peerEnabled&&!sample?'':`<div class="card">${toolButton('修改记录','pane','查看当前打开的订单由谁修改、改了哪些内容。','data-pane="log"')}</div>${morePane==='log'?morePaneHtml():''}`}${backups}${account}${historyTools}${!completed&&restart?toolSection('restart','作废与重新填写',restart):''}${home}${!PRODUCTION?toolSection('demo','测试样例','<button class="ghost" data-act="sample">看一张样例订单（不写入云端）</button>'):''}`;
+ const separate=sharedMember&&order&&peerLatest&&(!peerViewing||peerLatest.stage==='draft'||peerLatest.orderId!==order.id);
+ const viewing=separate?`<p class="archive-hint">正在查看另一份订单 · ${E(recordDate(order))}</p>`:'';
+ const lookup=`<section class="card more-lookup"><h2>查订单</h2>${viewing}
+  <div id="cloudList">${lookupHtml()}</div><p class="muted">${E(status)}</p></section>`;
+ const revisions=peerEnabled&&!sample?'':`<div class="card">${toolButton('修改记录','pane','查看当前打开的订单由谁修改、改了哪些内容。','data-pane="log"')}</div>${morePane==='log'?morePaneHtml():''}`;
+ return Entry.more.page({
+  identity:who,actions,setup:member&&user&&canCount()?setupHtml84():'',
+  resume:!peerEnabled&&order&&draft?.status==='draft'&&canCount()&&!sample?Orders.localReturnPanel(draft,E):'',
+  date,restart:completed&&restart?'<div class="card">'+restart+'</div>':'',
+  lookup,revisions,feedback:feedbackHtml(),
+  phone:phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':'',
+  account,home,history:historyTools,backups,health:toolsHealth(),
+  reset:!completed&&restart?toolSection('restart','作废与重新填写',restart):'',
+  demo:!PRODUCTION?toolSection('demo','测试样例','<button class="ghost" data-act="sample">看一张样例订单（不写入云端）</button>'):''
+ });
 }
 document.body.addEventListener('toggle',e=>{if(e.target.dataset?.moreSection)moreSections[e.target.dataset.moreSection]=e.target.open;},true);
 
@@ -2939,7 +2966,7 @@ document.body.addEventListener('click',async e=>{
   }
   if(act==='sample'){if(PRODUCTION)return;buildSample('order');render();return;}
   if(act==='pane'){morePane=morePane===b.dataset.pane?'':b.dataset.pane;render();if(['archive','history'].includes(morePane))loadArchives();return;}
-  if(act==='return-draft'){if(peerEnabled)await peerOpenCurrent();else returnToDraft();return;}
+  if(act==='return-draft'){if(!peerEnabled)returnToDraft();return;}
   if(act==='fresh'){await startFreshCount();return;}
   if(act==='set-date'){requirePeerDraft();const v=document.getElementById('countDate').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){toast('请选日期');return;}if(draft.status==='reviewed'){toast('已经提交，日期不能改');return;}draft.date=v;persistLocal();toast('日期已改');return;}
   if(act==='use-cloud-order'){await useCloudOrder();return;}
@@ -3050,7 +3077,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 async function loadList(){
  const box=document.getElementById('cloudList');if(!box||!api)return;
- box.innerHTML=entryHtml();await findOrders(directoryDate);await checkLatest();
+ box.innerHTML=lookupHtml();await findOrders(directoryDate);await checkLatest();
 }
 let isolatedDraft=false,approvalRequired=false;
 async function approveCount(data){

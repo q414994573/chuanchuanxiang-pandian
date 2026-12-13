@@ -1,0 +1,113 @@
+'use strict';
+// Same isolated app, product list and blocked network as mobile-workflow.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const runner=path.join(__dirname,'mobile-workflow.browser.cjs');
+const src=fs.readFileSync(runner,'utf8').split('(async()=>{\n const browser=')[0].replace(' state(){return {screen,',`
+ moreFixture(role,mode){
+  this.setup(role,mode);
+  member.name=role==='owner'?'大伟':'于姐';
+  draft.scope=['kr','cn','other','drinks'];draft.date='2026-12-13';
+  peerLatest=peerBase={...peerBase,draft:C.clone(draft),date:draft.date,updatedAt:'2026-12-13T08:05:00Z'};
+  if(mode==='archive'){
+   order.date='2026-12-11';order.updatedAt='2026-12-11T12:18:00Z';
+   peerViewing=false;draft.status='draft';
+   peerLatest=peerBase={...peerBase,orderId:'count-current',stage:'draft',draft:C.clone(draft)};
+   peerApi.read=async()=>C.clone(peerLatest);
+  }
+  api.listPage=async()=>({records:[],hasMore:false});api.onDate=async()=>[];
+  status='';setup84=null;
+  screen='count';render();window.scrollTo(0,0);
+ },
+ snapshot(){return JSON.stringify([draft,order,peerLatest]);},
+ state(){return {screen,`);
+const {playwright,html,outputDir,engine}=Function('require','__dirname','__filename','process',src+
+ '\nreturn {playwright,html,outputDir,engine:report.engine};')(require,__dirname,runner,process);
+const home=fs.readFileSync(path.join(__dirname,'../ordering/index.html'),'utf8');
+const markup=html.replace(/<div class="banner">.*?<\/div>/,home.match(/<div class="banner">.*?<\/div>/)[0])
+ .replace('</style>',home.match(/\.banner\{display:flex.*\n\.banner img\{.*\}/)[0]+'</style>');
+const root='https://ccx.invalid/ordering/';
+const errors=[];
+(async()=>{
+ const browser=await playwright[engine].launch({headless:true});
+ try{
+  for(const [width,height] of [[440,956],[320,568],[360,740],[375,812],[393,852]]){
+   const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:'Asia/Seoul'});
+   const page=await ctx.newPage();page.setDefaultTimeout(5000);
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.route('**/*',route=>{
+    const url=route.request().url();
+    if(url===root)return route.fulfill({contentType:'text/html',body:markup});
+    if(['assets/emblem-small.png','assets/overlay-relief-aligned.png'].some(p=>root+p===url))
+     return route.fulfill({path:path.join(__dirname,'../ordering',url.slice(root.length))});
+    errors.push(url);return route.abort();
+   });
+   await page.goto(root);
+   const tap=selector=>page.locator(selector).tap();
+   const snapshot=()=>page.evaluate(()=>window.__ccx.snapshot());
+   for(const mode of ['draft','finalized','archive']){
+    await page.evaluate(mode=>window.__ccx.moreFixture(mode==='draft'?'editor':'owner',mode),mode);
+    const before=await snapshot();
+    await tap('[data-tab=more]');
+    await page.waitForSelector('[data-act=scope-new]');
+    await page.evaluate(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
+    const file=name=>path.join(outputDir,width+'-'+mode+'-'+name+'.png');
+    await page.screenshot({path:file('home')});
+    const boxes=await page.locator('.count-actions button').evaluateAll(buttons=>buttons.map(button=>{
+     const {x,y,width,height}=button.getBoundingClientRect();
+     const help=button.nextElementSibling.querySelector('summary').getBoundingClientRect();
+     return {act:button.dataset.act,x,y,width,height,help:help.width,hit:help.height,edge:help.x,gap:button.scrollWidth-button.clientWidth};
+    }));
+    assert.deepEqual(boxes.map(b=>b.act),['peer-current','scope-new','trace-open',...(mode==='draft'?['scope-adjust']:[])]);
+    assert.equal(await page.locator('[data-act=peer-current]').count(),1);
+    assert.equal(boxes[0].y,boxes[1].y);assert.ok(boxes[1].x>boxes[0].x+boxes[0].width);
+    assert.ok(boxes[2].y>=boxes[0].y+boxes[0].height);
+    assert.ok(boxes[2].y+boxes[2].height<height-80);
+    if(mode==='draft')assert.equal(boxes[2].y,boxes[3].y);
+    else assert.ok(boxes[2].width>boxes[0].width*1.8);
+    for(const b of boxes){
+     assert.ok(b.width>=44&&b.height>=48&&b.hit>=44&&b.help>=44&&b.height<60&&b.gap<=1,JSON.stringify(b));
+     assert.ok(b.x+b.width<=b.edge+1&&b.edge+b.help<=width);
+    }
+    assert.match(await page.locator('.count-overview').innerText(),/17:05/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
+     ['.count-shortcuts','.more-lookup','[data-feedback]','[data-more-section=backup]','#ccx-health']
+      .map(s=>document.querySelector(s).getBoundingClientRect().y).every((y,i,a)=>!i||a[i-1]<y)));
+    if(mode==='archive'){
+     assert.match(await page.locator('.more-lookup .archive-hint').innerText(),/2026-12-11 · 21:18/);
+     assert.match(await page.locator('.count-overview').innerText(),/12月13日.*草稿.*17:05/);
+     assert.equal(await page.locator('[data-act=return-draft]').count(),0);
+    }else assert.equal(await page.locator('.more-lookup .archive-hint').count(),0);
+    if(mode==='draft'){
+     for(const b of boxes){
+      await tap('[data-act="'+b.act+'"] + details summary');
+      const help=page.locator('.count-actions details[open] p');
+      assert.equal(await help.count(),1);
+      const pop=await help.boundingBox();assert.ok(pop.x>=0&&pop.x+pop.width<=width&&pop.y+pop.height<height-56,JSON.stringify(pop));
+      if(b.act==='scope-new')await page.screenshot({path:file('help')});
+     }
+     await tap('.more-account');
+     assert.equal(await page.locator('.action-help[open]').count(),0);
+     for(const act of ['scope-adjust','scope-new']){
+      await tap('[data-act='+act+']');await page.waitForSelector('#scope-date');
+      assert.equal(await page.locator('#scope-date').isDisabled(),act==='scope-adjust');
+      assert.equal(await page.locator('[data-act=scope-adjust]').count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await tap('[data-act=scope-cancel]');
+      assert.equal(await page.locator('#scope-date').count(),0);
+     }
+    }
+    await tap('.more-lookup [data-order-entry]>details>summary');assert.ok(await page.locator('#orderDate').isVisible());
+    await tap('#ccx-health>summary');assert.ok(await page.locator('#cache-health').isVisible());
+    assert.equal(await snapshot(),before);
+    if(mode==='archive'){
+     await tap('[data-act=peer-current]');
+     await page.waitForSelector('[data-tab=count].on');
+     assert.equal(await page.evaluate(()=>window.__ccx.state().order),null);
+    }
+    console.log(engine,width,mode,'OK');
+   }
+   await ctx.close();
+  }
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

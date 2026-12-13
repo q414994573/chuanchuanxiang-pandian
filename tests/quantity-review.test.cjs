@@ -42,7 +42,11 @@ for(const choice of ['cancel','accept','changed','late-edit']){
 test('same cloud draft seen under archive uses its real update time and a single identity',()=>{
  const {h}=client();
  h.run("draft.date='2026-12-13';draft.status='draft';draft.savedAt=null;peerLatest={stage:'draft',date:draft.date,localId:draft.id,updatedAt:'2026-12-13T03:04:00Z'};order.date='2026-12-11';peerViewing=false");
- const s=h.run('moreHtml()');assert.match(s,/当前共同盘货 · 2026-12-13 · 12:04 更新/);assert.doesNotMatch(s,/另有一份未提交盘货/);
+ const s=h.run('moreHtml()');
+ assert.match(s,/当前共同盘货.*2026年12月13日（周日） · 草稿 · .*12:04 更新/);
+ assert.match(s,/正在查看另一份订单 · 2026-12-11/);
+ assert.equal((s.match(/data-act="peer-current"/g)||[]).length,1);
+ assert.doesNotMatch(s,/另有一份未提交盘货|return-draft/);
  h.run("peerLatest.localId='another'");assert.doesNotMatch(h.run('moreHtml()'),/return-draft/);
 });
 test('public static site is closed over the offline manifest and contains only runtime assets',()=>{

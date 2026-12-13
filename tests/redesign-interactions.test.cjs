@@ -1011,3 +1011,18 @@ test('production confirmation requires a matching worker reply and unchanged acc
  h.run("auth.currentUser.uid='other'");
  await assert.rejects(h.run('approveCount(data)'),/账号已变化/);
 });
+
+test('More keeps lookup, count shortcuts, settings and maintenance separate across role and draft changes',()=>{
+ const h=harness(true);
+ h.run("member={role:'owner',name:'成员'};user={uid:'fixture'};api={};peerEnabled=true;draft.scope=['kr'];phonePushUrl='example'");
+ for(const role of ['owner','editor']){
+  const html=h.run("member.role='"+role+"';moreHtml()");
+  const sequence=['count-shortcuts','peer-current','scope-new','trace-open','scope-adjust','查订单','data-feedback','ccx-phone-settings','账号设置','历史资料','数据备份与恢复','本机空间清理','ccx-health'];
+  const pos=sequence.map(tag=>html.indexOf(tag));
+  assert.ok(pos.every((n,i)=>n>=0&&(!i||n>pos[i-1])),JSON.stringify(pos));
+  for(const act of ['peer-current','scope-new','trace-open','scope-adjust','latest-order','find-date','backup-export','logout'])
+   assert.equal(html.split('data-act="'+act+'"').length-1,1,act);
+  assert.doesNotMatch(h.run('lookupHtml()'),/peer-current|scope-new|trace-open|scope-adjust/);
+ }
+ assert.doesNotMatch(h.run("user=null;member=null;moreHtml()"),/count-shortcuts|scope-adjust|trace-open|ccx-health/);
+});

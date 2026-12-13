@@ -184,11 +184,6 @@ input[type="file"]{max-width:100%;width:100%;font-size:14px}
 
 .cell-navigation{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .cell-navigation .go:disabled{opacity:.4;cursor:default}
-/* Frequent count actions stay visible below account details on phones. */
-.count-shortcuts .latest-action{min-width:0;flex-wrap:nowrap;gap:0;align-items:flex-start}
-.count-shortcuts .latest-action>.ghost{min-width:0;padding:12px 4px;font-size:16px}
-.count-shortcuts .action-help>summary{min-width:32px;min-height:48px}
-.count-shortcuts .latest-action:first-child .action-help>p{left:-120px;right:auto}
 
 /* Order search has its own screen; the original order keeps its supplier and
    scroll position. It uses the document scroller, including above the keyboard. */
@@ -414,20 +409,17 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
  .ccx-trace :is(input,select){margin-bottom:5px}
 }
 .archive-hint{font-size:14px;font-weight:600;color:#754309;padding:6px 0}
-.count-shortcuts .action-help>summary,.search-back{min-width:44px}
+.search-back{min-width:44px}
 .search .clear{width:44px;height:44px}
 .find{padding-right:46px}
 
 /* Storefront controls and quantity checks */
 #ccx-install,.pair [data-act="export-share"],.pair [data-act="export-copy"]{min-height:48px;border-radius:14px;padding:10px 14px;font-size:16px;font-weight:700}
 #ccx-install{border:1px solid var(--line);background:#fff;color:var(--red)}
-#app>.latest-action,.scope-adjust{width:100%;box-sizing:border-box;margin:10px 0}
-#app>.latest-action{background:white;border:1px solid var(--line);border-radius:16px;padding:8px;gap:6px;flex-wrap:nowrap}
 .latest-action>.ghost{flex:1;min-width:0;min-height:48px}
 .latest-action>.action-help{flex:none}
 .latest-action>.action-help>summary{min-width:44px;min-height:44px}
-.count-shortcuts .pair{grid-template-columns:minmax(0,1fr);display:grid;gap:0}
-.card>.ghost:only-of-type,.card>button[data-act="peer-current"],.card>button[data-act="fixed-link"]{width:100%;min-height:46px}
+.card>.ghost:only-of-type,.card>button[data-act="peer-current"]{width:100%;min-height:46px}
 .who small,.search-hit .who small,.order .muted{font-size:13px;line-height:1.32}
 .order.dead .muted{color:#3a3531}
 .qty-review,.trace-note{background:#fff4d9;color:#573900;border:1px solid #dcc195;border-radius:12px;padding:10px 12px;margin:8px 0}
@@ -436,5 +428,49 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 button.review-line{display:block;width:100%;min-height:44px;background:transparent;color:inherit;border:0;border-top:1px solid #dcc195;text-align:left}
 .qty-risk{font-size:14px;color:#8a230f;font-weight:700;margin:3px 0}
 @media(max-height:700px){.line{padding-block:5px}.order{padding-block:6px}}
-ccx-phone-settings .card>button,.card>.latest-action>button,.scope-adjust{min-height:48px;width:100%}
+ccx-phone-settings .card>button,.card>.latest-action>button{min-height:48px;width:100%}
 ccx-phone-settings .card>button+button{margin-top:8px}
+
+/* More: the action and its information control have separate tap targets. */
+.more-account,.count-overview{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.more-account h1{font-size:19px;margin:0;overflow-wrap:anywhere}
+.more-account p,.count-overview h2,.more-lookup h2,.more-setup h2,[data-feedback] :is(h2,p),ccx-phone-settings h2{margin:0}
+.count-shortcuts{padding:12px 10px}
+.count-overview{margin:0 2px 10px}
+.count-actions{position:relative;display:grid;gap:8px}
+.count-actions .pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.count-actions .latest-action{
+ min-width:0;margin:0;align-items:stretch;flex-wrap:nowrap;gap:0;
+ border:1px solid var(--line);border-radius:12px;background:#fff;
+}
+.count-actions .latest-action:only-child{grid-column:1/-1}
+.count-actions .latest-action>.ghost{
+ min-width:0;min-height:48px;margin:0;padding:8px 2px;
+ background:transparent;border:0;border-radius:11px 0 0 11px;
+}
+.count-actions [data-act="peer-current"]{color:var(--red)}
+.count-actions .action-help{position:static;display:flex;align-items:center}
+.count-actions .action-help>summary{position:relative;width:44px;min-height:48px;font-size:18px;border-radius:0 11px 11px 0}
+.count-actions .action-help>summary::before{content:"";height:19px;width:1px;background:var(--line);position:absolute;left:0}
+.count-actions .ghost:active,.count-actions summary:active,.count-actions details[open] summary{color:var(--red);background:#fdecef}
+.count-actions .action-help>p{top:calc(100% + 4px);left:0;right:0;width:100%;line-height:1.5}
+@media(max-width:365px){
+ .count-shortcuts{padding:10px 8px}
+ .count-actions .pair{gap:6px}
+ .count-actions .latest-action>.ghost{font-size:15px}
+}
+@media(max-width:335px){
+ .count-actions .latest-action>.ghost{font-size:14px}
+}
+.more-setup fieldset{margin:10px 0;min-width:0;border:1px solid var(--line);border-radius:12px}
+.more-setup label:has(input[data-scope-cat]){margin:0;display:flex;min-height:44px;align-items:center;gap:4px}
+.more-setup .ghost{width:100%;margin-top:8px}
+.more-lookup p,ccx-phone-settings p{margin:6px 0}
+.more-lookup p:empty{display:none}
+.more-lookup .archive-hint{background:#fff4d9;border-radius:8px;padding:8px}
+.more-lookup [data-latest-title]{display:block;margin-top:6px;font-size:14px;line-height:1.5}
+.more-lookup [data-order-entry]>details>summary,.card#ccx-health>summary{min-height:44px;cursor:pointer;font-weight:700;padding:11px 0}
+.more-lookup [data-order-entry]>details>summary{font-size:15px;border-top:1px solid var(--line);margin-top:8px}
+.more-lookup [data-act="fixed-link"]{width:100%;min-height:48px}
+[data-feedback] [data-act="feedback-test"]{width:100%}
+#app>details.card:is([data-more-section],#ccx-health){padding-block:4px}
