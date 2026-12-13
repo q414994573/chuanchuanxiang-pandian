@@ -43,6 +43,17 @@ const src=fs.readFileSync(runner,'utf8').split('(async()=>{\n const browser=')[0
   };
   return JSON.stringify({draft});
  },
+ statsFixture(){
+  this.guardFixture('finalized');
+  api.statistics=async(from,to)=>{
+   if(window.failStats)throw Error('offline');
+   const snap={date:to,catalog:source.products.slice(0,1)};
+   const p=snap.catalog[0];
+   return [1,2].map(i=>({date:to,id:'count-stats-'+i,orderStage:'finalized',revision:1,
+     snapshot:JSON.stringify(snap),units:{[p.id]:p.unit},quantities:{[p.id]:i*1000}}));
+  };
+  render();
+ },
  snapshot(){return JSON.stringify([draft,order,peerLatest]);},
  state(){return {screen,`);
 const {playwright,html,outputDir,engine}=Function('require','__dirname','__filename','process',src+
@@ -188,6 +199,30 @@ const errors=[];
     await page.waitForSelector('[data-tab=count].on');
     assert.deepEqual(await page.evaluate(()=>window.__ccx.restored),[['2026-12-14','draft','1',true]]);
     console.log(engine,width,'explicit recovery, cancellation and renewed review OK');
+   }
+   if(width===320||width===440){
+    await page.evaluate(()=>window.__ccx.statsFixture());
+    await tap('[data-tab=more]');
+    const before=await snapshot();
+    await tap('[data-act=order-stats]');
+    const stats=page.locator('#ccx-order-stats');
+    await stats.locator('.summary').waitFor();
+    assert.match(await stats.locator('.summary').innerText(),/2 张定稿单.*1 个定稿日/);
+    await stats.locator('input[type=search]').fill('生菜');
+    await stats.locator('.row').first().click();
+    assert.match(await stats.locator('section h2').innerText(),/3통/);
+    assert.equal(await stats.locator('section .bar').count()>=8,true);
+    assert(await stats.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await stats.locator('[data-go=list]').click();
+    await stats.locator('[data-go=week]').click();
+    await stats.locator('.summary').waitFor();
+    await page.evaluate(()=>window.failStats=true);
+    await stats.locator('[data-go=refresh]').click();
+    await stats.getByText(/无法核实完整订单/).waitFor();
+    assert.equal(await stats.locator('.row').count(),0);
+    await stats.locator('[data-go=close]').click();
+    assert.equal(await snapshot(),before);
+    console.log('PASS statistics',width);
    }
    await ctx.close();
   }

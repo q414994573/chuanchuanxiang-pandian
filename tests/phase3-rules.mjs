@@ -136,12 +136,20 @@ try{
    }
    const key=uuid(),changed=await edit(first,p,2000,'3',key);
    const same=await edit(first,p,2000,'3',key);assert.equal(same.revision,changed.revision);
+   if(!strict){
+    const reports=await api.statistics(first.date,first.date);
+    const confirmed=reports.filter(o=>o.id===first.orderId);
+    assert.equal(confirmed.length,1);assert.equal(confirmed[0].quantities['kr:4'],3000);
+    assert.equal(confirmed[0].orderStage,'finalized');
+    await assert.rejects(api.statistics('2026-12-13','2027-01-13'));
+   }
    const path='orders/'+first.orderId,revision=path+'/revisions/'+key;
    const o=await raw(path,db);assert.equal(o.updatedBy,id);assert.equal(o.updatedByName,name);
    assert.deepEqual(await raw(revision),o);
    await denied(updateDoc(doc(db,revision),{revision:99}));
    await denied(deleteDoc(doc(db,revision)));await denied(deleteDoc(doc(db,path)));
    head=await client.reopen(changed);
+   if(!strict)assert(!(await api.statistics(first.date,first.date)).some(o=>o.id===first.orderId));
    head=await client.finalize(head,reviewed(head));
    assert.equal((await api.history(head.orderId)).length,4);
    const old=await api.read(head.orderId);

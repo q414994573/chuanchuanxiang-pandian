@@ -56,6 +56,13 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(q);
   return s.docs.map(x=>({id:x.id,...decode(x.data())}));
  }
+ async function statistics(from,to){
+  online(true);
+  if(group!=='orders'||!Period.official(from)||!Period.day(to)||from>to||Date.parse(to)-Date.parse(from)>30*86400000)throw Error('统计日期无效');
+  const q=query(collection(db,group),where('date','>=',from),where('date','<=',to),orderBy('date','asc'));
+  const snap=await getDocsFromServer(q);
+  return snap.docs.filter(x=>!x.id.startsWith('test-')&&x.data().orderStage==='finalized').map(x=>({...decode(x.data()),id:x.id}));
+ }
  async function listPage(cursor=null){
   online(true);const constraints=[orderBy('createdAt','desc'),limit(30)];if(cursor)constraints.push(startAfter(cursor));
   const s=await getDocsFromServer(query(collection(db,group),...constraints));
@@ -66,5 +73,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
+ return {statistics,references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
 }

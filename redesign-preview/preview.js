@@ -2554,7 +2554,7 @@ function moreHtml(){
   identity:who,actions,setup:member&&user&&canCount()?setupHtml84():'',
   resume:!peerEnabled&&order&&draft?.status==='draft'&&canCount()&&!sample?Orders.localReturnPanel(draft,E):'',
   date,restart:completed&&restart?'<div class="card">'+restart+'</div>':'',
-  lookup,revisions,feedback:feedbackHtml(),
+  lookup:lookup+(shopLive()&&user&&member&&api?.statistics?'<section class="card"><button class="ghost" style="width:100%" data-act="order-stats">订货统计</button><p class="muted">按周、按月查看商品数量和每天的订货规律</p></section>':''),revisions,feedback:feedbackHtml(),
   phone:phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':'',
   account,home,history:historyTools,backups,health:toolsHealth(),
   reset:!completed&&restart?toolSection('restart','作废与重新填写',restart):'',
@@ -2977,6 +2977,10 @@ document.body.addEventListener('click',async e=>{
    if(!canRestore(id))throw Error('订单状态已变化，请重新打开订单。');
    restoreVersion(v);
   },record:act==='trace-archive'?peerArchiveDetail:peerLatest||peerBase,Core:Core(),archived:act==='trace-archive'});return;
+ }
+ if(act==='order-stats'&&shopLive()&&user&&member&&api?.statistics){
+  const epoch=sessionEpoch,client=api;
+  Entry.stats.open({api:client,products:source.products,valid:()=>epoch===sessionEpoch&&api===client&&shopLive()&&!!member&&!!user});return;
  }
  if(act==='seal-old'){await archiveOldOrders();return;}
  if(act==='resolve-cells'){try{await resolveCells();}catch(err){toast(Entry.sheet.message(err));}return;}
@@ -3478,7 +3482,7 @@ async function boot(){
   const firebaseApp=initializeApp(cfg.firebase);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);
   onAuthStateChanged(auth,async u=>{
    Entry.sheet.cancel();setup84=null;vaultRunning=false;vaultStatus='';
-   traceRefresh=null;document.querySelector('.ccx-trace')?.close();
+   traceRefresh=null;document.querySelector('.ccx-trace')?.close();document.querySelector('#ccx-order-stats')?.close();
    isolatedDraft=false;productSpeech.stop();if(peerBase)peerSavedBase=peerBase;amendment=null;amendmentCell=null;sessionEpoch++;baseline=null;archives=[];archiveAmounts=null;archiveNotice='';peerArchivePage=null;peerArchiveDetail=null;peerFlight=null;peerRestoreFlight=null;if(peerStop)peerStop();peerStop=null;peerApi=null;peerBase=null;peerLatest=null;peerConflict='';clearTimeout(orderTimer);orderAutoBlocked=false;orderBase=null;orderObserved='';cloudReady=false;cloudConflict=false;clearTimeout(cloudTimer);
    const authEpoch=sessionEpoch;
    latestRequest++;directoryRequest++;latestOrder=null;latestMessage='';directoryRecords=[];directoryCursor=null;directoryMore=false;directoryMessage='';
