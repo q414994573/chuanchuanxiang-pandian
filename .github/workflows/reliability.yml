@@ -26,7 +26,7 @@ jobs:
       - run: npm ci && npm ci --prefix notifications && npm ci --prefix validator
       - run: npm run release:check -- build business cloud
   mobile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
