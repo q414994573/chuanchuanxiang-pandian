@@ -137,12 +137,25 @@ for(const mode of modes.filter(m=>m.count&&!m.saved))for(const role of roles(mod
  });
 }
 
+function warningSetup(mode,role){
+ const h=navSetup(mode,role);
+ h.run(`
+  draft.date='2026-12-14';
+  if(order){order.id=draft.id;order.date=draft.date;order.snapshot=JSON.stringify(draft);}
+  const ref={id:'reference',date:'2026-12-13',orderStage:'finalized',
+   snapshot:JSON.stringify({...draft,date:'2026-12-13'}),quantities:{'cn:5':12000},units:{'cn:5':draft.items['cn:5'].unit}};
+  baseline={id:draft.id,day:draft.date,epoch:sessionEpoch,refs:Review.index([ref],draft.date)};
+ `);
+ assert.equal(h.run("risks().some(r=>r.id==='cn:5')"),true,'the shortcut belongs to a displayed quantity warning');
+ return h;
+}
+
 for(const mode of modes.filter(m=>!m.count))for(const role of roles(mode)){
  test('speech navigation warning opens and narrates the named product '+mode.name+'/'+role,async()=>{
-  const h=navSetup(mode,role);h.open(firstId,'qty');await expectMove(h,'warn','cn:5','qty',{id:'cn:5'});
+  const h=warningSetup(mode,role);h.open(firstId,'qty');await expectMove(h,'warn','cn:5','qty',{id:'cn:5'});
  });
  test('speech navigation warning blocked by unfinished value stays silent '+mode.name+'/'+role,async()=>{
-  const h=navSetup(mode,role);h.open(firstId,'qty');h.type('.');await click(h,'warn',{id:'cn:5'});
+  const h=warningSetup(mode,role);h.open(firstId,'qty');h.type('.');await click(h,'warn',{id:'cn:5'});
   assert.equal(cursor(h).id,firstId);assert.equal(h.spoken.length,0);
  });
 }
