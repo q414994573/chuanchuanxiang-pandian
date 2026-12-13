@@ -126,10 +126,17 @@ const spec=String.raw`
    const night=await page.evaluate(()=>window.__ccx.finalOrder.date);
    assert.equal(night,'2026-12-07');
    await act('copy').click();await act('share').click();await act('preview').click();
+   assert.equal(await act('export-copy').isEnabled(),true);
+   assert.equal(await act('export-share').isEnabled(),true);
+   assert.equal(await page.locator('textarea[readonly]').isVisible(),true);
+   assert.ok(await act('amend-open').count()>0);
    const sent=await page.evaluate(()=>[window.__ccx.copied.at(-1),window.__ccx.shared.at(-1)]);
    assert.match(sent[0],/^12\/7 /);assert.equal(sent[0],sent[1]);
    await page.evaluate(()=>window.__ccx.atKoreanTime('2026-12-07T18:00:00Z'));
-   for(const name of ['copy','share','preview','export-copy','export-share'])assert.equal(await act(name).isDisabled(),true,name);
+   for(const name of ['copy','share','preview'])assert.equal(await act(name).isDisabled(),true,name);
+   // On expiry, rerender removes both the old supplier text and its controls.
+   for(const name of ['export-copy','export-share','amend-open','amend-name'])assert.equal(await act(name).count(),0,name);
+   assert.equal(await page.locator('textarea[readonly]').count(),0);
    assert.equal(await page.locator('textarea[readonly]').isVisible(),false);
    await page.evaluate(()=>{window.__ccx.atKoreanTime('2026-12-07T17:59:30Z');window.__ccx.openNextTestDraft();});
    assert.equal(await page.locator('[data-act=copy]:enabled,[data-act=share]:enabled,[data-act=export-copy]:enabled,[data-act=export-share]:enabled').count(),0);

@@ -47,6 +47,7 @@ const browser=(engine,spec)=>{
 for(const group of publish||!args.length?groups:args){
  if(group==='build'){
   npm('run','build:candidate');
+  check('node',['scripts/check-site-assets.cjs']);
   if(start!==fingerprint())throw Error('Generated resources differ from the candidate');
  }else if(group==='business'){
   npm('test');

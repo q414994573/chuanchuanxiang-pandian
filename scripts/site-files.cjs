@@ -2,6 +2,7 @@
 // The public site keeps the existing relative URLs, bookmark and service-worker scope.
 const fs=require('node:fs'), path=require('node:path');
 const list=[
+ 'assets/storefront.jpg','redesign-preview/logo.jpg',
  'index.html','current-order.json','catalog-legacy.json','count-core.js',
  ...['aliases.json','keyboard-fit.js','preview.bundle.js','preview.css'].map(x=>'redesign-preview/'+x),
  ...['index.html','firebase-config.json','manifest.webmanifest','install.js','notice-navigation.js',
@@ -9,6 +10,7 @@ const list=[
  'assets/icons/apple-touch-v67.png','assets/icons/icon-192-v67.png','assets/icons/icon-512-v67.png'].map(x=>'ordering/'+x)
 ];
 if(require.main===module){
+ require('./check-site-assets.cjs').check(list);
  const out=process.argv[2];
  if(!out||fs.existsSync(out))throw Error('Provide a new staging directory');
  for(const src of list){

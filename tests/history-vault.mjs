@@ -69,7 +69,24 @@ try{
  const final=Core.clone(head.draft);
  for(const p of final.catalog)if(Core.inScope(final,p))Core.finish(final,p.id,false);
  final.status='reviewed';final.reviewedAt=new Date().toISOString();
+ // Contract for the page's clock guard. Simulate an approval finishing
+ // after the cutoff and verify that no part of the transaction was applied.
+ const stop=date=>{assert.equal(date,'2026-12-13');throw Error('cutoff');};
+ let approved=false;
+ const delayed=sharedCountStore(second,'b','乙',Core,source,false,async()=>{approved=true;});
+ await assert.rejects(delayed.finalize(head,final,date=>{assert(approved);stop(date);}),/cutoff/);
+ assert.equal((await a.read()).revision,head.revision);
  const sealed=await b.finalize(head,final);
+ const first=final.catalog.find(p=>Core.inScope(final,p)),unit=final.items[first.id].unit;
+ approved=false;
+ await assert.rejects(delayed.amend(sealed.orderId,[{id:first.id,base:{amount:33000,unit},quantity:'34',unit}],
+   'test-after-close',date=>{assert(approved);stop(date);}),/cutoff/);
+ await assert.rejects(a.reopen(sealed,stop),/cutoff/);
+ await assert.rejects(b.newBlank(blank('future','2026-12-13'),sealed,stop),/cutoff/);
+ assert.equal((await a.read()).revision,sealed.revision);
+ assert.equal((await api.read(sealed.orderId)).orderStage,'finalized');
+ assert.equal((await api.history(sealed.orderId)).length,1);
+ console.log('PASS cutoff cancels late finalize, change, reopen and new count with no partial write');
  const prior=await api.references('2026-12-14');
  assert.deepEqual(prior.map(r=>r.id),[sealed.orderId]);
  assert.deepEqual(await api.references('2026-12-13'),[]);
@@ -78,6 +95,19 @@ try{
  assert.equal(T.events(view).length,expected.length+33);
  assert.equal((await api.sealHistory()).created,0);
  assert.equal((await getDoc(doc(db,'preOrders',sealed.orderId))).exists(),false);
- if(frozen)assert.equal((await a.reopen(sealed)).stage,'draft');
+ if(frozen){
+  const reopened=await a.reopen(sealed);
+  assert.equal(reopened.stage,'draft');
+  const nextScope=Core.clone(reopened.draft);nextScope.scope=['kr','drinks'];
+  const otherEdit=Core.clone(reopened.draft);Core.edit(otherEdit,first.id,'quantity','37');
+  const newest=await b.save(reopened,otherEdit);
+  await assert.rejects(a.save(reopened,nextScope),e=>e.code==='shared/conflict');
+  assert.deepEqual((await b.read()).draft.scope,['kr']);
+  const validScope=Core.clone(newest.draft);validScope.scope=['kr','drinks'];
+  const adjusted=await a.save(newest,validScope);
+  assert.deepEqual(adjusted.draft.scope,['kr','drinks']);
+  assert.equal(adjusted.draft.items[first.id].quantity,'37');
+  console.log('PASS a concurrent edit blocks stale scope decisions and survives a confirmed scope change');
+ }
  console.log('PASS '+expected.length+' item changes, 32 handoffs, finalization across pages, no lost or duplicated events.');
 }finally{await env.cleanup();}

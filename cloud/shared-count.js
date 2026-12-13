@@ -61,7 +61,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    tx.set(head,data);return {...data,draft:C.clone(candidate),updatedAt:null};
   });
  }
- async function newBlank(candidate,base){
+ async function newBlank(candidate,base,checkWindow){
   candidate=C.clone(candidate);delete candidate.trace;delete candidate.traceHints;
   valid(candidate);if(candidate.status!=='draft'||candidate.id===base.localId)throw Error('新盘货编号不正确');
   const mutationId=crypto.randomUUID();
@@ -71,6 +71,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    if(!current||current.localId!==base.localId||current.revision!==base.revision)throw Shared.failure('对方刚刚更新或新建了盘货，请打开当前盘货核对后再新建');
    const orderId=C.cloudOrderId(candidate.id,test),existing=await tx.get(doc(db,'orders',orderId)),archived=await tx.get(doc(archiveGroup,orderId));
    if(existing.exists()||archived.exists())throw Error('盘货编号已存在，请重新开始');
+   checkWindow?.(candidate.date);
    if(current.stage==='draft')tx.set(doc(archiveGroup,current.orderId),headSnapshot.data());
    const data={schema:'ccx-shared-1',localId:candidate.id,orderId,date:candidate.date,stage:'draft',body:JSON.stringify(candidate),...metadata(current.revision+1,mutationId)};
    tx.set(head,data);return {...data,draft:C.clone(candidate),updatedAt:null};
@@ -86,6 +87,10 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   return transact(async (tx,headSnapshot)=>{
    const current=unpack(headSnapshot);
    if(!current||current.stage!=='draft'||current.localId!==base.localId)throw Shared.failure('当前盘货已定稿或已更换，本机修改已保留');
+   // A scope removal can clear several choices. Never apply that approval
+   // to a newer revision. Ordinary single-item saves still merge as before.
+   if(JSON.stringify(local.scope)!==JSON.stringify(base.draft.scope)&&current.revision!==base.revision)
+    throw Shared.failure('范围调整期间盘货已更新，请重新选择范围');
    const merged=valid(Shared.merge(base.draft,local,current.draft));
    if(Shared.signature(merged)===Shared.signature(current.draft))return current;
    Shared.trace.record(current.draft,merged,Core,uid,name,'save',local,rollover(tx,current));
@@ -98,19 +103,20 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    return {...current,...data,draft:merged,updatedAt:null};
   });
  }
- async function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId){
+ async function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId,checkWindow){
    reviewed=C.clone(reviewed);
    Shared.trace.record(current.draft,reviewed,Core,uid,name,previous?.orderStage==='finalized'?'amend':'finalize',null,rollover(tx,current));
    payload={...payload,snapshot:JSON.stringify(reviewed)};
    const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:previous?.orderStage==='finalized'?(previous.stockEdits||''):'',stockUnits:previous?.orderStage==='finalized'?(previous.stockUnits||{}):{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
    const change={stage:'finalized',body:JSON.stringify(reviewed),...metadata(current.revision+1,mutationId)};
    if(approve&&!test)await approve({stage:change.stage,body:change.body,localId:current.localId,revision:change.revision,mutationId,date:data.date,snapshot:data.snapshot,units:data.units,quantities:data.quantities});
+   checkWindow?.(current.date);
    tx.set(ref,data);tx.set(doc(ref,'revisions',mutationId),data);
    tx.update(head,change);return {...current,...change,draft:C.clone(reviewed),updatedAt:null};
  }
  // Merge only touched order quantities and units against the latest confirmed
  // snapshot. The shared head, the order and its immutable revision commit together.
- async function amend(orderId,changes,mutationId){
+ async function amend(orderId,changes,mutationId,checkWindow){
   if(!changes.length)throw Error('没有待保存的修改');
   return transact(async(tx,headSnapshot)=>{
    const current=unpack(headSnapshot);
@@ -141,25 +147,26 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    }
    if(!changed)return current;
    reviewed.status='reviewed';
-   return writeConfirmed(tx,current,ref,previous,reviewed,C.submission(reviewed,Core,source),mutationId);
+   return writeConfirmed(tx,current,ref,previous,reviewed,C.submission(reviewed,Core,source),mutationId,checkWindow);
   });
  }
- async function finalize(base,reviewed){
+ async function finalize(base,reviewed,checkWindow){
   valid(reviewed);const payload=C.submission(reviewed,Core,source),mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
    const current=unpack(headSnapshot);
    if(current?.mutationId===mutationId)return current;
    if(!current||current.stage!=='draft'||current.localId!==base.localId||current.revision!==base.revision)throw Shared.failure('对方已更新盘货，请核对最新内容后重新定稿');
    const ref=doc(db,'orders',current.orderId),snap=await tx.get(ref),previous=snap.exists()?snap.data():null;
-   return writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId);
+   return writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId,checkWindow);
   });
  }
- async function reopen(base){
+ async function reopen(base,checkWindow){
   const mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
    const current=unpack(headSnapshot);
    if(!current||current.localId!==base.localId||current.revision!==base.revision||current.stage!=='finalized')throw Shared.failure('盘货状态已变化，请核对后重试');
    const ref=doc(db,'orders',current.orderId),snap=await tx.get(ref);if(!snap.exists())throw Error('定稿订单不存在');
+   checkWindow?.(current.date);
    const draft=C.clone(current.draft);draft.status='draft';draft.reviewedAt=null;
    const data={...snap.data(),orderStage:'pending',...metadata(snap.data().revision+1,mutationId)};
    tx.update(ref,data);tx.set(doc(ref,'revisions',mutationId),data);

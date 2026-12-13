@@ -18,6 +18,22 @@ const src=fs.readFileSync(runner,'utf8').split('(async()=>{\n const browser=')[0
   status='';setup84=null;
   screen='count';render();window.scrollTo(0,0);
  },
+ guardFixture(mode){
+  this.moreFixture('owner',mode);
+  shopEpoch=sessionEpoch;
+  openingDay=async()=>verifiedDay();
+  api.sealHistory=()=>{};peerApi.amend=()=>{throw Error('Unexpected amendment');};
+  if(order){
+   order.date=draft.date;order.snapshot=JSON.stringify(draft);
+   order.mutationId=peerLatest.mutationId='mock-confirmed';orderBase=C.clone(order);loadAmendment(order);
+  }
+  this.guardTime('02:59:00');render();
+ },
+ guardTime(time){
+  clockAnchor={epoch:sessionEpoch,ms:Date.parse('2026-12-14T'+time+'+09:00'),tick:clockTick(),slack:0,source:'server'};
+  updateSupplierNetworkNotes();
+ },
+ newRevision(){peerReceive({...C.clone(peerLatest),revision:peerLatest.revision+1});},
  snapshot(){return JSON.stringify([draft,order,peerLatest]);},
  state(){return {screen,`);
 const {playwright,html,outputDir,engine}=Function('require','__dirname','__filename','process',src+
@@ -39,6 +55,9 @@ const errors=[];
     if(url===root)return route.fulfill({contentType:'text/html',body:markup});
     if(['assets/emblem-small.png','assets/overlay-relief-aligned.png'].some(p=>root+p===url))
      return route.fulfill({path:path.join(__dirname,'../ordering',url.slice(root.length))});
+    const file=new URL(url).pathname.slice(1);
+    if(url==='https://ccx.invalid/'+file&&['assets/storefront.jpg','redesign-preview/logo.jpg'].includes(file)&&require('../scripts/site-files.cjs').includes(file))
+     return route.fulfill({path:path.join(__dirname,'..',file)});
     errors.push(url);return route.abort();
    });
    await page.goto(root);
@@ -105,6 +124,37 @@ const errors=[];
      assert.equal(await page.evaluate(()=>window.__ccx.state().order),null);
     }
     console.log(engine,width,mode,'OK');
+   }
+   if(width===393){
+    await page.evaluate(()=>window.__ccx.guardFixture('finalized'));
+    const before=await snapshot();
+    assert.ok(await page.locator('[data-act=reopen]').isVisible());
+    await page.evaluate(()=>window.__ccx.guardTime('03:00:00'));
+    assert.equal(await page.locator('[data-act=reopen]').count(),0);
+    assert.match(await page.locator('.dock-finalized').innerText(),/03:00/);
+    await tap('[data-tab=more]');await tap('[data-act=scope-new]');
+    const input=page.locator('#scope-date');
+    assert.equal(await input.getAttribute('min'),'2026-12-14');
+    assert.equal(await input.getAttribute('max'),'2026-12-21');
+    await input.fill('2026-12-20');
+    await input.dispatchEvent('change');
+    assert.match(await page.locator('.more-setup').innerText(),/原单立即不能复制或分享/);
+    await tap('[data-act=scope-cancel]');
+    assert.equal(await snapshot(),before);
+    await page.evaluate(()=>window.__ccx.guardFixture('draft'));
+    await tap('[data-tab=more]');await tap('[data-act=scope-adjust]');
+    assert.ok(await input.isVisible());
+    await page.evaluate(()=>window.__ccx.newRevision());
+    assert.equal(await input.count(),0);
+    await tap('[data-more-section=history]>summary');await tap('[data-pane=archive]');
+    const decoded=await page.locator('.hero').evaluate(async hero=>{
+     const image=hero.querySelector('img'),bg=new Image();
+     bg.src=getComputedStyle(hero).backgroundImage.split('url("')[1].split('"')[0];
+     await Promise.all([image.decode(),bg.decode()]);
+     return [image,bg].map(i=>i.naturalWidth>0&&i.naturalHeight>0);
+    });
+    assert.deepEqual(decoded,[true,true]);
+    console.log(engine,width,'cutoff, advance warning, scope expiry and archive images OK');
    }
    await ctx.close();
   }

@@ -53,7 +53,10 @@ test('old order visible by date only, remains read-only even as the last shared 
  assert.equal(await h.run('checkLatest()'),null);await h.run('findOrders()');assert.equal(h.run('directoryRecords.length'),0);
  await h.run('findOrders(order.date)');assert.equal(h.run('directoryRecords.length'),1);assert.match(h.run('directoryHtml()'),/旧单存档/);
  assert.match(h.run('moreHtml()'),/scope-new/);
- h.run("order.date='2026-12-13'");assert.equal(h.run('archivedOrder()'),false);assert.equal(h.run('canAmend()'),true);
+ h.run("peerLatest.date=order.date='2026-12-13'");assert.equal(h.run('archivedOrder()'),false);
+ assert.equal(h.run('canAmend()'),false,'unverified time must be read-only');
+ h.run("clockAnchor={epoch:sessionEpoch,ms:Date.parse('2026-12-13T20:00:00+09:00'),tick:clockTick(),slack:0}");
+ assert.equal(h.run('canAmend()'),true);
 });
 for(const change of ['sessionEpoch++','localSerial++','peerLatest.revision++','order.revision++','editRaw="7"','draft.contentVersion++']){
  test('stale button is rejected after '+change,async()=>{
