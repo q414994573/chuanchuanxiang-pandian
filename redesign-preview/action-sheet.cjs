@@ -3,7 +3,7 @@
 // from a backdrop tap, navigation, hidden tab, or a native form submission.
 let active=null;
 function cancel(){active?.(null);}
-function show({title,body,action='确定',danger=false,choices=null,input=null,notice=false}){
+function show({title,body,action='确定',danger=false,choices=null,input=null,notice=false,feedback}){
  if(active)return Promise.resolve(null);
  return new Promise(resolve=>{
   const previous=document.activeElement,scroll=window.scrollY,overflow=document.body.style.overflow;
@@ -35,7 +35,12 @@ function show({title,body,action='确定',danger=false,choices=null,input=null,n
   function onVisibility(){if(document.hidden)cancel();}
   function button(text,kind,fn){
    const b=node('button','sheet-'+kind,text,controls);b.type='button';b.dataset.sheet=kind;
-   b.onclick=e=>{e.preventDefault();e.stopPropagation();if(!b.disabled){b.disabled=true;finish(fn());}};
+   b.onclick=e=>{
+    e.preventDefault();e.stopPropagation();
+    if(b.disabled)return;
+    feedback?.(e);
+    b.disabled=true;finish(fn());
+   };
   }
   if(choices){
    controls.classList.add('sheet-options');

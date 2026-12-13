@@ -19,7 +19,9 @@ function unpack(o){
  }
  return d;
 }
-module.exports=function open({api,peerApi,record,Core,trigger,archived=false,opened=null,subscribe,canRestore=()=>false,restore}){
+module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=false,opened=null,subscribe,canRestore=()=>false,restore}){
+ // Reuse the app's device preferences and gesture guard. Never play on a redraw.
+ if(trigger)feedback?.(trigger);
  const modal=document.createElement('dialog');
  modal.className='ccx-trace';modal.setAttribute('aria-label','盘货轨迹');
  modal.innerHTML=`<header><button data-tr="back">‹ 返回</button><b>盘货轨迹</b><button data-tr="latest">当前单</button></header>
@@ -232,7 +234,8 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  }
  modal.oncancel=e=>{e.preventDefault();back();};
  modal.onclick=async e=>{
-  const b=e.target.closest('[data-tr]');if(!b)return;
+  const b=e.target.closest('[data-tr]');if(!b||b.disabled)return;
+  feedback?.(e);
   const {tr,id,i}=b.dataset;
   if(tr==='back')return back();
   if(tr==='latest'){if(historyId)back();return load(true);}
@@ -245,7 +248,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
    const v=versions.find(x=>x.revision===Number(b.dataset.revision));
    if(!v||!canRestore(versionId)){out.textContent='订单状态已变化，请重新打开订单。';return;}
    const source=d,selectedId=versionId;
-   if(!await Sheet.show({title:'载入第 '+v.revision+' 版',body:'将这一版的数量和订货单位载入为待保存修改，核对后再保存。',action:'载入这一版'}))return;
+   if(!await Sheet.show({title:'载入第 '+v.revision+' 版',body:'将这一版的数量和订货单位载入为待保存修改，核对后再保存。',action:'载入这一版',feedback}))return;
    if(!modal.open||source!==d||selectedId!==versionId||!versions.includes(v)||!canRestore(versionId)){
     out.textContent='订单状态已变化，请重新打开订单。';return;
    }
@@ -257,6 +260,11 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   if(tr==='tab'){tab=Number(i);expanded='';$('main').scrollTop=0;}
   draw();
  };
+ // Native pickers emit a change when a selection is committed. Do not play
+ // on both opening and choosing, or for each keystroke in the search box.
+ modal.addEventListener('change',e=>{
+  if(!e.target.disabled&&[date,picker,person,status].includes(e.target))feedback?.(e);
+ },true);
  date.onchange=()=>load(false);picker.onchange=select;search.oninput=person.onchange=status.onchange=draw;
  if(opened?.snapshot&&opened.id!==record?.orderId){
   const x=fromOrder(opened);date.value=x.date;set([x]);

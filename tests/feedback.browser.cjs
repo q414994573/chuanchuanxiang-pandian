@@ -105,6 +105,37 @@ async function runCase(name,fn){try{report.cases.push({name,pass:true,...(await 
     await page.locator('[data-tab="more"]').click();await settle(page);
     assert.match(await page.locator('[data-kind="sound"]').innerText(),/开/);
    });
+   await runCase(`${role}: trace entry and dynamic buttons share exactly one tone per accepted tap`,async()=>{
+    await page.waitForFunction(()=>window.__audio.contexts.some(c=>c.state==='running'));
+    let taps=0;
+    const hit=async(selector,expected=1)=>{
+     // Use normal, distinct taps outside the shared rapid-tap guard.
+     await page.waitForTimeout(70);
+     const before=(await metrics(page)).started;
+     await page.locator(selector).first().tap();await settle(page);
+     assert.equal((await metrics(page)).started-before,expected,selector);
+     if(expected)taps++;
+    };
+    await hit('[data-act=trace-open]');
+    for(const i of [1,2,3,4,0])await hit('[data-tr=tab][data-i="'+i+'"]');
+    await hit('[data-tr=cat][data-cat=kr] small');
+    await hit('[data-tr=item] strong');
+    await hit('[data-tr=history]');
+    await hit('[data-tr=more]'); // the isolated API has no history connection
+    await hit('[data-tr=back]');
+    await hit('[data-tr=latest]');
+    await hit('[data-tr=retry]');
+    await hit('[data-tr=back]');
+    await page.waitForSelector('.ccx-trace',{state:'detached'});
+    assert.equal(await page.evaluate(()=>JSON.stringify(window.__ccx.state().order)),initial);
+    await hit('[data-kind=sound]',0);
+    await hit('[data-act=trace-open]',0);
+    await hit('[data-tr=tab][data-i="1"]',0);
+    await hit('[data-tr=back]',0);
+    await page.waitForSelector('.ccx-trace',{state:'detached'});
+    assert.equal((await metrics(page)).created,1);
+    return {taps};
+   });
    await context.close();
   }
  }finally{await browser.close();}

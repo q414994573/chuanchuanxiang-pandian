@@ -33,7 +33,10 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
     if(++window.latestReads===1)throw Error('offline');
     return {draft:d,orderId:'current'};
    }};
-   opener.onclick=trigger=>T.open({Core,record:{draft:d,orderId:'current'},api:demo,peerApi,trigger});
+   window.feedbackEvents=[];
+   window.observeTone=e=>feedbackEvents.push(e.target.closest('button')?.dataset.sheet||
+    e.target.closest('button')?.dataset.tr||e.target.getAttribute('aria-label')||'entry');
+   opener.onclick=trigger=>T.open({Core,record:{draft:d,orderId:'current'},api:demo,peerApi,trigger,feedback:observeTone});
   },d);
   const opener=page.locator('body > button'),back=page.locator('[data-tr=back]');
   await opener.tap();
@@ -50,6 +53,9 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   const person=page.locator('[aria-label="操作人"]'),status=page.locator('[aria-label="订货状态"]');
   await person.selectOption('a');await status.selectOption({label:'不订'});
   await page.fill('input[type=search]','대파');
+  // Simulated selectOption checks the event route. The audio engine itself
+  // ignores synthetic changes. Search, redraws and Escape must not play.
+  assert.deepEqual(await page.evaluate(()=>feedbackEvents),['entry','entry','操作人','订货状态']);
   assert.equal(await page.locator('.tr-row').count(),1);assert.match(await content(),/于姐 · 直接下一项/);
   assert.match(await content(),/于姐 · 直接下一项 · 23:59/);
   await person.selectOption('b');assert.equal(await page.locator('.tr-row').count(),0);
@@ -86,6 +92,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.fill('input[type=search]','大葱');assert.match(await content(),/1단/);
   await page.click('[data-i="4"]');assert.match(await content(),/甲 · 首次定稿/);
   await page.selectOption('[aria-label="选择盘货"]','1');assert.match(await content(),/乙 · 首次定稿/);
+  assert.deepEqual(await page.evaluate(()=>feedbackEvents.slice(-4)),['订单日期','retry','tab','选择盘货']);
   await page.click('[data-i="0"]');await page.fill('input[type=search]','大葱');assert.match(await content(),/2단/);
   await page.click('[data-tr=latest]');await page.click('[data-tr=retry]');
   assert.equal(await page.evaluate(()=>window.latestReads),2,'retry must request current, not the previous date');
@@ -95,14 +102,17 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.click('[data-tr=back]');await page.waitForSelector('dialog',{state:'detached'});
   await page.evaluate(d=>{
    window.allowed=true;
-   T.open({Core,api:demo,opened:{id:'old',snapshot:JSON.stringify(d),orderStage:'pending'},canRestore:id=>id==='old'&&allowed,restore:(id,v)=>window.loaded=v.revision});
+   T.open({Core,api:demo,feedback:observeTone,opened:{id:'old',snapshot:JSON.stringify(d),orderStage:'pending'},canRestore:id=>id==='old'&&allowed,restore:(id,v)=>window.loaded=v.revision});
   },d);
   await page.click('[data-i="4"]');await page.waitForSelector('[data-tr=restore]');
   await page.evaluate(()=>window.allowed=false);
   await page.locator('[data-tr=restore]').last().click();assert.match(await content(),/状态已变化/);
   assert.equal(await page.evaluate(()=>window.loaded),undefined);
   await page.evaluate(()=>window.allowed=true);await page.click('[data-i="4"]');
+  await page.locator('[data-tr=restore]').last().click();await page.locator('[data-sheet=cancel]').click();
+  assert.equal(await page.evaluate(()=>window.loaded),undefined);
   await page.locator('[data-tr=restore]').last().click();await page.locator('[data-sheet=accept]').click();
+  assert.deepEqual(await page.evaluate(()=>feedbackEvents.slice(-4)),['restore','cancel','restore','accept']);
   await page.waitForSelector('dialog',{state:'detached'});assert.equal(await page.evaluate(()=>window.loaded),1);
   assert.deepEqual(errors,[]);await page.close();cases.push({width,pass:true});console.log('PASS',engine,browser.version(),width);
  }
