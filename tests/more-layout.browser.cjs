@@ -34,6 +34,15 @@ const src=fs.readFileSync(runner,'utf8').split('(async()=>{\n const browser=')[0
   updateSupplierNetworkNotes();
  },
  newRevision(){peerReceive({...C.clone(peerLatest),revision:peerLatest.revision+1});},
+ recoveryFixture(){
+  this.guardFixture('finalized');this.guardTime('08:00:00');
+  this.restored=[];
+  peerApi.newBlank=async(next,base,check)=>{
+   check(next.date);this.restored.push([next.date,next.status,next.items['kr:4'].quantity,next.deferred['kr:4']]);
+   return {stage:'draft',draft:next,localId:next.id,orderId:next.id,revision:base.revision+1,date:next.date,mutationId:'restore-test'};
+  };
+  return JSON.stringify({draft});
+ },
  snapshot(){return JSON.stringify([draft,order,peerLatest]);},
  state(){return {screen,`);
 const {playwright,html,outputDir,engine}=Function('require','__dirname','__filename','process',src+
@@ -155,6 +164,30 @@ const errors=[];
     });
     assert.deepEqual(decoded,[true,true]);
     console.log(engine,width,'cutoff, advance warning, scope expiry and archive images OK');
+   }
+   if(width===320||width===440){
+    const json=await page.evaluate(()=>window.__ccx.recoveryFixture());
+    const before=await snapshot();
+    await tap('[data-tab=more]');
+    for(const action of ['cancel','danger']){
+     const section=page.locator('[data-more-section=backup]');
+     if(!await section.evaluate(node=>node.open))await tap('[data-more-section=backup]>summary');
+     await page.locator('#restoreFile').setInputFiles({name:'draft.json',mimeType:'application/json',buffer:Buffer.from(json)});
+     await tap('[data-act=restore-file]');
+     const dialog=page.locator('dialog[open]');
+     await dialog.waitFor();
+     assert.match(await dialog.innerText(),/12月13日.*12月14日/);
+     assert.equal(await dialog.locator('[data-sheet=danger]').innerText(),'按今天恢复');
+     assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+     await tap('[data-sheet='+action+']');
+     if(action==='cancel'){
+      assert.deepEqual(await page.evaluate(()=>window.__ccx.restored),[]);
+      assert.equal(await snapshot(),before);
+     }
+    }
+    await page.waitForSelector('[data-tab=count].on');
+    assert.deepEqual(await page.evaluate(()=>window.__ccx.restored),[['2026-12-14','draft','1',true]]);
+    console.log(engine,width,'explicit recovery, cancellation and renewed review OK');
    }
    await ctx.close();
   }

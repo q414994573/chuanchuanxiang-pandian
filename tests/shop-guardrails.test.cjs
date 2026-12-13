@@ -143,3 +143,53 @@ test('the public package includes both archive images and detects a missing lazi
  }
  assert.deepEqual(references('redesign-preview/preview.bundle.js',`<img src="../brand.jpg?v=123"><i style="background:url('../new.png')">`),['brand.jpg','new.png']);
 });
+async function backupFixture(role,day){
+ const h=await fresh(role);at(h,'08:00:00');h.ctx.backupDay=day;
+ h.run(`openingDay=async()=>verifiedDay();
+  const prior=C.clone(sun.head.draft);prior.date=backupDay;
+  globalThis.archiveFile=JSON.stringify({draft:prior});
+  globalThis.archive={size:archiveFile.length,text:async()=>archiveFile};
+  globalThis.preRestore=C.clone(order);
+  globalThis.savedDraft=null;
+  const originalNew=peerApi.newBlank;
+  peerApi.newBlank=async (candidate,base,check)=>{
+   savedDraft=C.clone(candidate);
+   if(base.revision!==sun.head.revision||base.orderId!==sun.head.orderId)throw Error('wrong head');
+   return originalNew(candidate,base,check);
+  }`);
+ return h;
+}
+for(const role of ['owner','editor']){
+ for(const day of ['2026-12-12','2026-12-13','2026-12-14','2026-12-19']){
+  test(role+' backup restoration requires consent, keeps source, and preserves decisions for '+day,async()=>{
+   const h=await backupFixture(role,day);
+   const expected=day<'2026-12-14'?'2026-12-14':day;
+   const original=h.ctx.archiveFile;
+   await h.run('restoreBackupFile(archive)');
+   assert.equal(h.ctx.answers.length,1);
+   assert.equal(h.ctx.answers[0].action,day===expected?'保留副本并恢复':'按今天恢复');
+   assert.match(h.ctx.answers[0].body,/当前单立即不能再复制/);
+   if(day>'2026-12-14')assert.match(h.ctx.answers[0].body,/才能定稿/);
+   assert.equal(h.ctx.archiveFile,original);
+   assert.deepEqual([...h.ctx.calls],[expected]);assert.equal(h.ctx.savedDraft.date,expected);
+   assert.notEqual(h.ctx.savedDraft.id,h.run('preRestore.id'));assert.equal(h.ctx.savedDraft.status,'draft');
+   assert.equal(h.ctx.savedDraft.items['other:20'].quantity,'2');assert.equal(h.ctx.savedDraft.deferred['other:20'],true);
+   assert.equal(h.run('peerLatest.localId'),h.ctx.savedDraft.id);
+  });
+ }
+ for(const why of ['cancel','another order','uncommitted edits','far future','time changed']){
+  test(role+' restore does not replace the current order on '+why,async()=>{
+   const h=await backupFixture(role,why==='far future'?'2026-12-22':'2026-12-13');
+   if(why==='cancel')h.run("sheetRequest=()=>false");
+   if(why==='another order')h.run("sheetRequest=()=>{peerLatest=mon.head;return true}");
+   if(why==='uncommitted edits'){at(h,'02:59:00');h.edit();}
+   if(why==='time changed'){
+    at(h,'02:59:00');h.run("sheetRequest=()=>{clockAnchor.ms+=60000;return true}");
+   }
+   if(why==='cancel'||why==='another order')await h.run('restoreBackupFile(archive)');
+   else await assert.rejects(h.run('restoreBackupFile(archive)'),/未保存|7 天|营业日已经结束/);
+   assert.equal(h.ctx.calls.length,0);assert(h.run('JSON.stringify(order)===JSON.stringify(preRestore)'));
+   assert.equal(h.ctx.savedDraft,null);
+  });
+ }
+}

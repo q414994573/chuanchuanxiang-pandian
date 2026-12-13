@@ -20,8 +20,15 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
  function unpack(snapshot){
   if(!snapshot.exists())return null;
   const data=snapshot.data();
-  try{return {...data,draft:valid(JSON.parse(data.body))};}
+  let draft;
+  try{draft=valid(JSON.parse(data.body));}
   catch{throw Error('共同盘货内容无法读取。请保留本机盘货和备份，核对云端记录后再继续。');}
+  // The rules compare the opaque body to the revision. Check the decoded
+  // identity too, before a watch or a transaction can adopt this record.
+  if(data.localId!==draft.id||data.orderId!==C.cloudOrderId(draft.id,test)||data.date!==draft.date||
+     data.stage!==(draft.status==='reviewed'?'finalized':'draft'))
+   throw Error('共同盘货的编号、日期或定稿状态与正文不一致。请保留本机备份，核对云端记录后再继续。');
+  return {...data,draft};
  }
  const metadata=(revision,mutationId)=>({revision,mutationId,updatedBy:uid,updatedByName:name,updatedAt:serverTimestamp()});
  // Some rule-checked transactions surface a revision race as permission-denied.

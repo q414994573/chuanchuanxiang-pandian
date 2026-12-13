@@ -48,6 +48,7 @@ for(const group of publish||!args.length?groups:args){
  if(group==='build'){
   npm('run','build:candidate');
   check('node',['scripts/check-site-assets.cjs']);
+  check('node',['scripts/phase3-rules.cjs']);
   if(start!==fingerprint())throw Error('Generated resources differ from the candidate');
  }else if(group==='business'){
   npm('test');
@@ -60,6 +61,7 @@ for(const group of publish||!args.length?groups:args){
   for(const mode of ['',' --capacity'])emulate('ccx-catalog-versions','tests/catalog-versions.test.mjs'+mode);
   emulate('ccx-trace','tests/trace-accounts.mjs');
   emulate('strict-ccx','tests/strict-count.mjs');
+  for(const profile of ['candidate','clock','proof'])emulate('ccx-phase3','tests/phase3-rules.mjs '+profile);
   emulate('ccx-order-notifications','notifications/three-account-flow.mjs');
   for(const rules of ['firestore.rules','firestore.release.rules'])emulate('ccx-history','tests/history-vault.mjs',{CCX_RULES:rules});
  }else if(group==='cold')browser('webkit','tests/opening-cold.audit.cjs');

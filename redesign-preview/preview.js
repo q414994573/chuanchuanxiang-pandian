@@ -929,7 +929,29 @@ async function restoreBackupFile(file){
  const restored=Recovery.restore(await file.text(),source,uid());
  if(epoch!==sessionEpoch||serial!==localSerial||order!==current||JSON.stringify(order)!==orderRaw||lastLocalRaw!==raw||cloudWriting||cloudReading||cloudConflict)throw Error('读取文件期间页面发生变化，请重新选择备份');
  if(peerEnabled&&peerLatest?.stage==='draft')throw Error('已有共同盘货，不能用备份覆盖。请先完成当前盘货。');
- if(!await ask('从备份恢复','保留副本并恢复','将先保留当前本机草稿和订单副本，再恢复成独立盘货；原云端订单不变，恢复后需要重新检查并提交。继续吗？'))return;
+ const base=shopLive()?peerLatest:null;
+ let check;
+ if(shopLive()){
+  if(!base||base.stage!=='finalized'||amendLocked()||orderDirty||orderFlight||orderStageWriting||peerFlight||peerRestoreFlight)
+   throw Error('请先核对当前定稿并处理未保存的修改，再恢复备份');
+  const day=await openingDay();
+  if(epoch!==sessionEpoch||serial!==localSerial||peerLatest?.orderId!==base.orderId||peerLatest?.revision!==base.revision||
+     order!==current||JSON.stringify(order)!==orderRaw||lastLocalRaw!==raw||cloudConflict||amendLocked())
+   throw Error('核对日期期间内容已变化，请重新选择备份');
+  const original=restored.date,expired=original<openingBounds(day).min||!Orders.period.official(original);
+  const target=expired?day:original;
+  check=shopCommitCheck(target,day);check(target);
+  const note='备份日期 '+readableDay(original)+'。'+(expired?'该营业日已结束。按今天 '+readableDay(day)+' 新建独立草稿。':'按备份日期新建独立草稿。')+
+   (target>day?'到所选日期才能定稿。':'')+'恢复后，当前单立即不能再复制、分享或修改。原单和备份保留，恢复的数量需要重新核对。';
+  if(!await ask('从备份恢复',expired?'按今天恢复':'保留副本并恢复',note,true))return;
+  check(target);
+  if(amendLocked()||cloudConflict||orderDirty||orderFlight||orderStageWriting||peerFlight||peerRestoreFlight)
+   throw Error('当前盘货有未保存的修改，请先核对');
+  if(expired){
+   restored.date=target;
+   restored.log.push({at:new Date().toISOString(),text:'经确认从 '+original+' 备份恢复为 '+target+' 的独立草稿'});
+  }
+ }else if(!await ask('从备份恢复','保留副本并恢复','将先保留当前本机草稿和订单副本，再恢复成独立盘货。原云端订单不变，恢复后需要重新检查并提交。继续吗？'))return;
  localStorage.setItem(KEY+':recovery:'+Date.now(),JSON.stringify({draft,pos,field,order}));
  const previous={draft,pos,field};draft=restored;pos=0;field='stock';
  try{saveLocalEnvelope();}catch(e){draft=previous.draft;pos=previous.pos;field=previous.field;throw e;}
@@ -939,7 +961,7 @@ async function restoreBackupFile(file){
   const candidate=C.clone(draft);localStorage.setItem(KEY+':restored:'+Date.now(),JSON.stringify({draft:candidate}));
   const token=peerLocalToken(),flight={epoch};peerRestoreFlight=flight;
   try{
-   const result=await peerApi.start(candidate,peerLatest?.localId);if(epoch!==sessionEpoch)return;
+   const result=base?await peerApi.newBlank(candidate,base,check):await peerApi.start(candidate,peerLatest?.localId);if(epoch!==sessionEpoch)return;
    if(!peerLatest||result.revision>=peerLatest.revision)peerLatest=timedHead(result);
    if(token!==peerLocalToken())throw Error('恢复期间有新输入，已保留，请备份并核对当前盘货');
    peerRestoreFlight=null;peerViewing=true;peerBase=null;order=null;peerReceive(peerLatest);render();
