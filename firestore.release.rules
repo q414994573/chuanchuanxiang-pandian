@@ -35,6 +35,7 @@ service cloud.firestore {
     && request.resource.data.createdBy == request.auth.uid && request.resource.data.createdAt == request.time
     && request.resource.data.revision == 1 && audit();
    allow update: if permitted() && shape(request.resource.data,group)
+    && (group != 'orders' || resource.data.date >= '2026-12-13' && request.resource.data.date >= '2026-12-13')
     && request.resource.data.revision == resource.data.revision + 1 && audit()
     && ((!linked(id) && resource.data.get('orderStage','pending') == 'pending'
        && unitChange()

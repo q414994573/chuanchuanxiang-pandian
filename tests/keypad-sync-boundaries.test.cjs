@@ -186,6 +186,8 @@ for(const role of ['owner','editor'])for(const exit of countExits){
  for(const raw of ['0','00','0.0','0.00','0.000']){
   test('count exit normalizes complete zero and preserves undo '+role+'/'+exit.name+'/'+raw,()=>{
    const h=countExitSetup(exit,'qty',role),unit=h.run('draft.items[testId].unit');
+   h.type('0');assert.equal(h.valueNow(),'12','selected quantity is protected');
+   h.type('del');h.type('del');
    for(const key of raw)h.type(key);
    assert.equal(h.valueNow(),raw,'fixture must reach the exact numeric zero fragment');
    h.run(exit.run);

@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 let prelude=fs.readFileSync(path.join(__dirname,'multi-search.browser.cjs'),'utf8').split('(async()=>{')[0];
-const labels=Object.fromEntries(require('../current-order.json').products.map(p=>[p.id,require('../redesign-preview/product-names.cjs').small(p)]));
+const labels=Object.fromEntries(require('../current-order.json').products.map(p=>[p.id,require('../redesign-preview/product-labels.cjs').small(p)]));
 prelude=prelude.replace('state(){return {screen,',`show(which,cat){screen=which;viewCat=orderCat=cat;query='';orderSearchOpen=false;render();},state(){return {screen,`);
 const run=String.raw`
 (async()=>{const expected=LABELS;const browser=await playwright[report.engine].launch({headless:true});report.browserVersion=browser.version();try{

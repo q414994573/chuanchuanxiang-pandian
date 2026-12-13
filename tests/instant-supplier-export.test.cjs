@@ -148,7 +148,7 @@ for(const role of ['owner','editor']){
  });
  test(role+' preserves batches after failure, shows both conflicting amounts and removes already-matching edits',async()=>{
   const {h}=confirmedEditor(role);
-  h.run(`setAmendment('cn:9','4.5',order.units['cn:9']);setAmendment('cn:5','7',order.units['cn:5']);`);
+  h.run(`sheetRequest=spec=>{globalThis.reviewText=spec.body;return true;};setAmendment('cn:9','4.5',order.units['cn:9']);setAmendment('cn:5','7',order.units['cn:5']);`);
   await h.run('saveAmendments()');
   assert.match(h.run('amendmentSummary()'),/重试保存/);
   h.run(`order.quantities['cn:9']=6000;order.quantities['cn:5']=7000;beginOrderSession(order)`);
@@ -185,10 +185,10 @@ test('one tap confirms the entire counted draft after cloud synchronization with
 
 test('switching accounts while a final tap waits for a save never submits under the second account',async()=>{
  const h=harness(true);h.ctx.navigator={onLine:true};
- h.run(`user={uid:'dawei'};member={role:'owner',name:'大伟'};peerEnabled=true;peerViewing=true;
+ h.run(`user={uid:'fixturea'};member={role:'owner',name:'大伟'};peerEnabled=true;peerViewing=true;
   for(const p of draft.catalog){if(p.id==='cn:45')Core().edit(draft,p.id,'unit','봉');if(p.id==='other:11')Core().edit(draft,p.id,'unit','세트');Core().finish(draft,p.id,true);draft.seen[p.id]=true;}
   peerBase={revision:1,stage:'draft',localId:draft.id,orderId:draft.id,draft:C.clone(draft)};
-  globalThis.writes=[];peerLatest=peerBase;peerApi={amend(){},finalize:async()=>writes.push('dawei')};
+  globalThis.writes=[];peerLatest=peerBase;peerApi={amend(){},finalize:async()=>writes.push('fixturea')};
   peerReceive=()=>{};peerSave=()=>new Promise(resolve=>globalThis.finishSave=resolve);`);
  const pending=h.run('peerFinalize()');
  h.run(`sessionEpoch++;user={uid:'boss'};member={role:'editor',name:'老板娘'};

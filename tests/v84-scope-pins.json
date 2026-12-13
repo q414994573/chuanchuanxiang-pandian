@@ -3,5 +3,6 @@
   "redesign-preview/count-flow.cjs": "e0d303bfb45e57211bee5d7db9353448eb40b5dd9912178f24bba51fbba346c5",
   "complete": "46475ad262b3feac890ee54a1f241d25c024abc94867974402ada72628b2e659",
   "cloud-app.bundle.js": "ab360db624187439f7dbf50789fe4721ca760dcdacba725dc2f522dd609d3adb",
-  "redesign-preview/aliases.json": "7e804485aea48ebc9446d64103883ca977c314a0babac86a157d161900539660"
+  "redesign-preview/aliases.json": "7e804485aea48ebc9446d64103883ca977c314a0babac86a157d161900539660",
+  "redesign-preview/search.cjs": "f1da55f82f60de1c68c01f2963c454a6706d6819f3f3ee23676c245c34178021"
 }

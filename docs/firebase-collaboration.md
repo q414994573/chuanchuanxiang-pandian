@@ -1,6 +1,8 @@
-# Firebase 云端协同接入
+# Firebase 云端协同接入（历史说明）
 
-状态：2026-10-20 正式首页已打开云端。根目录 `firebase-config.json` 的 `enabled` 是 `true`。网址 https://q414994573.github.io/chuanchuanxiang-pandian/ 。测试页 https://q414994573.github.io/chuanchuanxiang-pandian/cloud-test/ 仍在，红字是「云端测试版·不是正式订单」，那边的订单编号以 `test-` 开头。正式订单编号是 `count-`，正式页不打开 `test-` 订单。项目 `chuanchuanxiang-order` 停在免费 Spark。2026-10-20 约 01:04（韩国时间）控制台里已经加上授权网域 `q414994573.github.io`，关闭了自行注册和自行删除，并建好 `dawei`（负责人）和 `laobanniang`（订单编辑者）两个账号及成员文档。不要把密码写进仓库，也不要发给任何聊天机器人。这次发布没有重新部署 Firestore 规则，也没有删除云端数据。
+文中账号为虚构示例。请勿照此创建、重置或填写实际账号。当前规则见接手与维护说明。
+
+状态：2026-10-20 正式首页已打开云端。根目录 `firebase-config.json` 的 `enabled` 是 `true`。网址 https://q414994573.github.io/chuanchuanxiang-pandian/ 。测试页 https://q414994573.github.io/chuanchuanxiang-pandian/cloud-test/ 仍在，红字是「云端测试版·不是正式订单」，那边的订单编号以 `test-` 开头。正式订单编号是 `count-`，正式页不打开 `test-` 订单。项目 `chuanchuanxiang-order` 停在免费 Spark。2026-10-20 约 01:04（韩国时间）控制台里已经加上授权网域 `q414994573.github.io`，关闭了自行注册和自行删除，并建好 `fixturea`（负责人）和 `fixtureb`（订单编辑者）两个账号及成员文档。不要把密码写进仓库，也不要发给任何聊天机器人。这次发布没有重新部署 Firestore 规则，也没有删除云端数据。
 
 ## 账号（已定）
 
@@ -8,8 +10,8 @@
 
 | 谁 | 登录时输入的账号 | 控制台里要填的邮箱 | 成员角色 | 成员文档里的显示名 |
 | --- | --- | --- | --- | --- |
-| 大伟 | `dawei` | `dawei@chuanchuanxiang.app` | `owner` | `大伟` |
-| 老板娘 | `laobanniang` | `laobanniang@chuanchuanxiang.app` | `editor` | `老板娘` |
+| 大伟 | `fixturea` | `fixturea@chuanchuanxiang.app` | `owner` | `大伟` |
+| 老板娘 | `fixtureb` | `fixtureb@chuanchuanxiang.app` | `editor` | `老板娘` |
 
 `@chuanchuanxiang.app` 不是真邮箱，收不到信。这个域名只写在 `cloud/account.cjs` 的常量 `ACCOUNT_DOMAIN` 里。登录框没有 `@` 时，网页会自动补上再交给 Firebase。如果输入里已经有 `@`，就按原样登录。
 
@@ -84,10 +86,10 @@
 ### 5. 添加两个用户（密码只在这一步由你输入）
 
 1. Authentication → Users → Add user（添加用户）。
-2. 第一个：Email 填 `dawei@chuanchuanxiang.app`，Password 由你自己设定。点 Add user。
-3. 第二个：Email 填 `laobanniang@chuanchuanxiang.app`，另设一个不同的密码。点 Add user。
-4. 在用户表里分别复制两个人的 User UID。UID 是一长串字母数字，不是邮箱，也不是 `dawei` 这两个字。
-5. 网页上大伟输入账号 `dawei` 和密码。老板娘输入 `laobanniang` 和密码。不用把 `@chuanchuanxiang.app` 打进去。
+2. 第一个：Email 填 `fixturea@chuanchuanxiang.app`，Password 由你自己设定。点 Add user。
+3. 第二个：Email 填 `fixtureb@chuanchuanxiang.app`，另设一个不同的密码。点 Add user。
+4. 在用户表里分别复制两个人的 User UID。UID 是一长串字母数字，不是邮箱，也不是 `fixturea` 这两个字。
+5. 网页上大伟输入账号 `fixturea` 和密码。老板娘输入 `fixtureb` 和密码。不用把 `@chuanchuanxiang.app` 打进去。
 6. 密码不要写进 Git，不要写进这个说明，不要贴到聊天里。
 
 这两个地址收不到邮件。不要点「发送密码重置邮件」。本人还记得当前密码时，登录后用网页里的「修改我的密码」：先填当前密码，再填至少 8 位的新密码。网页会先用当前密码重新验证，再更新密码。
@@ -104,7 +106,7 @@
 | `active` | boolean | `true` |
 | `role` | string | `owner` |
 | `name` | string | `大伟` |
-| `account` | string | `dawei` |
+| `account` | string | `fixturea` |
 
 3. 再添加一份文档。文档 ID 是老板娘的 UID。字段：
 
@@ -113,7 +115,7 @@
 | `active` | boolean | `true` |
 | `role` | string | `editor` |
 | `name` | string | `老板娘` |
-| `account` | string | `laobanniang` |
+| `account` | string | `fixtureb` |
 
 `active` 必须是布尔值 `true`，不能是文字 `"true"`。`role` 只能是 `owner` 或 `editor`。`name` 必须和上表完全一致，最长 20 个字；每次保存订单时，规则会核对此名字。`account` 只是让你在控制台里认人，网页不读取它。
 
@@ -167,8 +169,8 @@ firebase deploy --only firestore --project <你的项目ID>
 
 ## 手机验收（还没做）
 
-1. iPhone 的 Safari 用账号 `dawei` 登录，做一次真实盘货，或明确标明的隔离测试订单。完成检查后提交。记下版本号。
-2. 把链接发到 KakaoTalk。老板娘的三星手机在 KakaoTalk 里打开，用账号 `laobanniang` 登录。不要走 Google。她应能看到全部商品和库存。
+1. iPhone 的 Safari 用账号 `fixturea` 登录，做一次真实盘货，或明确标明的隔离测试订单。完成检查后提交。记下版本号。
+2. 把链接发到 KakaoTalk。老板娘的三星手机在 KakaoTalk 里打开，用账号 `fixtureb` 登录。不要走 Google。她应能看到全部商品和库存。
 3. 她改一个数量、取消一项、从 129 种里补一项，保存。iPhone 刷新后应看到同样的数量和修改记录里的「老板娘」。关掉再打开，数据还在。
 4. 她不能改库存。大伟可以改正库存；留空的库存刷新后仍然是空的，不要变成 0。
 5. 两部手机同时打开同一版本，各自修改，先后保存。后保存的一部必须提示冲突，并留下还没保存的内容。

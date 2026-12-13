@@ -10,7 +10,7 @@ let budgetWarnings=0;
 onLog(({message})=>{if(message.includes('maximum of 1000 expressions'))budgetWarnings++;});
 const env=await initializeTestEnvironment({projectId:'demo-ccx-collaboration',firestore:{rules:readFileSync('firestore.rules','utf8'),...emulatorAddress}});
 try{
-await env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'members','chef'),{role:'owner',active:true,name:'大伟',account:'dawei'});await setDoc(doc(c.firestore(),'members','boss'),{role:'editor',active:true,name:'老板娘',account:'laobanniang'});await setDoc(doc(c.firestore(),'members','paused'),{role:'editor',active:false,name:'停用'});});
+await env.withSecurityRulesDisabled(async c=>{await setDoc(doc(c.firestore(),'members','chef'),{role:'owner',active:true,name:'大伟',account:'fixturea'});await setDoc(doc(c.firestore(),'members','boss'),{role:'editor',active:true,name:'老板娘',account:'fixtureb'});await setDoc(doc(c.firestore(),'members','paused'),{role:'editor',active:false,name:'停用'});});
 const chef=env.authenticatedContext('chef').firestore(),boss=env.authenticatedContext('boss').firestore(),stranger=env.authenticatedContext('stranger').firestore(),anon=env.unauthenticatedContext().firestore(),paused=env.authenticatedContext('paused').firestore();
 const a=store(chef,'chef','sandboxOrders','大伟'),b=store(boss,'boss','sandboxOrders','老板娘');
 const p={schema:'ccx-cloud-1',date:'2026-10-19',snapshot:JSON.stringify({test:true,stock:['','0','3']}),quantities:{'test:a':5000,'test:b':0,'test:c':1000},units:{'test:a':'袋','test:b':'包','test:c':'个'}};

@@ -94,8 +94,7 @@ for(const path of paths)for(const which of path.stock?['stock','qty']:['qty']){
  test(label+'stock zero and order no-order semantics remain distinct',()=>{
   const h=setup(p,which,path);h.open();h.type('0');
   if(which==='stock')assert.equal(h.valueNow(),'0');
-  else if(path.count){assert.equal(h.valueNow(),'0');h.run('finishTyping()');assert.equal(h.valueNow(),'');}
-  else assert.equal(h.valueNow(),'');
+  else {assert.equal(h.valueNow(),'12','a selected positive value survives an accidental zero');h.type('5');assert.equal(h.valueNow(),'5');}
  });
  test(label+'closing then reopening selects the new number again',()=>{
   const h=setup(p,which,path);h.open();h.type('2');h.type('0');h.run('closePad()');h.open();h.type('7');assert.equal(h.valueNow(),'7');

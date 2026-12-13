@@ -9,4 +9,5 @@ function nextKey(raw,key,selected,numeric){
  return next.length>12||(next.split('.')[1]?.length||0)>3?null:next;
 }
 function zeroMessage(scoped){return scoped?'数量已留空':'订货写 0 不算订，留空就是不订';}
-module.exports={nextKey,zeroMessage};
+function guardZero(key,field,raw,selected){return key==='0'&&field==='qty'&&selected&&Number(raw)>0;}
+module.exports={nextKey,zeroMessage,guardZero};

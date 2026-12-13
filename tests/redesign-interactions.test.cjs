@@ -956,7 +956,7 @@ test('v86 refresh merges two offline/peer changes and resumes upload without ope
 test('shared login protects member handles and onboarding describes the shared order',()=>{
  const h=harness(true);h.run('peerEnabled=true;member=null;user=null');
  const login=h.run('moreHtml()');
- assert.doesNotMatch(login,/dawei|laobanniang|yujie|scope-adjust|scope-start/);assert.match(login,/password/);
+ assert.doesNotMatch(login,/fixturea|fixtureb|fixturec|scope-adjust|scope-start/);assert.match(login,/password/);
  const overview=h.run('countHtml()');
  assert.doesNotMatch(overview+login,/两个账号|双方当前盘货/);
 });

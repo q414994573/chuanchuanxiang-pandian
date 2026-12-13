@@ -30,6 +30,8 @@ try{
  closed.status='reviewed';closed.reviewedAt=new Date().toISOString();
  const done=await a.finalize(saved,closed);
  const original=await api.read(done.orderId);
+ const frozen=process.env.CCX_RULES==='firestore.release.rules';
+ if(frozen)await assert.rejects(a.reopen(done),e=>e.code==='permission-denied');
  assert.deepEqual(await api.sealHistory(),{orders:1,versions:1,drafts:1,heads:1,created:4});
  assert.equal((await api.sealHistory()).created,0);
  assert.deepEqual(await api.read(done.orderId),original);
@@ -42,6 +44,10 @@ try{
  await assertFails(setDoc(doc(db,'preOrders',done.orderId,'revisions','fake'),raw));
  let head=await a.newBlank(blank('long','2026-12-13'),done);
  await assertFails(setDoc(doc(db,'preHeads',head.mutationId),(await getDoc(doc(db,'sharedCounts/current'))).data()));
+ if(frozen){
+  await assert.rejects(api.finalize(done.orderId,original,'count-immutable-test','pending'),e=>e.code==='permission-denied');
+  assert.deepEqual(await api.read(done.orderId),original);
+ }
  const active=await a.read();
  const forged=doc(db,'sharedCounts/current/tracePages',active.mutationId);
  await assertFails(setDoc(forged,(await getDoc(doc(db,'sharedCounts/current'))).data()));
@@ -64,10 +70,14 @@ try{
  for(const p of final.catalog)if(Core.inScope(final,p))Core.finish(final,p.id,false);
  final.status='reviewed';final.reviewedAt=new Date().toISOString();
  const sealed=await b.finalize(head,final);
+ const prior=await api.references('2026-12-14');
+ assert.deepEqual(prior.map(r=>r.id),[sealed.orderId]);
+ assert.deepEqual(await api.references('2026-12-13'),[]);
  const history=await api.history(sealed.orderId);
  const view=await T.expand(JSON.parse(history[0].snapshot),a.readTracePage);
  assert.equal(T.events(view).length,expected.length+33);
  assert.equal((await api.sealHistory()).created,0);
  assert.equal((await getDoc(doc(db,'preOrders',sealed.orderId))).exists(),false);
+ if(frozen)assert.equal((await a.reopen(sealed)).stage,'draft');
  console.log('PASS '+expected.length+' item changes, 32 handoffs, finalization across pages, no lost or duplicated events.');
 }finally{await env.cleanup();}

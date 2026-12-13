@@ -45,14 +45,13 @@ test('both legacy history panels render authenticated data and clear it for sign
   }
 });
 
-test('private baseline restores the quantity warning on a new draft without changing its snapshot',()=>{
+test('private 10/18 archive cannot trigger a warning for a current order or change its snapshot',()=>{
   const {h}=require('./order-audit/fixture.cjs').client();
   const snapshot=h.run('order.snapshot');
   h.run("order.quantities['kr:7']=12000;archiveAmounts=null");
   assert.equal(h.run("warnings().some(p=>p.id==='kr:7')"),false);
   h.run("archiveAmounts={'kr:7':[null,120]}");
-  assert.ok(h.run("warnings().some(p=>p.id==='kr:7')"));
-  assert.equal(h.run("referenceQuantity({id:'kr:7',referenceOrder:6})"),6);
+  assert.equal(h.run("warnings().some(p=>p.id==='kr:7')"),false);
   assert.equal(h.run('order.snapshot'),snapshot);
   h.run('member=null');
   assert.equal(h.run("warnings().some(p=>p.id==='kr:7')"),false);

@@ -1,4 +1,5 @@
 'use strict';
+const labels=require('./product-labels.cjs');
 const ProductNames = require('./product-names.cjs');
 const {CATS} = require('./count-flow.cjs');
 const {createActivity} = require('./search-activity.cjs');
@@ -14,7 +15,7 @@ function fold(s){
  }
  return out;
 }
-function haystack(product,aliases){return [product?.name,product?.alias,...ProductNames.searchNames(product),...(aliases||[])].filter(Boolean).join('\n');}
+function haystack(product,aliases){return [product?.name,product?.alias,labels.small(product),...ProductNames.searchNames(product),...(aliases||[])].filter(Boolean).join('\n');}
 function matches(product,query,aliases){
  const q=norm(query);
  if(!q) return true;
@@ -35,7 +36,7 @@ const SEPARATORS=/[\s\p{P}\p{S}\p{Cf}]+/u;
 function compact(s){return String(s??'').normalize('NFKC').toLowerCase().split(SEPARATORS).join('');}
 function createIndex(products,aliasesFor=()=>[]){
  const rows=(products||[]).map(p=>{
-  const names=[p.name,p.alias,...ProductNames.searchNames(p),...(aliasesFor(p)||[])].filter(Boolean);
+  const names=[p.name,p.alias,labels.small(p),...ProductNames.searchNames(p),...(aliasesFor(p)||[])].filter(Boolean);
   const text=[...new Set(names.map(compact).filter(Boolean))];
   const initials=[...new Set(text.map(s=>compact(fold(s))))];
   return {id:p.id,text,initials};
@@ -109,14 +110,7 @@ function createIndex(products,aliasesFor=()=>[]){
   return new Set(rows.filter(r=>found.has(r.id)).map(r=>r.id));
  }};
 }
-function typoRisk(current,last){
- const cs=String(current??'').trim(),ls=String(last??'').trim();
- if(!/^\d+(?:\.\d+)?$/.test(cs)||!/^\d+(?:\.\d+)?$/.test(ls)) return false;
- const c=Number(cs),l=Number(ls);
- if(!(c>0)||!(l>0)||!Number.isFinite(c)||!Number.isFinite(l)) return false;
- if(c>=l*8||l>=c*8) return true;
- return cs===ls+'0'||ls===cs+'0';
-}
+const {typoRisk}=require('./quantity-review.cjs');
 function supplierText(date,rows){
  const parts=String(date||'').split('-');
  const head=`${Number(parts[1])}/${Number(parts[2])} 천천향 주문`;

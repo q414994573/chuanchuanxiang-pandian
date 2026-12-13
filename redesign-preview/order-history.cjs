@@ -10,10 +10,16 @@ function report(stats){
  return '已回读核对 '+stats.orders+' 张旧单、'+stats.versions+' 个订单版本、'+stats.drafts+' 份旧草稿、'+stats.heads+' 份共同单快照。新增 '+stats.created+' 份副本，原件保留。';
 }
 function archiveLabel(date){return period.legacy(date)?' · 旧单存档':'';}
-function listHtml(d){return d.date+' · '+time.update(d)+' · '+(d.orderStage==='finalized'?'已定稿':'未定稿')+archiveLabel(d.date)+' · '+d.id.slice(-6);}
+function listHtml(d){return d.date+' · '+time.update(d)+' · '+(d.orderStage==='finalized'?'已定稿':'未定稿')+archiveLabel(d.date)+' · 第 '+d.revision+' 版';}
 function heading(latest,current){
  if(!latest)return '尚未核对最近提交的订单';
  return '最近提交的订单 · '+latest.date+' · '+time.update(latest)+' · '+
   (latest.orderStage==='finalized'?'已定稿':'未定稿')+(current&&current.id!==latest.id?' · 正在查看另一份订单':'');
 }
-module.exports={period,vaultPanel,report,archiveLabel,listHtml,heading};
+function returnPanel(d,head,shared,escape){
+ const same=shared&&head?.localId===d.id&&head.stage==='draft';
+ if(shared&&!same)return '';
+ const note=same?'当前共同盘货 · '+d.date+' · '+time.update(head):'本机未提交盘货 · '+d.date+' · '+time.saved(d);
+ return '<div class="card"><p>'+escape(note)+'</p><button class="ghost" type="button" data-act="return-draft">'+(same?'返回当前共同盘货':'返回未提交盘货')+'</button></div>';
+}
+module.exports={returnPanel,period,vaultPanel,report,archiveLabel,listHtml,heading};

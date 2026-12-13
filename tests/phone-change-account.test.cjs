@@ -41,19 +41,19 @@ function phone({samsung=false,permission='default',manager=true}={}){
 }
 test('same phone changes owner after logout with a reused endpoint',async()=>{
  const {api,user,events,accounts,toggle}=phone();
- await api.session('https://fixture.invalid',user('dawei'));await toggle();
- await api.detach();assert.deepEqual(events.slice(-2),['/unsubscribe dawei','local fixture']);assert.equal(accounts.size,0);
+ await api.session('https://fixture.invalid',user('fixturea'));await toggle();
+ await api.detach();assert.deepEqual(events.slice(-2),['/unsubscribe fixturea','local fixture']);assert.equal(accounts.size,0);
  await api.session('https://fixture.invalid',user('yu'));await toggle();assert.equal(accounts.get('fixture'),'yu');
 });
 test('offline local revocation retries authenticated cleanup when the previous owner returns',async()=>{
  const {api,user,events,accounts,toggle,device}=phone(),url='https://fixture.invalid';
- await api.session(url,user('dawei'));await toggle();device.fail=true;await api.detach();assert.equal(device.sub,null);
- device.fail=false;await api.session(url,user('dawei'));assert.equal(accounts.size,0);
- assert.equal(events.filter(e=>e==='/unsubscribe dawei').length,2);
+ await api.session(url,user('fixturea'));await toggle();device.fail=true;await api.detach();assert.equal(device.sub,null);
+ device.fail=false;await api.session(url,user('fixturea'));assert.equal(accounts.size,0);
+ assert.equal(events.filter(e=>e==='/unsubscribe fixturea').length,2);
 });
 test('a direct signed-in account switch disposes of the old registration before the new user opts in',async()=>{
  const {api,user,accounts,toggle}=phone(),url='https://fixture.invalid';
- await api.session(url,user('dawei'));await toggle();await api.session(url,null);
+ await api.session(url,user('fixturea'));await toggle();await api.session(url,null);
  await api.session(url,user('yu'));assert.equal(accounts.size,0);await toggle();assert.equal(accounts.get('fixture'),'yu');
 });
 

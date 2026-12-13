@@ -1,18 +1,19 @@
-name: Candidate reliability
+name: Storefront checks and publication
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
   push:
-    branches: ['release/**']
+    branches: [main, 'release/**']
 permissions:
   contents: read
 concurrency:
-  group: candidate-${{ github.ref }}
-  cancel-in-progress: true
+  group: storefront-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +27,7 @@ jobs:
       - run: npm run release:check -- build business cloud
   mobile:
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -39,3 +41,25 @@ jobs:
       - run: npm run release:check -- ${{ matrix.engine }}
       - if: matrix.engine == 'webkit'
         run: npm run release:check -- cold
+  package:
+    needs: [checks, mobile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/site-files.cjs "$RUNNER_TEMP/storefront"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/storefront
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish

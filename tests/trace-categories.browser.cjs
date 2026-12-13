@@ -69,7 +69,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
    await page.selectOption('[aria-label="选择盘货"]','1');assert(await bar.isHidden());
    await page.evaluate(()=>late());assert.match(await body.innerText(),/首次定稿人 乙/);
    assert.doesNotMatch(await body.innerText(),/迟到的甲/);
-   assert.match(await rows.first().innerText(),/操作人未记录/);
+   assert.match(await body.innerText(),/没有保存逐项盘货轨迹/);assert.doesNotMatch(await rows.first().innerText(),/操作人未记录|0 条/);
    await page.selectOption('[aria-label="选择盘货"]','0');assert.match(await body.innerText(),/首次定稿人 迟到的甲/);
    assert.deepEqual(await page.evaluate(()=>reads),[['current',Number.MAX_SAFE_INTEGER],['old',1],['another',1]]);
    assert.deepEqual(errors,[]);await page.close();cases.push({width,pass:true});console.log('PASS',engine,browser.version(),width);

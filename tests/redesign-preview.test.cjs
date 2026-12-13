@@ -42,7 +42,7 @@ test('redesign preview stays off the production pages and only writes test order
  assert.equal(products.filter(p=>p.cat==='other').length,20);
  assert.match(js,/Flow\.stripe\(n-1\)/);
  assert.match(js,/Flow\.stripe\(i\)/);
- assert.match(css,/--band:#d4ccc4/);
+ assert.match(css,/--band:#f7f4f2/);
  assert.match(css,/\.line\.band\{background:var\(--band\)\}/);
  assert.match(css,/\.line\.on\{background:#f4b8c0\}/);
  assert.match(css,/\.order\.yellow\{background:#ffe14a\}/);

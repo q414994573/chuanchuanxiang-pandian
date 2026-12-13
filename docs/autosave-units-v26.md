@@ -6,7 +6,7 @@
 
 正式入口：https://q414994573.github.io/chuanchuanxiang-pandian/ordering/
 
-大伟（dawei / owner）与老板娘（laobanniang / editor）在此入口使用同一套 `redesign-preview/preview.js` 和 bundle；账号权限分别验证。旧根目录仍是历史兼容入口，不是新版的另一个角色页面。预览入口 `/redesign-preview/` 保留测试模式和独立草稿。
+大伟（fixturea / owner）与老板娘（fixtureb / editor）在此入口使用同一套 `redesign-preview/preview.js` 和 bundle；账号权限分别验证。旧根目录仍是历史兼容入口，不是新版的另一个角色页面。预览入口 `/redesign-preview/` 保留测试模式和独立草稿。
 
 ## 本轮修改
 

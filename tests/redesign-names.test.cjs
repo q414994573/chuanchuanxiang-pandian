@@ -63,9 +63,9 @@ test('preview retains 129 original main names, units and confirmed translations'
  assert.equal(Flow.countTitleHtml({name:'鸡精',alias:'鸡精',unit:'包'},s=>s).includes('>鸡精<'),true);
 
  const js=read('redesign-preview/preview.js');
- assert.match(js,/Flow\.countTitleHtml\(\{\.\.\.p,hideUnit:true/);
- assert.match(js,/Flow\.boldName\(p,E\)/);
- assert.match(js,/Flow\.smallName\(p\)/);
+ assert.match(js,/Entry\.labels\.title\(p,E,seen\(p.id\)\)/);
+ assert.match(js,/Entry\.labels\.name\(p,E,showProgress,done\)/);
+ assert.match(js,/Entry\.labels\.small\(p\)/);
  assert.equal(js.includes('showName'),false);
  assert.equal(js.includes('alias||p.name'),false);
  assert.match(js,/name:p\.name/);

@@ -173,17 +173,18 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   const signer=d.status!=='reviewed'?(archived&&d===record?.draft?'已保留草稿':'盘货中'):
    final?.n?'定稿人 '+esc(final.n)+' '+esc(time(final.t)):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
   const count=tab===2?'交接 '+timeline.length+' 次':tab===1?'当时操作 · '+filtered.length+' 样 · '+timeline.filter(e=>e.id).length+' 条商品记录':(person.value?'最后操作 · ':'')+'匹配 '+filtered.length+' 样';
-  const summary=`<p>${count} · 整单 ${total} 样 · ${signer} · 韩国时间 · ${stamp()}</p>${Period.legacy(d.date)?'<p>旧单存档 · 不纳入正式统计</p>':''}${visible().trace?.partial?'<p>部分早期记录未保留</p>':''}`;
+  const missingTrail=Period.legacy(d.date)&&!events(visible()).some(e=>e.id);
+  const summary=(missingTrail?'<p class="trace-note">这份旧单没有保存逐项盘货轨迹。已保存的定稿和改单记录可在「订单版本」查看。</p>':'')+`<p>${count} · 整单 ${total} 样 · ${signer} · 韩国时间 · ${stamp()}</p>${Period.legacy(d.date)?'<p>旧单存档 · 不纳入正式统计</p>':''}${visible().trace?.partial?'<p>部分早期记录未保留</p>':''}`;
   let html='';
   if(tab===1||tab===2){
    html=timeline.map(e=>e.left?hand(e):`<section>${esc(names.get(e.id))}${event(e)}</section>`).join('');
   }else for(const {p,list,value:v,flags,current,owner:last} of filtered){
    const shown=current==='未盘'&&v!=='未盘'?'未盘 · 待核对':current==='待定'?'待定':v;
-   html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${expanded===p.id}"><strong>${esc(label(p))}</strong><b>${esc(shown)}</b><span>${last?esc(last.n)+' · '+esc(last.k)+' · '+esc(time(last.t)):'操作人未记录'}</span><small>${list.length} 条 ${expanded===p.id?'⌃':'⌄'}</small></button>
+   html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${expanded===p.id}"><strong>${esc(label(p))}</strong><b>${esc(shown)}</b>${missingTrail?'':`<span>${last?esc(last.n)+' · '+esc(last.k)+' · '+esc(time(last.t)):'操作人未记录'}</span><small>${list.length} 条 ${expanded===p.id?'⌃':'⌄'}</small>`}</button>
     ${tab===3?'<p>'+flags.join(' · ')+'</p>':''}
     ${expanded===p.id?(list.map(event).join('')||'<p>没有已保存的逐项记录</p>')+`<button data-tr="history" data-id="${esc(p.id)}">商品历史 ›</button>`:''}</section>`;
   }
-  out.innerHTML=summary+(html||'<p>没有符合条件的记录</p>')+'<p>只显示已保存的操作。换人操作按保存顺序判断。</p>';
+  out.innerHTML=summary+(html||(missingTrail?'':'<p>没有符合条件的记录</p>'))+'<p>只显示已保存的操作。换人操作按保存顺序判断。</p>';
  }
  async function load(latest){
   // The date input still shows the previous order while current is offline.

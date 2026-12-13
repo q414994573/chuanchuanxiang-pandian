@@ -9,6 +9,10 @@ for(const method of ["typeOrderKey('0')",'readPlain()'])test(method+' clears a p
  h.run(`draft=undefined;buildSample('boss');sample=false;member={role:'owner'};order.orderStage='pending';
  order.quantities['kr:7']=baseQty['kr:7']=2000;openOrderKey('kr:7');globalThis.redraw=0;
  render=()=>redraw++;document.querySelector=s=>s==='input.plain'?{value:'0'}:null;`);
+ if(method.startsWith('type')){
+  h.run(method);assert.equal(h.run("order.quantities['kr:7']"),2000);
+  h.run("typeOrderKey('del');redraw=0");
+ }
  h.run(method);
  assert.equal(h.run("order.quantities['kr:7']"),0);assert.equal(h.run('editRaw'),'');
  assert.ok(h.run('dirtyCount()')>0);
@@ -39,7 +43,7 @@ test('one latest finalized result per order, shop day, product and unit, with no
 });
 test('signed out state hides handles and scope operations, even with cached content',()=>{
  const {h}=client();h.run("member=null;user=null;order=null;draft.scope=['kr'];setup84={adjust:true}");
- assert.doesNotMatch(h.run('moreHtml()'),/dawei|laobanniang|yujie|scope-adjust|scope-start|seal-old/);
+ assert.doesNotMatch(h.run('moreHtml()'),/fixturea|fixtureb|fixturec|scope-adjust|scope-start|seal-old/);
 });
 test('old order visible by date only, remains read-only even as the last shared order',async()=>{
  const {h}=client();h.run(`api.sealHistory=()=>{};shopEpoch=sessionEpoch;api.onDate=async()=>[order];
@@ -68,5 +72,8 @@ test('no partial count on missing, mismatched or cyclic pages',async()=>{
 test('release rules keep the original live predicates and include only the reviewed additions',()=>{
  const live=fs.readFileSync('firestore.release.rules','utf8'),add=fs.readFileSync('scripts/history.rules.inc','utf8');
  assert.equal(live.split(add).length,2);
- assert.equal(createHash('sha256').update(live.replace(add,'')).digest('hex'),'24c6ba6d539992c18ad7c51f5741c29a621fc3ed4c699a14b385b84e99b33dc8');
+ const guard="    && (group != 'orders' || resource.data.date >= '2026-12-13' && request.resource.data.date >= '2026-12-13')\n";
+ assert.equal(live.split(guard).length,2);
+ assert.ok(live.includes("   allow update: if permitted() && shape(request.resource.data,group)\n"+guard));
+ assert.equal(createHash('sha256').update(live.replace(add,'').replace(guard,'')).digest('hex'),'24c6ba6d539992c18ad7c51f5741c29a621fc3ed4c699a14b385b84e99b33dc8');
 });

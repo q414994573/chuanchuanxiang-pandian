@@ -120,7 +120,7 @@
       "confirmation": "first confirmation",
       "recipients": [
         "boss",
-        "dawei"
+        "fixturea"
       ]
     },
     {
@@ -128,11 +128,11 @@
       "confirmation": "reconfirmation",
       "recipients": [
         "boss",
-        "dawei"
+        "fixturea"
       ]
     },
     {
-      "actor": "dawei",
+      "actor": "fixturea",
       "confirmation": "first confirmation",
       "recipients": [
         "boss",
@@ -140,7 +140,7 @@
       ]
     },
     {
-      "actor": "dawei",
+      "actor": "fixturea",
       "confirmation": "reconfirmation",
       "recipients": [
         "boss",
@@ -151,7 +151,7 @@
       "actor": "boss",
       "confirmation": "first confirmation",
       "recipients": [
-        "dawei",
+        "fixturea",
         "yu"
       ]
     },
@@ -159,7 +159,7 @@
       "actor": "boss",
       "confirmation": "reconfirmation",
       "recipients": [
-        "dawei",
+        "fixturea",
         "yu"
       ]
     }

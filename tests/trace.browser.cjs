@@ -72,7 +72,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   assert.match(await content(),/大伟 · 首次定稿/);assert.doesNotMatch(await content(),/延迟返回/);
   assert.equal(await page.locator('[data-tr=restore]').count(),0);
   await page.click('[data-i="0"]');await page.fill('input[type=date]','2026-12-10');await page.waitForSelector('.tr-row');
-  assert.match(await content(),/操作人未记录/);
+  assert.match(await content(),/没有保存逐项盘货轨迹/);assert.doesNotMatch(await content(),/操作人未记录/);
   await page.evaluate(d=>{
    let offline=true;
    demo.onDate=async date=>{

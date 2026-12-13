@@ -1,4 +1,4 @@
-:root{--red:#bb1827;--ink:#1c1917;--muted:#534e48;--bg:#f3f0ee;--paper:#fff;--line:#e4ddd8;--tabs:58px;--safe-top:env(safe-area-inset-top,0px);--banner:calc(58px + var(--safe-top));--band:#d4ccc4}
+:root{--red:#bb1827;--ink:#1c1917;--muted:#534e48;--bg:#f3f0ee;--paper:#fff;--line:#e4ddd8;--tabs:58px;--safe-top:env(safe-area-inset-top,0px);--banner:calc(58px + var(--safe-top));--band:#f7f4f2}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Apple SD Gothic Neo",sans-serif}
 button,input{font:inherit}
@@ -244,7 +244,7 @@ body.order-search .pad{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bo
 
 /* Fixed translucent mark: above cards, below navigation; never captures input. */
 body{isolation:isolate;min-height:100vh;min-height:100dvh}
-body::before{content:"";display:block;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;width:clamp(210px,64.8vw,276px);aspect-ratio:1;background:url('../ordering/assets/overlay-relief-aligned.png') center/contain no-repeat;opacity:.12;pointer-events:none;user-select:none}
+body::before{content:"";display:block;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:0;width:clamp(210px,64.8vw,276px);aspect-ratio:1;background:url('../ordering/assets/overlay-relief-aligned.png') center/contain no-repeat;opacity:.12;pointer-events:none;user-select:none}
 #app{position:relative;z-index:1}
 body.key-open::before,body.text-mode::before,body.order-search::before{display:none}
 
@@ -417,3 +417,23 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 .count-shortcuts .action-help>summary,.search-back{min-width:44px}
 .search .clear{width:44px;height:44px}
 .find{padding-right:46px}
+
+/* Storefront controls and quantity checks */
+#ccx-install,.pair [data-act="export-share"],.pair [data-act="export-copy"]{min-height:48px;border-radius:14px;padding:10px 14px;font-size:16px;font-weight:700}
+#ccx-install{border:1px solid var(--line);background:#fff;color:var(--red)}
+#app>.latest-action,.scope-adjust{width:100%;box-sizing:border-box;margin:10px 0}
+#app>.latest-action{background:white;border:1px solid var(--line);border-radius:16px;padding:8px;gap:6px;flex-wrap:nowrap}
+.latest-action>.ghost{flex:1;min-width:0;min-height:48px}
+.latest-action>.action-help{flex:none}
+.latest-action>.action-help>summary{min-width:44px;min-height:44px}
+.count-shortcuts .pair{grid-template-columns:minmax(0,1fr);display:grid;gap:0}
+.card>.ghost:only-of-type,.card>button[data-act="peer-current"],.card>button[data-act="fixed-link"]{width:100%;min-height:46px}
+.who small,.search-hit .who small,.order .muted{font-size:13px;line-height:1.32}
+.order.dead .muted{color:#3a3531}
+.qty-review,.trace-note{background:#fff4d9;color:#573900;border:1px solid #dcc195;border-radius:12px;padding:10px 12px;margin:8px 0}
+.qty-review summary{font-weight:700;cursor:pointer;min-height:32px;line-height:32px}
+.review-line{padding:7px 0;line-height:1.4;overflow-wrap:anywhere}
+.qty-risk{font-size:14px;color:#8a230f;font-weight:700;margin:3px 0}
+@media(max-height:700px){.line{padding-block:5px}.order{padding-block:6px}}
+ccx-phone-settings .card>button,.card>.latest-action>button,.scope-adjust{min-height:48px;width:100%}
+ccx-phone-settings .card>button+button{margin-top:8px}

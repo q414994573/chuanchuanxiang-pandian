@@ -6,19 +6,19 @@
     if (matchMedia('(display-mode: standalone)').matches) return;
     event.preventDefault();
     installPrompt = event;
-    button.hidden = false;
+    window.ccxInstallAvailable = true;button.hidden = false;
   });
   button.addEventListener('click', async () => {
     const prompt = installPrompt;
     if (!prompt) return;
     installPrompt = null;
-    button.hidden = true;
+    window.ccxInstallAvailable = false;button.hidden = true;
     try { await prompt.prompt(); }
     catch { /* The browser can withdraw its installation prompt. */ }
   });
   window.addEventListener('appinstalled', () => {
     installPrompt = null;
-    button.hidden = true;
+    window.ccxInstallAvailable = false;button.hidden = true;
   });
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./phone-service.js').catch(() => {});

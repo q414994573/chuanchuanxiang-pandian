@@ -1,6 +1,7 @@
 import {sealHistory} from './history-vault.js';
 import {doc,collection,getDocFromServer,getDocsFromServer,query,orderBy,limit,startAfter,where,runTransaction,serverTimestamp} from 'firebase/firestore';
 import Core from './core.cjs';
+import Period from '../redesign-preview/period.cjs';
 // Canonical ID-sorted thousandths sequence keeps rules validation bounded for 129 products.
 const encode=q=>Object.keys(q).sort().map(k=>String(q[k])).join(',');
 const encodeStock=(values,ids)=>{if(!values||typeof values!=='object'||Object.keys(values).some(id=>!ids.includes(id)))throw Error('库存商品编号不正确');return ids.map(id=>{const v=values[id];if(v===undefined)return '~';if(typeof v!=='string'||v.length>40||! /^(?:\d+(?:\.\d{1,3})?)?$/.test(v))throw Error('库存须留空或填写数字');return v;}).join(',');};
@@ -47,6 +48,14 @@ export function store(db,uid,group='orders',actorName=''){
   });return read(id);
  }
  // Stable submission ordering: editing yesterday's order must not make it today's latest.
+ // A bounded, single-field query. Read original orders only, never their revisions or archive copies.
+ async function references(day){
+  if(group!=='orders'||!Period.official(day)||day===Period.start)return [];
+  online(true);
+  const q=query(collection(db,group),where('date','>=',Period.start),where('date','<',day),orderBy('date','desc'),limit(30));
+  const s=await getDocsFromServer(q);
+  return s.docs.map(x=>({id:x.id,...decode(x.data())}));
+ }
  async function listPage(cursor=null){
   online(true);const constraints=[orderBy('createdAt','desc'),limit(30)];if(cursor)constraints.push(startAfter(cursor));
   const s=await getDocsFromServer(query(collection(db,group),...constraints));
@@ -57,5 +66,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
+ return {references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
 }

@@ -245,11 +245,11 @@ function assertCompactOrder(g,width){
        const nextId=await buttons.nth(1).getAttribute('data-id');await buttons.first().click();const input=page.locator('[data-amend-qty]');
        const press=async str=>{for(const k of str)await page.locator('.pad [data-key="'+k+'"]').click();};
        const save=page.locator('[data-act=amend-save]'),close=page.locator('[data-act=amend-close]'),copy=page.locator('[data-act=copy]');
-       if(scenario==='decimal-repaint'){await press('1.0');assert.equal(await input.inputValue(),'1.0');await page.evaluate(()=>window.__ccx.paint());await press('5');assert.equal(await input.inputValue(),'1.05');await close.click();await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),1050);}
+       if(scenario==='decimal-repaint'){await press('1.0');assert.equal(await input.inputValue(),'1.0');await page.evaluate(()=>window.__ccx.paint());await press('5');assert.equal(await input.inputValue(),'1.05');await close.click();await save.click();await acceptQuantityCheck(page);assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),1050);}
        if(scenario==='invalid'){await press('2.1234');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}
-       if(scenario==='skip-reedit'){await page.locator('[data-act=amend-zero]').click();await press('3');assert.equal(await input.inputValue(),'3');await close.click();await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
-       if(scenario==='offline-edit'){await context.setOffline(true);try{await press('3');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}finally{await context.setOffline(false);}await save.click();assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
-       if(scenario==='identity-switch'){await press('2');await settle(page);await page.locator('[data-act=amend-open][data-id="'+nextId+'"]').tap();await page.locator('[data-amend-qty="'+nextId+'"]').waitFor({state:'visible'});await press('4');await close.click();assert.match(await save.innerText(),/2 项/);await save.click();assert.deepEqual(await page.evaluate(ids=>ids.map(id=>window.__ccx.state().order.quantities[id]),[id,nextId]),[2000,4000]);}
+       if(scenario==='skip-reedit'){await page.locator('[data-act=amend-zero]').click();await press('3');assert.equal(await input.inputValue(),'3');await close.click();await save.click();await acceptQuantityCheck(page);assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
+       if(scenario==='offline-edit'){await context.setOffline(true);try{await press('3');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}finally{await context.setOffline(false);}await save.click();await acceptQuantityCheck(page);assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
+       if(scenario==='identity-switch'){await press('2');await settle(page);await page.locator('[data-act=amend-open][data-id="'+nextId+'"]').tap();await page.locator('[data-amend-qty="'+nextId+'"]').waitFor({state:'visible'});await press('4');await close.click();assert.match(await save.innerText(),/2 项/);await save.click();await acceptQuantityCheck(page);assert.deepEqual(await page.evaluate(ids=>ids.map(id=>window.__ccx.state().order.quantities[id]),[id,nextId]),[2000,4000]);}
        if(scenario==='cross-row-drag'){
         const thirdId=await buttons.nth(1).getAttribute('data-id'); // The open first row is now an input.
         assert.notEqual(thirdId,nextId);
@@ -262,7 +262,7 @@ function assertCompactOrder(g,width){
         await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:4});await page.mouse.up();
         assert.equal(await page.locator('[data-amend-qty="'+nextId+'"],[data-amend-qty="'+thirdId+'"]').count(),0);
         if(await close.isVisible())await close.click();
-        assert.match(await save.innerText(),/1 项/);await save.click();
+        assert.match(await save.innerText(),/1 项/);await save.click();await acceptQuantityCheck(page);
         const amounts=await page.evaluate(ids=>ids.map(key=>window.__ccx.state().order.quantities[key]),[id,nextId,thirdId]);
         assert.deepEqual(amounts,[2000,1000,1000]);
        }
@@ -348,9 +348,9 @@ function assertCompactOrder(g,width){
       assert.equal(await page.locator('#find').inputValue(),'鸡精');
       assert.match(await action('amend-save').textContent(),/2 项/);
       await action('amend-close').click();
-      await page.evaluate(()=>window.__ccx.failNext=true);await action('amend-save').click();
+      await page.evaluate(()=>window.__ccx.failNext=true);await action('amend-save').click();await acceptQuantityCheck(page);
       assert.match(await action('amend-save').textContent(),/重试/);
-      await action('amend-save').click();
+      await action('amend-save').click();await acceptQuantityCheck(page);
       if(await action('cancel-find').count())await action('cancel-find').click();
       await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await action('copy').click();
       assert.match(await page.evaluate(()=>window.__ccx.copied.at(-1)),/鸡精 4\.5箱/);
@@ -414,3 +414,11 @@ function assertCompactOrder(g,width){
  console.log(JSON.stringify({engine:report.engine,browserVersion:report.browserVersion,baseline,passed:report.passed,failed:report.failed,errors:report.errors,cases:report.cases.map(({name,pass,error})=>({name,pass,error}))},null,2));
  if(!baseline&&(report.failed||report.errors.length))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+async function acceptQuantityCheck(page){
+ const panel=page.locator('dialog.ccx-sheet[open]');
+ if(await panel.count()){
+  const button=panel.getByRole('button',{name:'核对后保存'});
+  if(await button.count())await button.click();
+ }
+}

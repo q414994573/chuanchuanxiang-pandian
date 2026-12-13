@@ -36,7 +36,7 @@ try{
   assert.equal(db.prepare("SELECT value FROM state WHERE name='archive-error'").get(),undefined);
   assert.equal(db.prepare("SELECT MAX(revision) AS rev FROM verified_counts").get().rev,head.revision);
  };
- const accounts={yu:'于姐',dawei:'大伟',boss:'老板娘'}, stores={},orderStores={};
+ const accounts={yu:'于姐',fixturea:'大伟',boss:'老板娘'}, stores={},orderStores={};
  for(const [uid,name] of Object.entries(accounts)){
   await app.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'members',uid),{role:'editor',name,active:true}));
   const client=app.authenticatedContext(uid).firestore();stores[uid]=sharedCountStore(client,uid,name,Core,source,false,async data=>{
