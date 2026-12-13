@@ -376,3 +376,9 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 .ccx-trace .tr-categories button{flex:1 1 0;min-width:0;padding:5px 0;border-radius:10px;background:white;font-size:clamp(14px,3.8vw,16px);line-height:1.25;font-weight:600}
 .ccx-trace .tr-categories button:is([aria-pressed=true],:active){background:#fdecef;color:var(--red);box-shadow:inset 0 0 0 1px currentColor}
 .ccx-trace .tr-categories small{display:block;font-size:13px;font-variant-numeric:tabular-nums;margin-top:1px}
+
+/* Keep an update time together when the business day and save day differ. */
+.shop-order-date{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;font-size:clamp(14px,3.7vw,16px);line-height:1.45}
+.shop-order-date>span{max-width:100%;word-break:keep-all}
+.cloud-version>p:empty{display:none}
+.head-time,.ccx-trace [data-tr-time]{white-space:nowrap;font-variant-numeric:tabular-nums}

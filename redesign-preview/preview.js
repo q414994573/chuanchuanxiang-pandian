@@ -122,6 +122,30 @@ function readableDay(day){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return '日期未核实';
  const [y,m,d]=day.split('-');return y+'年'+Number(m)+'月'+Number(d)+'日（周'+'日一二三四五六'[new Date(day+'T12:00:00Z').getUTCDay()]+'）';
 }
+const Time=Shared.displayTime;
+function recordDate(r){return (r.date||r.draft?.date||'日期未记录')+' · '+Time.update(r);}
+function draftDate(d){return d.date+' · '+Time.saved(d);}
+function headTime(r){return r.updatedAt===null?'更新时间同步中':Time.update(r);}
+function headTimeHtml(r){
+ return '<span class="head-time" data-head-time="'+E(r.localId)+'" data-day="'+E(r.date||r.draft?.date)+'">'+E(headTime(r))+'</span>';
+}
+// A transaction can resolve before OR after the server snapshot for the same
+// mutation. Do not lose the known timestamp, or borrow one from another save.
+function timedHead(next){
+ if(next?.updatedAt===null&&peerLatest?.updatedAt&&next.mutationId&&next.mutationId===peerLatest.mutationId&&
+    next.localId===peerLatest.localId&&next.revision===peerLatest.revision)return {...next,updatedAt:peerLatest.updatedAt};
+ return next;
+}
+function showHeadTime(r){
+ if(!r)return;
+ if(r.updatedAt&&peerBase&&r.localId===peerBase.localId&&r.revision===peerBase.revision&&r.mutationId===peerBase.mutationId){
+  const el=document.querySelector('[data-backup-status] > span');
+  if(el)el.textContent=backupMessage();
+ }
+ document.querySelectorAll('[data-head-time]').forEach(el=>{
+  if(el.dataset.headTime===r.localId&&el.dataset.day===(r.date||r.draft?.date))el.textContent=headTime(r);
+ });
+}
 const overnightGrace=3*3600000;
 function verifiedDay(shift=0){
  if(!clockAnchor||clockAnchor.epoch!==sessionEpoch)return '';
@@ -137,8 +161,8 @@ function finalizeBlock(){
  if(!shopLive())return '';
  const day=verifiedDay();
  if(!day)return '正在核对韩国日期，请稍后确认整单';
- if(draft?.date!==day&&!verifiedDay(overnightGrace))return '正在核对韩国凌晨 3 点的交界时间，请稍后确认整单';
- if(!eligibleShopDate(draft?.date,day))return readableDay(draft?.date)+'的盘货已超出定稿时段。请在「更多」新建本次盘货，原草稿会保留。';
+ if(draft?.date!==day&&!verifiedDay(overnightGrace))return '正在核对韩国时间 03:00 的交界时间，请稍后确认整单';
+ if(!eligibleShopDate(draft?.date,day))return readableDay(draft?.date)+'的盘货已超出定稿时段。请在「更多」新建本次盘货，原草稿会保留。'+(peerLatest&&peerLatest.localId===draft?.id?headTime(peerLatest):Time.saved(draft));
  return '';
 }
 async function firestoreClock(signal){
@@ -242,7 +266,7 @@ function subscribeTrace(listener){
 }
 function peerReceive(record,force=false){
  if(record&&peerLatest&&record.revision<peerLatest.revision)return;
- peerLatest=record;traceRefresh?.(record);if(!record&&shopLive()){preparedExport=null;updateSupplierNetworkNotes();return;}if(!record||peerFlight||peerRestoreFlight||cloudConflict&&!peerBase)return;
+ record=timedHead(record);peerLatest=record;showHeadTime(record);traceRefresh?.(record);if(!record&&shopLive()){preparedExport=null;updateSupplierNetworkNotes();return;}if(!record||peerFlight||peerRestoreFlight||cloudConflict&&!peerBase)return;
  const pinned=entryOrderId();
  if(pinned&&pinned!==record.orderId&&order?.id===pinned){
   peerViewing=false;
@@ -278,7 +302,7 @@ function peerReceive(record,force=false){
   }
   if(next.scope&&!Core().validate(next,source))throw Shared.failure('盘货范围与另一部手机的输入冲突，本机修改已保留');
   if(next.scope&&next.catalog[pos]&&!Core().inScope(next,next.catalog[pos])){keypad=false;textMode=false;entered=null;editId=null;editRaw=null;clearKeySelection();pos=next.catalog.findIndex(p=>Core().inScope(next,p));field='qty';}
-  draft=C.clone(next);peerBase=record;peerConflict='';cloudConflict=false;cloudReady=true;cloudAt=record.updatedAt?.toMillis?.()||Date.now();
+  draft=C.clone(next);peerBase=record;peerConflict='';cloudConflict=false;cloudReady=true;cloudAt=Time.millis(record.updatedAt)||Date.now();
   if(record.stage==='draft')StockRepair.applyBlank(draft);
   cloudPending=peerDirty();cloudPhase=cloudPending?'waiting':'saved';
   if(record.stage==='draft'){
@@ -343,11 +367,11 @@ async function readNotifiedRevision(tag){
     const after=change.after?C.textQuantity(change.after)+change.unit:'取消';
     return names.get(change.id)+'　'+before+' → '+after;
    });
-  return [data.date+' · 本次改单（只读）',data.updatedByName+' · 第 '+data.revision+' 版 · 共 '+lines.length+' 项','',...lines].join('\n');
+  return [data.date+' · 本次改单（只读） · '+Time.update(data),data.updatedByName+' · 第 '+data.revision+' 版 · 共 '+lines.length+' 项','',...lines].join('\n');
  }
  const rows=products.filter(p=>data.quantities[p.id]>0).map(p=>C.displayName(p)+' '+C.textQuantity(data.quantities[p.id])+data.units[p.id]);
  const label=peerLatest?.orderId===id&&peerLatest?.mutationId===mutation?'定稿记录':'历史定稿记录';
- return [data.date+' · '+label+'（只读）',[data.updatedByName,'第 '+data.revision+' 版'].filter(Boolean).join(' · '),'',...(rows.length?rows:['本单未订商品'])].join('\n');
+ return [data.date+' · '+label+'（只读） · '+Time.update(data),[data.updatedByName,'第 '+data.revision+' 版'].filter(Boolean).join(' · '),'',...(rows.length?rows:['本单未订商品'])].join('\n');
 }
 async function openSharedSession(authEpoch){
       // Private cloud backups are read only on explicit request from History.
@@ -384,11 +408,11 @@ async function peerSave(){
  const epoch=sessionEpoch,base=peerBase,sent=C.clone(draft);cloudPhase='saving';paintBackupStatus();
  const task=(async()=>{
   try{
-   const latest=await peerApi.save(base,sent);if(epoch!==sessionEpoch)return;
+   const latest=timedHead(await peerApi.save(base,sent));if(epoch!==sessionEpoch)return;
    if(latest.stage!=='draft'||latest.localId!==base.localId)throw Shared.failure('保存期间盘货已定稿或已更换，请保留本机内容并核对');
    const later=C.clone(draft);
-   draft=Shared.merge(sent,later,latest.draft);peerBase=latest;if(!peerLatest||peerLatest.revision<=latest.revision){peerLatest=latest;traceRefresh?.(latest);}
-   cloudPending=peerDirty();cloudPhase=cloudPending?'waiting':'saved';cloudAt=latest.updatedAt?.toMillis?.()||Date.now();retryDelay=5000;saveLocalEnvelope();checkpoint(latest);
+   draft=Shared.merge(sent,later,latest.draft);peerBase=latest;if(!peerLatest||peerLatest.revision<=latest.revision){peerLatest=latest;showHeadTime(latest);traceRefresh?.(latest);}
+   cloudPending=peerDirty();cloudPhase=cloudPending?'waiting':'saved';cloudAt=Time.millis(latest.updatedAt)||Date.now();retryDelay=5000;saveLocalEnvelope();checkpoint(latest);
    // A save response can merge newer values even when watch delivered first.
    // The equal-revision watch is then ignored, so refresh the visible draft here.
    // Keep a native text editor intact; leaving it already renders the merged draft.
@@ -421,7 +445,7 @@ async function peerFinalize(){
  if(!peerApi?.amend&&!confirm('确认这份盘货已核对完成？定稿后即可复制、分享订货文字。'))return;
  const afterSave=finalizeBlock();if(afterSave)throw Error(afterSave);
  busy=true;
- try{const result=await client.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;window.ccxPhone?.finalized?.(result.orderId,result.mutationId);peerReceive(result);screen='order';toast('已定稿 · '+readableDay(reviewed.date));}
+ try{const result=await client.finalize(peerBase,reviewed);if(epoch!==sessionEpoch)return;window.ccxPhone?.finalized?.(result.orderId,result.mutationId);peerReceive(result);screen='order';toast('已定稿 · '+readableDay(reviewed.date)+' · '+Time.show(timedHead(result)?.updatedAt||reviewed.reviewedAt,reviewed.date));}
  finally{busy=false;render();}
 }
 async function peerOpenCurrent(){
@@ -524,16 +548,16 @@ function toolSection(id,title,content){return `<details class="card" data-more-s
 
 const testOrders=records=>Entry.orders(records,MODE.test);
 function fixedEntryUrl(){const url=new URL(location.href);url.searchParams.delete('order');url.searchParams.delete('sample');return url.href;}
-function latestText(){return latestOrder?`订单库最近一单：${latestOrder.date} 已提交 · ${latestOrder.orderStage==='finalized'?'已定稿':'未定稿'}${order&&order.id!==latestOrder.id?' · 有另一份最新订单':''}`:'尚未检查订单库的最近一单';}
+function latestText(){return latestOrder?`订单库最近一单：${recordDate(latestOrder)} · 已提交 · ${latestOrder.orderStage==='finalized'?'已定稿':'未定稿'}${order&&order.id!==latestOrder.id?' · 有另一份最新订单':''}`:'尚未检查订单库的最近一单';}
 function entryHtml(){
  if(!member||sample)return '';
- if(peerEnabled)return `<p>当前共同盘货 · ${peerLatest?E(readableDay(peerLatest.date||peerLatest.draft?.date))+(peerLatest.stage==='draft'?' · 草稿':' · 已定稿'):'尚未读取'}</p><button class="ghost" data-act="peer-current">打开当前共同盘货</button>`+legacyEntryHtml();
+ if(peerEnabled)return `<p>当前共同盘货 · ${peerLatest?E(readableDay(peerLatest.date||peerLatest.draft?.date))+(peerLatest.stage==='draft'?' · 草稿':' · 已定稿')+' · '+headTimeHtml(peerLatest):'尚未读取'}</p><button class="ghost" data-act="peer-current">打开当前共同盘货</button>`+legacyEntryHtml();
  return legacyEntryHtml();
 }
 function legacyEntryHtml(){
  return `<div class="card" data-order-entry><strong data-latest-title>${E(latestText())}</strong><p class="muted" data-latest-note>${E(latestMessage)}</p><details><summary>最新订单、日期查找与固定入口</summary><div class="latest-action"><button class="ghost" data-act="latest-order">查看最新订单</button><details class="action-help"><summary aria-label="查看最新订单的说明">ⓘ</summary><p>打开最近提交的订单，并进入“订单”页面。若当前有未保存的修改，会先提醒保存。</p></details></div><button class="ghost" data-act="fixed-link">复制固定入口</button><label>订单日期<input id="orderDate" type="date" value="${E(directoryDate)}"></label><div class="pair"><button class="ghost" data-act="find-date">查找</button><button class="ghost" data-act="all-orders">查看全部日期</button></div><div data-order-list>${directoryHtml()}</div></details></div>`;
 }
-function directoryHtml(){return `<p class="muted">${E(directoryMessage)}</p>`+directoryRecords.map(d=>`<button class="ghost" style="width:100%;margin-top:8px" data-act="open-cloud" data-id="${E(d.id)}">${E(d.date)} · ${d.orderStage==='finalized'?'已定稿':'未定稿'} · ${E(d.id.slice(-6))}</button>`).join('')+(directoryMore?'<button class="ghost" data-act="older-orders">加载更早订单</button>':'');}
+function directoryHtml(){return `<p class="muted">${E(directoryMessage)}</p>`+directoryRecords.map(d=>`<button class="ghost" style="width:100%;margin-top:8px" data-act="open-cloud" data-id="${E(d.id)}">${E(recordDate(d))} · ${d.orderStage==='finalized'?'已定稿':'未定稿'} · ${E(d.id.slice(-6))}</button>`).join('')+(directoryMore?'<button class="ghost" data-act="older-orders">加载更早订单</button>':'');}
 function paintEntry(){document.querySelectorAll('[data-latest-title]').forEach(el=>{el.textContent=latestText();});document.querySelectorAll('[data-latest-note]').forEach(el=>{el.textContent=latestMessage;});}
 function paintDirectory(){document.querySelectorAll('[data-order-list]').forEach(el=>{el.innerHTML=directoryHtml();});}
 async function checkLatest(){
@@ -567,7 +591,7 @@ function defaults84(date){const day=new Date(date+'T12:00:00Z').getUTCDay();retu
 function categories84(){const scope=scopeOf();return scope?CATS.filter(c=>scope.includes(c[0])):CATS;}
 function setupHtml84(){const f=setup84;if(!f)return '';const n=source.products.filter(p=>f.scope.includes(Flow.catOf(p))).length;return '<section class="card"><h2>'+ (f.adjust?'调整本单范围':'新建盘货')+'</h2><label>盘货日期<input id="scope-date" type="date" value="'+E(f.date)+'" '+(f.adjust?'disabled':'')+'></label><fieldset><legend>本次盘哪些货？</legend>'+CATS.map(([v,,name])=>'<label><input type="checkbox" data-scope-cat="'+v+'" '+(f.scope.includes(v)?'checked':'')+'> '+name+'</label>').join('')+'</fieldset><button data-act="scope-start" class="primary" '+(!n?'disabled':'')+'>'+(f.adjust?'保存范围':'开始盘货')+' · '+n+' 项</button><button data-act="scope-cancel">取消</button></section>';}
 document.body.addEventListener('change',e=>{if(!setup84)return;if(e.target.id==='scope-date'){interactionFeedback.play(e);setup84.date=e.target.value;if(!setup84.manual)setup84.scope=defaults84(setup84.date);render();}else if(e.target.dataset.scopeCat){interactionFeedback.play(e);setup84.manual=true;setup84.scope=CATS.filter(c=>c[0]===e.target.dataset.scopeCat?e.target.checked:setup84.scope.includes(c[0])).map(c=>c[0]);render();}});
-function backupList84(){try{return Object.keys(localStorage).filter(k=>k.startsWith(KEY+':before-shared:')).sort().reverse().map(k=>'<button data-act="scope-backup" data-key="'+E(k)+'">下载保留副本 · '+E(new Date(Number(k.split(':').pop())).toLocaleString())+'</button>').join('');}catch{return '';}}
+function backupList84(){try{return Object.keys(localStorage).filter(k=>k.startsWith(KEY+':before-shared:')).sort().reverse().map(k=>'<button data-act="scope-backup" data-key="'+E(k)+'">下载保留副本 · '+E(Time.show(Number(k.split(':').pop())))+'</button>').join('');}catch{return '';}}
 function catalog(){return rawCatalog().filter(p=>!scopeOf()||scopeOf().includes(Flow.catOf(p))).map(p=>p.id==='kr:59'?{...p,name:'고추장(1kg)'}:p);}
 function rawCatalog(){if(order)return JSON.parse(order.snapshot).catalog;if(draft)return draft.catalog;return source.products.map(p=>({id:p.id,name:p.name,alias:p.alias||'',cat:p.cat,category:p.category,hasStock:!!p.hasStock,unit:p.unit||'',referenceStock:p.stock,referenceOrder:p.order}));}
 function matchesSearch(p){
@@ -673,9 +697,10 @@ function backupMessage(){
  if(cloudPhase==='saving')return '本机已保存 · 正在备份云端';
  if(cloudPhase==='failed')return '本机已保存 · 云端备份失败，将重试';
  if(cloudPending||!cloudReady)return '本机已保存 · 等待备份云端';
- return '本机已保存 · 云端已备份'+(cloudAt?' '+new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(cloudAt)):'');
+ const at=peerEnabled&&peerLatest&&draft?.id===peerLatest.localId?peerLatest.updatedAt:cloudAt;
+ return '本机已保存 · 云端已备份'+(at?' '+Time.show(at,draft?.date):'');
 }
-function countSummary86(d){if(!d)return '尚未读取';const rows=d.catalog.filter(p=>Core().inScope(d,p));return d.date+' · '+rows.length+' 种 · 已盘 '+rows.filter(p=>checkedItem(d,p.id)).length+' 种';}
+function countSummary86(d,record){if(!d)return '尚未读取';const rows=d.catalog.filter(p=>Core().inScope(d,p));return (record?recordDate(record):draftDate(d))+' · '+rows.length+' 种 · 已盘 '+rows.filter(p=>checkedItem(d,p.id)).length+' 种';}
 async function privateHistory86(){
  if(!user||member?.role!=='owner'||!db||sample)throw Error('只有负责人可读取自己的私人草稿');
  const epoch=sessionEpoch,uid=user.uid;
@@ -686,7 +711,7 @@ async function privateHistory86(){
  const url=URL.createObjectURL(new Blob([JSON.stringify({...body,pos:snap.data().pos,field:snap.data().field})],{type:'application/json'}));
  const a=document.createElement('a');a.download='私人旧草稿-'+body.draft.date+'.json';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function backupStatusHtml(){if(!sample&&!order&&peerEnabled&&cloudConflict&&canCount())return `<div class="backup-status" data-backup-status role="status">本机 · ${E(countSummary86(draft))}<br>云端 · ${E(countSummary86(peerLatest?.draft))}<br>切换前会保留本机副本。<button data-act="resolve-cells">逐项核对冲突</button><button data-act="peer-remote">打开${E(peerLatest?.date||peerLatest?.draft?.date||'云端')}的共同盘货</button></div>`;
+function backupStatusHtml(){if(!sample&&!order&&peerEnabled&&cloudConflict&&canCount())return `<div class="backup-status" data-backup-status role="status">本机 · ${E(countSummary86(draft))}<br>云端 · ${E(countSummary86(peerLatest?.draft,peerLatest))}<br>切换前会保留本机副本。<button data-act="resolve-cells">逐项核对冲突</button><button data-act="peer-remote">打开${E(peerLatest?.date||peerLatest?.draft?.date||'云端')}的共同盘货${peerLatest?' · '+headTimeHtml(peerLatest):''}</button></div>`;
  if(sample||order||!canCount())return '';
  const trouble=localSaveFailed||cloudConflict||cloudPhase==='failed';
  return `<div class="backup-status" data-backup-status role="status"><span>${E(backupMessage())}</span>${trouble?'<button type="button" data-act="backup-retry">重试</button><button type="button" data-act="backup-export">下载本机备份</button>':''}${cloudConflict&&peerEnabled?'<button type="button" data-act="peer-remote">保留本机副本并读取云端</button>':cloudConflict?'<button type="button" data-act="backup-local">用本机这份备份</button><button type="button" data-act="backup-remote">读取云端草稿</button>':''}</div>`;
@@ -707,7 +732,7 @@ function downloadOrderBackup(){
  toast('已生成备份，请保存文件；恢复时会创建独立盘货');
 }
 function legacyImportHtml(){
- try{const rows=Entry.legacyDrafts(localStorage,source);return `<div class="card"><h2>旧版记录</h2><p>旧入口和原记录继续保留。选择后恢复为独立盘货，需重新检查；已经提交的订单可直接按日期查询。</p><a href="../">打开旧版入口</a>${rows.length?`<select id="legacyDraft" aria-label="旧版本机盘货">${rows.map(r=>`<option value="${E(r.key)}">${E(r.draft.date)} · ${E(r.draft.id.slice(-8))}</option>`).join('')}</select><button class="ghost" data-act="legacy-import">载入所选旧版盘货</button>`:'<p>这个浏览器没有找到旧版本机记录。其他手机的记录请先在旧版导出备份，再到这里恢复。</p>'}</div>`;}catch(e){return '<p>旧版本机记录暂时读不到，请在旧版导出备份后恢复。</p>';}
+ try{const rows=Entry.legacyDrafts(localStorage,source);return `<div class="card"><h2>旧版记录</h2><p>旧入口和原记录继续保留。选择后恢复为独立盘货，需重新检查；已经提交的订单可直接按日期查询。</p><a href="../">打开旧版入口</a>${rows.length?`<select id="legacyDraft" aria-label="旧版本机盘货">${rows.map(r=>`<option value="${E(r.key)}">${E(draftDate(r.draft))} · ${E(r.draft.id.slice(-8))}</option>`).join('')}</select><button class="ghost" data-act="legacy-import">载入所选旧版盘货</button>`:'<p>这个浏览器没有找到旧版本机记录。其他手机的记录请先在旧版导出备份，再到这里恢复。</p>'}</div>`;}catch(e){return '<p>旧版本机记录暂时读不到，请在旧版导出备份后恢复。</p>';}
 }
 async function importLegacy(){
  if(!PRODUCTION||!(peerEnabled?canCount():member?.role==='owner'))throw Error('请在正式入口登录授权账号后操作');
@@ -734,7 +759,7 @@ async function restoreBackupFile(file){
   const token=peerLocalToken(),flight={epoch};peerRestoreFlight=flight;
   try{
    const result=await peerApi.start(candidate,peerLatest?.localId);if(epoch!==sessionEpoch)return;
-   if(!peerLatest||result.revision>=peerLatest.revision)peerLatest=result;
+   if(!peerLatest||result.revision>=peerLatest.revision)peerLatest=timedHead(result);
    if(token!==peerLocalToken())throw Error('恢复期间有新输入，已保留，请备份并核对当前盘货');
    peerRestoreFlight=null;peerViewing=true;peerBase=null;order=null;peerReceive(peerLatest);render();
    toast(peerLatest.localId===candidate.id?'备份已恢复为新的共同盘货':'对方已开始共同盘货，已打开；导入的备份副本仍保留');
@@ -967,7 +992,7 @@ function exportPanel(){
  if(p.kind==='supplier'&&(dispatchBlock()||wakeGate()||supplierOrderSuperseded()||p.cat!==orderCat||p.signature!==exportSignature()))return '';
  const note=p.kind==='link'?'这是订单链接，可以发送给另一位已授权成员。':'这是当前已确认的定稿订单文字。';
  const category=p.kind==='supplier'?` · ${E(Flow.NAMES[p.cat])}`:'';
- return `<div class="card" role="region" aria-label="订货文字预览"><strong>${E(order.date)}${category} · 第 ${p.revision} 版 · ${p.kind==='link'?'已提交，链接已准备好':'已定稿'}</strong><p>${note}复制、分享不会自动发送给供货商。${p.kind==='supplier'?`<span data-supplier-preview-network>${supplierPreviewNetworkNote()}</span>`:''}</p><textarea readonly ${p.kind==='supplier'&&amendLocked()?'hidden disabled':''} aria-label="待发送订货文字" style="width:100%;min-height:160px;box-sizing:border-box">${E(p.text)}</textarea><div class="pair"><button data-act="export-copy" ${p.kind==='supplier'&&amendLocked()?'disabled':''}>复制这份文字</button><button data-act="export-share" ${p.kind==='supplier'&&amendLocked()?'disabled':''}>分享这份文字</button></div><button class="ghost" data-act="export-close">收起</button></div>`;
+ return `<div class="card" role="region" aria-label="订货文字预览"><strong>${E(recordDate(order))}${category} · 第 ${p.revision} 版 · ${p.kind==='link'?'已提交，链接已准备好':'已定稿'}</strong><p>${note}复制、分享不会自动发送给供货商。${p.kind==='supplier'?`<span data-supplier-preview-network>${supplierPreviewNetworkNote()}</span>`:''}</p><textarea readonly ${p.kind==='supplier'&&amendLocked()?'hidden disabled':''} aria-label="待发送订货文字" style="width:100%;min-height:160px;box-sizing:border-box">${E(p.text)}</textarea><div class="pair"><button data-act="export-copy" ${p.kind==='supplier'&&amendLocked()?'disabled':''}>复制这份文字</button><button data-act="export-share" ${p.kind==='supplier'&&amendLocked()?'disabled':''}>分享这份文字</button></div><button class="ghost" data-act="export-close">收起</button></div>`;
 }
 function exportSignature(){
  return JSON.stringify([order?.id,order?.revision,order?.orderStage,order?.quantities,order?.units,order?.stockEdits,order?.stockUnits,order?.snapshot]);
@@ -1040,8 +1065,11 @@ function dispatchBlock(){
  if(!peerLatest.mutationId||peerLatest.mutationId!==order.mutationId||peerLatest.date!==order.date)return '正在核对当前定稿的版本，载入后才能复制或分享。';
  if(detailNeedsRetry())return '这份定稿的商品、数量或单位不完整，不能复制或分享。请重新读取并核对。';
  const day=verifiedDay();if(!day)return clockErr?'无法核实韩国今天的日期。只能查看，请联网重试。':'正在核对韩国日期，暂不能复制或分享。';
- if(order.date!==day&&!verifiedDay(overnightGrace))return '正在核对韩国凌晨 3 点的交界时间，请稍后复制或分享。';
- if(!eligibleShopDate(order.date,day))return '韩国今天是'+readableDay(day)+'，这张订单是'+readableDay(order.date)+'。不是当天定稿单，仅在次日凌晨 3 点前且仍为当前单时可发送。';
+ if(order.date!==day&&!verifiedDay(overnightGrace))return '正在核对韩国时间 03:00 的交界时间，请稍后复制或分享。';
+ if(!eligibleShopDate(order.date,day)){
+  const now=Time.show(clockAnchor.ms+(clockTick()-clockAnchor.tick),day);
+  return '韩国今天是'+readableDay(day)+' '+now+'，这张订单是'+readableDay(order.date)+'（'+Time.update(order)+'）。不是当天定稿单，仅在次日 03:00 前且仍为当前单时可发送。';
+ }
  return '';
 }
 function finalizedSupplierNote(){
@@ -1176,7 +1204,7 @@ function countUnit(p){return sharedCount()?(order.units[p.id]||''):(draft.items[
 function countNotice(){
  if(draft?.status!=='reviewed')return '';
  const linked=countLinkedOrder();
- const text=linked?`${draft.date} · 订货数量与当前订单一致${dirtyCount()?'（有修改未保存）':''}；库存与订货均以当前订单为准。`:`${draft.date} · 原盘货记录；尚未打开对应订单，以下不是最新订货数量。`;
+ const text=linked?`${draftDate(draft)} · 订货数量与当前订单一致${dirtyCount()?'（有修改未保存）':''}；库存与订货均以当前订单为准。`:`${draftDate(draft)} · 原盘货记录；尚未打开对应订单，以下不是最新订货数量。`;
  return `<p class="backup-status" role="status">${E(text)}</p>`;
 }
 function stockShown(p){
@@ -1652,8 +1680,7 @@ function productEditHtml(p,entries){
  if(!entries?.length)return '';
  const last=entries.at(-1);
  const lines=entries.slice().reverse().map(entry=>{
-  const date=entry.at?.toDate?.()||new Date(entry.at??NaN);
-  const when=Number.isFinite(date.getTime())?date.toLocaleString('zh-CN',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+  const when=Time.show(entry.at);
   return '<li>第 '+entry.revision+' 版 '+E(when)+'<br>'+E(entry.actor+' · '+entry.label)+'</li>';
  }).join('');
  return '<details class="product-edits"><summary aria-label="'+E(p.name+' 修改记录，'+last.actor+' · '+last.label)+'">'+E(last.actor+' · '+last.label)+'</summary><ol aria-label="已保存的修改，韩国时间">'+lines+'</ol></details>';
@@ -2026,14 +2053,17 @@ function render(){
 }
 function orderStageLabel(){return order?.orderStage!=='finalized'?'未定稿':amendLocked()?'已确认 · 修改尚未保存':shopLive()?'已定稿':'已定稿 · 可复制或分享';}
 function currentStageText(){
- if(order)return sample?'样例 · 不会写入云端':`${E(order.date)} · ${orderStageLabel()} · ${E(order.updatedByName||'')} · 第 ${order.revision} 版`;
- return draft?`${E(draft.date)} · ${draft.status==='reviewed'?'已复核 · 尚未打开对应云端订单':(peerEnabled?(peerApi&&peerViewing&&peerBase?.localId===draft.id&&cloudReady&&!cloudConflict&&!localSaveFailed&&!localConflict&&!peerConflict&&cloudPhase!=='failed'&&!(typeof navigator!=='undefined'&&navigator.onLine===false)?'共同盘货中':'本机盘货 · 尚未确认同步'):'盘货中 · 提交后老板娘才能查看')}`:'';
+ const shown=shopLive()&&peerLatest&&(order?order.id===peerLatest.orderId&&order.mutationId===peerLatest.mutationId:draft?.id===peerLatest.localId);
+ if(order)return sample?'样例 · 不会写入云端':`${shown?'':E(recordDate(order))+' · '}${orderStageLabel()} · ${E(order.updatedByName||'')} · 第 ${order.revision} 版`;
+ return draft?`${shown?'':E(draftDate(draft))+' · '}${draft.status==='reviewed'?'已复核 · 尚未打开对应云端订单':(peerEnabled?(peerApi&&peerViewing&&peerBase?.localId===draft.id&&cloudReady&&!cloudConflict&&!localSaveFailed&&!localConflict&&!peerConflict&&cloudPhase!=='failed'&&!(typeof navigator!=='undefined'&&navigator.onLine===false)?'共同盘货中':'本机盘货 · 尚未确认同步'):'盘货中 · 提交后老板娘才能查看')}`:'';
 }
 function pinnedStatusHtml(head=currentStageText()){
  const saved=order&&!sample?`<div class="backup-status" role="status">${E((amendLocked()?'本机正在修改已确认的订单':'')||orderSaveMessage()||(dirtyCount()?'有修改，等待保存到云端':'已读取云端订单'))}</div>`:backupStatusHtml();
  const older=order&&(shopLive()||entryOrderId()===order.id)&&peerLatest?.orderId&&peerLatest.orderId!==order.id;
- const activeDate=shopLive()&&peerLatest&&!older?'<strong class="shop-order-date">当前共同单 · '+E(readableDay(peerLatest.date||peerLatest.draft?.date))+' · '+(peerLatest.stage==='finalized'?'已定稿':'盘货中')+'</strong>':'';
- const historyNote=older?'<div class="alert" role="status">正在看历史订单 '+E(order.date)+' · 当前共同单 '+E(peerLatest.date||peerLatest.draft?.date||'')+' <button type="button" class="ghost" data-act="peer-current">打开当前盘货</button></div>':'';
+ const activeDate=shopLive()&&peerLatest&&!older?
+  '<strong class="shop-order-date"><span>当前共同单 · '+E(readableDay(peerLatest.date||peerLatest.draft?.date))+'</span>'+
+  '<span>'+(peerLatest.stage==='finalized'?'已定稿':'盘货中')+' · '+headTimeHtml(peerLatest)+'</span></strong>':'';
+ const historyNote=older?'<div class="alert" role="status">正在看历史订单 '+E(recordDate(order))+' · 当前共同单 '+E(peerLatest.date||peerLatest.draft?.date||'')+' · '+headTimeHtml(peerLatest)+' <button type="button" class="ghost" data-act="peer-current">打开当前盘货</button></div>':'';
  return `${activeDate}${historyNote}${saved}<p class="muted count-stage">${scopeOf()?E(categories84().map(c=>c[2]).join("、"))+" · ":""}${head}</p>`;
 }
 function countColumns(){if(scopeOf())return '<div class="count-columns"><span>商品</span><span>订货</span></div>';return `<div class="count-columns"><span>商品</span><span>库存</span><span>订货</span></div>`;}
@@ -2106,7 +2136,7 @@ function orderContentHtml(){
  if(!peerEnabled&&member?.role==='editor'&&!order&&!sample)return '<div class="card"><h1>还没有打开已提交订单</h1><p>请到“更多 → 查订单”查看最新订单，或按日期查找。</p></div>';
  if(!order&&!draft)return `<div class="card"><h1>还没有打开订单</h1><p>${canCount()?'先在盘货里过一遍。':'请用大伟发来的链接打开。'}</p></div>`;
  if(!order&&draft)return draftOrderHtml();
- const head=sample?'样例 · 不会写入云端':`${E(order.date)} · ${orderStageLabel()} · ${E(order.updatedByName||'')} · 第 ${order.revision} 版`;
+ const head=currentStageText();
  return orderShell(head,dockHtml());
 }
 function draftDockContent(save=''){
@@ -2119,7 +2149,7 @@ function draftDockContent(save=''){
   return '<p>'+E(note)+'</p>'+save+(missing.length?'<button class="primary" data-act="review-gap">去核对剩余 '+missing.length+' 项</button>':'<span data-confirm-network '+(blocked?'':'hidden')+'>'+E(blocked)+'</span><button class="primary" data-act="confirm" '+(busy||blocked?'disabled':'')+'>确认整单</button>');
 }
 function draftOrderHtml(){
- if(draft.status==='reviewed')return `<div class="card"><h2>${E(draft.date)} · 云端订单尚未打开</h2><p>这份盘货已完成本机复核，当前尚未读到对应的云端订单。请打开云端订单后修改数量；本机记录仍保留。</p><p>${E(status)}</p><button class="primary" data-act="resume-order">打开这次盘货的云端订单</button><p>如果上次提交失败，可重试提交同一份盘货，不会用本机旧数量覆盖已有云端订单。</p><button class="ghost" data-act="confirm">重试提交</button></div>`;
+ if(draft.status==='reviewed')return `<div class="card"><h2>${E(draftDate(draft))} · 云端订单尚未打开</h2><p>这份盘货已完成本机复核，当前尚未读到对应的云端订单。请打开云端订单后修改数量；本机记录仍保留。</p><p>${E(status)}</p><button class="primary" data-act="resume-order">打开这次盘货的云端订单</button><p>如果上次提交失败，可重试提交同一份盘货，不会用本机旧数量覆盖已有云端订单。</p><button class="ghost" data-act="confirm">重试提交</button></div>`;
  const head=peerEnabled?(draft.scope?'未定稿 · 可在订单页修改订货数量':'未定稿 · 可在订单页修改订货数量；库存在盘货页修改'):currentStageText();
  const save=peerEnabled&&!peerApi?.amend?'<button class="ghost" type="button" data-act="peer-save">保存到云端</button>':'';
  if(peerEnabled&&peerApi?.amend&&canCount()){
@@ -2258,28 +2288,28 @@ function moreHtml(){
  const restart=!peerEnabled&&draft&&canCount()&&!sample?toolButton(completed?'开始下一次盘货':peerEnabled?'打开当前盘货':'作废当前盘货','fresh',completed?'保留这份盘货的本机副本，开始一份空白盘货。不会删除已提交的云端订单。':(peerEnabled?'打开大家正在盘的那张单。':'放弃当前未提交的盘货，重新填写。操作前会确认并保留本机副本；这不是删除云端订单。')):'';
  const quick=peerEnabled&&canCount()&&!sample?`<div class="card count-shortcuts"><div class="pair">${toolButton('打开当前盘货','peer-current','继续你和另一位成员共同填写的当前表，不会新建或清空内容。')}${toolButton('新建空白盘货','scope-new','保留当前记录，选择盘货日期和本次类别。所有成员都会进入新表；未定稿内容会先确认并保留，未上传修改需先核对。')}</div></div>`:'';
  const legacy=PRODUCTION&&canCount()?toolSection('legacy','旧版资料与入口',legacyImportHtml()):'';
- const backupDraft=canCount()&&draft?`<p>这部手机上的盘货：${E(draft.date)}${completed?'（已复核的本机记录）':(peerEnabled?'（未定稿）':'（尚未提交）')}</p>${toolButton('保存这份盘货备份','backup-export','下载这部手机上的盘货记录，包括库存和订货数量。请将文件保存到手机；请同时核对云端同步状态。')}`:'';
- const backupOrder=order?`<p>当前打开的订单：${E(order.date)} · 第 ${order.revision} 版</p>${toolButton('保存这份订单备份','order-backup','下载当前打开的订单，包括尚未保存的修改。下载备份不会把修改上传云端。')}`:'';
+ const backupDraft=canCount()&&draft?`<p>这部手机上的盘货：${E(draftDate(draft))}${completed?'（已复核的本机记录）':(peerEnabled?'（未定稿）':'（尚未提交）')}</p>${toolButton('保存这份盘货备份','backup-export','下载这部手机上的盘货记录，包括库存和订货数量。请将文件保存到手机；请同时核对云端同步状态。')}`:'';
+ const backupOrder=order?`<p>当前打开的订单：${E(recordDate(order))} · 第 ${order.revision} 版</p>${toolButton('保存这份订单备份','order-backup','下载当前打开的订单，包括尚未保存的修改。下载备份不会把修改上传云端。')}`:'';
  const restore=canCount()?`<label>选择之前保存的备份文件<input type="file" id="restoreFile" accept=".json,application/json"></label>${toolButton('从备份文件恢复','restore-file','将文件恢复成一份单独的盘货，需重新核对后提交。先保留当前盘货副本，不覆盖已有云端订单。')}`:'';
  const backups=!sample?toolSection('backup','数据备份与恢复',backupDraft+backupOrder+restore+(member&&canCount()?backupList84():'')+(!draft&&!order?'<p>打开盘货或订单后，可以保存备份。</p>':''))+storageHtml():'';
  const historyTools=toolSection('history','历史资料',`${peerEnabled&&db&&user&&member?.role==='owner'&&!sample?'<p>私人旧草稿 · 非当前共同盘货</p><button data-act="private-history-download">下载我的私人旧草稿</button>':''}<p>这里只查看以前确认的记录，不代表当前库存。新版云端订单请用上方“查订单”。</p>${toolButton('查看基准存档','pane','查看最初确认的历史订单快照，仅供查证，不会替换当前盘货。','data-pane="archive"')}${toolButton('查看旧历史档案','pane','查看原来保留的历史记录，不会改变当前订单。','data-pane="history"')}${peerEnabled&&canCount()?peerArchivesHtml():''}${['archive','history'].includes(morePane)?morePaneHtml():''}${legacy}`);
  const account=member?toolSection('account','账号设置',accountTools):'';
  const home=toolSection('home','添加到手机桌面','<p>iPhone：用 Safari 打开，选择分享 → 添加到主屏幕。安卓：在浏览器菜单中选择添加到主屏幕或安装应用。名称是“천천향 盘货”。如果在聊天软件里打开，请先转到手机浏览器。</p>');
- return `${who}${quick}${peerEnabled&&user&&member&&!sample?toolButton('盘货轨迹','trace-open','查谁盘过、交接记录、订单版本和定稿后修改。'):''}${toolsHealth()}${setupHtml84()}${draft?.scope&&!order&&!setup84?'<button data-act="scope-adjust">调整本单范围</button>':''}${feedbackHtml()}${phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':''}${order&&draft?.status==='draft'&&canCount()&&!sample?'<div class="card"><p>另有一份未提交盘货：'+E(draft.date)+'</p><button class="ghost" type="button" data-act="return-draft">返回未提交盘货</button></div>':''}${date}${completed&&restart?'<div class="card">'+restart+'</div>':''}<div class="card"><h2>查订单</h2><div id="cloudList">${api&&!sample?entryHtml():'<p class="muted">'+(sample?'样例不查询云端订单。':'登录后可按日期查看已提交订单。')+'</p>'}</div><p class="muted">${E(status)}</p></div>${peerEnabled&&!sample?'':`<div class="card">${toolButton('修改记录','pane','查看当前打开的订单由谁修改、改了哪些内容。','data-pane="log"')}</div>${morePane==='log'?morePaneHtml():''}`}${backups}${account}${historyTools}${!completed&&restart?toolSection('restart','作废与重新填写',restart):''}${home}${!PRODUCTION?toolSection('demo','测试样例','<button class="ghost" data-act="sample">看一张样例订单（不写入云端）</button>'):''}`;
+ return `${who}${quick}${peerEnabled&&user&&member&&!sample?toolButton('盘货轨迹','trace-open','查谁盘过、交接记录、订单版本和定稿后修改。'):''}${toolsHealth()}${setupHtml84()}${draft?.scope&&!order&&!setup84?'<button data-act="scope-adjust">调整本单范围</button>':''}${feedbackHtml()}${phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':''}${order&&draft?.status==='draft'&&canCount()&&!sample?'<div class="card"><p>另有一份未提交盘货：'+E(draftDate(draft))+'</p><button class="ghost" type="button" data-act="return-draft">返回未提交盘货</button></div>':''}${date}${completed&&restart?'<div class="card">'+restart+'</div>':''}<div class="card"><h2>查订单</h2><div id="cloudList">${api&&!sample?entryHtml():'<p class="muted">'+(sample?'样例不查询云端订单。':'登录后可按日期查看已提交订单。')+'</p>'}</div><p class="muted">${E(status)}</p></div>${peerEnabled&&!sample?'':`<div class="card">${toolButton('修改记录','pane','查看当前打开的订单由谁修改、改了哪些内容。','data-pane="log"')}</div>${morePane==='log'?morePaneHtml():''}`}${backups}${account}${historyTools}${!completed&&restart?toolSection('restart','作废与重新填写',restart):''}${home}${!PRODUCTION?toolSection('demo','测试样例','<button class="ghost" data-act="sample">看一张样例订单（不写入云端）</button>'):''}`;
 }
 document.body.addEventListener('toggle',e=>{if(e.target.dataset?.moreSection)moreSections[e.target.dataset.moreSection]=e.target.open;},true);
 
 function morePaneHtml(){
  if(morePane==='archive'||morePane==='history'){
   const baseline=morePane==='archive';
-  const header=baseline?`<div class="card"><h2>${E(source.date)} 存档</h2><p class="muted">只看已经确认的旧单。空白不是 0。</p><div class="hero" style="background-image:linear-gradient(#0008,#0004),url('../assets/storefront.jpg')"><img src="../redesign-preview/logo.jpg" alt="川川香门头LOGO"></div></div>`:'';
+  const header=baseline?`<div class="card"><h2>${E(recordDate(source))} 存档</h2><p class="muted">只看已经确认的旧单。空白不是 0。</p><div class="hero" style="background-image:linear-gradient(#0008,#0004),url('../assets/storefront.jpg')"><img src="../redesign-preview/logo.jpg" alt="川川香门头LOGO"></div></div>`:'';
   if(!member||!user||sample)return header+'<p>请用门店账号登录后查看历史归档。</p>';
   const notice=archiveNotice?`<p class="muted" role="status">${E(archiveNotice)}</p>`:'';
   const list=baseline?archives.filter(block=>block.date===source.date):archives;
-  const rows=list.map(block=>`<div class="card"><h2>${E(block.date)}</h2>${block.products.filter(p=>p.order).map(p=>`<p>${Flow.boldName(p,E)}${Flow.smallName(p)?` <small>${E(Flow.smallName(p))}</small>`:''} ${E(p.order)}${E(p.unit||'')}</p>`).join('')||'<p>这一天没有订货数字。</p>'}</div>`).join('');
+  const rows=list.map(block=>`<div class="card"><h2>${E(recordDate(block))}</h2>${block.products.filter(p=>p.order).map(p=>`<p>${Flow.boldName(p,E)}${Flow.smallName(p)?` <small>${E(Flow.smallName(p))}</small>`:''} ${E(p.order)}${E(p.unit||'')}</p>`).join('')||'<p>这一天没有订货数字。</p>'}</div>`).join('');
   return header+notice+(rows||(!notice?'<p>正在读取历史归档…</p>':''));
  }
- if(morePane==='log')return `<div class="card"><h2>修改记录</h2>${order?C.historyHtml(catalog(),history.map((v,i)=>({...v,updatedByName:(v.updatedByName||'授权用户')+((v.orderStage||'pending')!==(history[i+1]?.orderStage||'pending')?(v.orderStage==='finalized'?' · 确认定稿':' · 重新修改'): '')})),canCount()&&!sample&&!historicalShopOrder()&&order.orderStage!=='finalized').replaceAll('data-cloud="restore"','data-act="restore-rev"'):'<p>先打开一份订单。</p>'}</div>`;
+ if(morePane==='log')return `<div class="card"><h2>修改记录</h2>${order?Time.historyHtml(catalog(),history.map((v,i)=>({...v,updatedByName:(v.updatedByName||'授权用户')+((v.orderStage||'pending')!==(history[i+1]?.orderStage||'pending')?(v.orderStage==='finalized'?' · 确认定稿':' · 重新修改'): '')})),canCount()&&!sample&&!historicalShopOrder()&&order.orderStage!=='finalized').replaceAll('data-cloud="restore"','data-act="restore-rev"'):'<p>先打开一份订单。</p>'}</div>`;
  return '';
 }
 function rememberStocks(){
@@ -2427,7 +2457,8 @@ async function performOrderSave(automatic=false){
  }
  order=further?{...data,quantities:{...current.quantities},units:{...current.units},stockEdits:{...current.stockEdits},stockUnits:{...current.stockUnits}}:data;
  const edited=order;order=data;rememberStocks();order=edited;if(further)stocks=laterStocks;baseQty={...data.quantities};baseUnits={...data.units};if(!further)heldPrev={};orderDirty=further;orderBase=C.clone(data);orderMutation=null;orderLocalWrite();orderObserved=Auto.values(order)+'|'+JSON.stringify(editorRecord());
- const at=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
+ // This is the acknowledgement of the save just completed, never a history timestamp.
+ const at=data.updatedAt?Time.show(data.updatedAt,data.date):Time.show(Date.now(),today());
  orderSaveNotice={id:data.id,epoch,phase:'saved',message:'已保存到云端 · '+at};
  const message=further?'前一批修改已保存；刚输入的内容还需保存':'已保存到云端';
  if(!automatic)toast(message);render();
@@ -2572,12 +2603,12 @@ async function peerNewBlank(options){
  if(token!==peerLocalToken())throw Error('读取期间内容变化，请核对后重新新建');
  if(!base)throw Error('尚未找到当前盘货，请先打开当前盘货');
  const message=base.stage==='draft'?'当前盘货还未定稿。新建后，这份草稿将保留在“历史资料 → 保留的未定稿盘货”，不会当作正式订单。':'当前已定稿订单会保留在历史订单中。';
- if(!confirm(base.date+' · 第 '+base.revision+' 版\n'+message+'\n所有成员将进入新表；未上传的修改会提示保留并核对。确定新建吗？'))return;
+ if(!confirm(recordDate(base)+' · 第 '+base.revision+' 版\n'+message+'\n所有成员将进入新表；未上传的修改会提示保留并核对。确定新建吗？'))return;
  peerKeepLocal(base);const next=Core().create(source,options?.date||today(),uid());if(options)next.scope=[...options.scope];next.seen={};next.ackWrong={};
  const flight={epoch};peerRestoreFlight=flight;
  try{
   const result=await peerApi.newBlank(next,base);if(epoch!==sessionEpoch)return;
-  if(!peerLatest||result.revision>=peerLatest.revision)peerLatest=result;
+  if(!peerLatest||result.revision>=peerLatest.revision)peerLatest=timedHead(result);
   if(token!==peerLocalToken()){peerBase=null;cloudConflict=true;cloudPending=true;peerConflict='新建期间有新输入，已保留，请下载备份并核对';peerKeepLocal();saveLocalEnvelope();throw Error(peerConflict);}
   peerRestoreFlight=null;peerViewing=true;peerBase=null;order=null;peerSavedBase=null;peerArchivePage=null;peerArchiveDetail=null;keypad=false;textMode=false;editId=null;editRaw=null;
   peerReceive(peerLatest);
@@ -2594,7 +2625,7 @@ async function loadPeerArchives(more=false){
 async function openPeerArchive(id){const epoch=sessionEpoch,result=await peerApi.archive(id);if(epoch!==sessionEpoch)return;peerArchiveDetail=result;render();}
 function peerArchivesHtml(){
  const page=peerArchivePage,d=peerArchiveDetail?.draft;
- return `<div>${toolButton('保留的未定稿盘货','draft-archives','新建空白盘货时保留的旧草稿，只供查看和下载，不是正式订货单。')}${page?`<p>${page.records.length?'点击日期查看，不会替换当前盘货。':'还没有保留的未定稿盘货。'}</p>${page.records.map(r=>`<button class="ghost" data-act="draft-archive" data-id="${E(r.id)}">${E(r.date)} · 未定稿 · 第 ${r.revision} 版</button>`).join('')}${page.more?'<button data-act="draft-archives-more">更早记录</button>':''}`:''}${d?`<div class="card"><strong>${E(d.date)} · 保留的未定稿盘货（只读）</strong><button data-act="trace-archive">查看盘货轨迹</button><button data-act="draft-archive-download">下载这份草稿</button><button class="ghost" data-act="draft-archive-close">收起</button>${d.catalog.map(p=>{const i=d.items[p.id];return `<p><strong>${E(p.name)}</strong><br>库存：${E(d.stockText?.[p.id]||i.stock||'未填写')} ${E(i.stockUnit||'')} · 订货：${E(i.decision==='skip'?'不订':i.quantity||'未填写')} ${E(i.unit||'')}</p>`;}).join('')}</div>`:''}</div>`;
+ return `<div>${toolButton('保留的未定稿盘货','draft-archives','新建空白盘货时保留的旧草稿，只供查看和下载，不是正式订货单。')}${page?`<p>${page.records.length?'点击日期查看，不会替换当前盘货。':'还没有保留的未定稿盘货。'}</p>${page.records.map(r=>`<button class="ghost" data-act="draft-archive" data-id="${E(r.id)}">${E(recordDate(r))} · 未定稿 · 第 ${r.revision} 版</button>`).join('')}${page.more?'<button data-act="draft-archives-more">更早记录</button>':''}`:''}${d?`<div class="card"><strong>${E(recordDate(peerArchiveDetail))} · 保留的未定稿盘货（只读）</strong><button data-act="trace-archive">查看盘货轨迹</button><button data-act="draft-archive-download">下载这份草稿</button><button class="ghost" data-act="draft-archive-close">收起</button>${d.catalog.map(p=>{const i=d.items[p.id];return `<p><strong>${E(p.name)}</strong><br>库存：${E(d.stockText?.[p.id]||i.stock||'未填写')} ${E(i.stockUnit||'')} · 订货：${E(i.decision==='skip'?'不订':i.quantity||'未填写')} ${E(i.unit||'')}</p>`;}).join('')}</div>`:''}</div>`;
 }
 function downloadPeerArchive(){
  if(!peerArchiveDetail)throw Error('请先打开保留的草稿');
@@ -2954,7 +2985,7 @@ function openLocalOnly(u){
 }
 function localOnlyHtml(){
  const rows=draft.catalog.filter(p=>Core().inScope(draft,p));
- return '<div class="bar"><strong>离线盘货 · '+E(draft.date)+'</strong><p>仅保存到本机。联网后重新打开核对，不能定稿或发送。</p><button data-act="offline-retry">重新连接</button><input id="local-find" placeholder="搜索商品" aria-label="搜索本机商品"></div>'+
+ return '<div class="bar"><strong>离线盘货 · '+E(draftDate(draft))+'</strong><p>仅保存到本机。联网后重新打开核对，不能定稿或发送。</p><button data-act="offline-retry">重新连接</button><input id="local-find" placeholder="搜索商品" aria-label="搜索本机商品"></div>'+
  rows.map(p=>'<div class="card" data-local-row data-name="'+E([p.name,p.alias,...(aliasById.get(p.id)||[])].join(' ').toLowerCase())+'"><button class="ghost" data-act="local-change" data-id="'+E(p.id)+'">'+E(p.name)+' · '+E(p.alias||'')+'　'+E(draft.deferred?.[p.id]?'待定':draft.items[p.id].decision==='skip'?'不订':draft.items[p.id].quantity?draft.items[p.id].quantity+draft.items[p.id].unit:'未盘')+'</button></div>').join('');
 }
 function changeLocal(id){
@@ -2985,7 +3016,7 @@ function checkpoint(record){
 }
 function toolsHealth(){
  if(!member||sample)return '';
- return '<details class="card" id="ccx-health"><summary>系统诊断与恢复</summary><p>目录 '+source.products.length+' 项 · '+(exportOffline()?'离线':'网络已连接')+'</p><p>'+E(backupMessage())+'</p><p>最近同步 '+(cloudAt?E(new Date(cloudAt).toLocaleString()):'尚未确认')+'</p><p id="cache-health">展开后检查本机缓存</p><button class="ghost" data-act="verified-copy">下载上次核验的草稿副本</button></details>';
+ return '<details class="card" id="ccx-health"><summary>系统诊断与恢复</summary><p>目录 '+source.products.length+' 项 · '+(exportOffline()?'离线':'网络已连接')+'</p><p>'+E(backupMessage())+'</p><p>最近同步 '+(cloudAt?E(Time.show(cloudAt)):'尚未确认')+'</p><p id="cache-health">展开后检查本机缓存</p><button class="ghost" data-act="verified-copy">下载上次核验的草稿副本</button></details>';
 }
 function checkOfflineShell(service,Channel,timeout=5000){
  // A first visit may have an active worker but no controller until next launch.

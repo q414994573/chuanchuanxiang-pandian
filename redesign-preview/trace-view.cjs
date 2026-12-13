@@ -2,9 +2,9 @@
 const {events,state}=require('./trace.cjs');
 const Result=require('./item-result.cjs');
 const {label,filterTrace,firstSigner,ownerOf}=require('./trace-filter.cjs');
-const {textQuantity,historyHtml}=require('../cloud/core.cjs');
+const {textQuantity}=require('../cloud/core.cjs');
+const Time=require('./display-time.cjs');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const time=t=>new Date(t).toLocaleTimeString('zh-CN',{timeZone:'Asia/Seoul',hour12:false});
 function unpack(o){
  const d=JSON.parse(o.snapshot||o.body);
  if(o.quantities)for(const p of d.catalog){
@@ -31,6 +31,12 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  const orders=new WeakMap(),signers=new Map(),checking=new Set();
  const bar=$('.tr-categories');
  let category='';
+ const time=t=>Time.show(t,d.date);
+ function selectedTime(){
+  const current=orders.get(d)||(d===record?.draft?record:null);
+  return current?.updatedAt===null&&current===record&&!archived?'更新时间同步中':Time.update(current);
+ }
+ function stamp(){return '<span data-tr-time>'+esc(selectedTime())+'</span>';}
  function orderMeta(){
   return orders.get(d)||((d===record?.draft&&record.orderId)?{id:record.orderId}:null);
  }
@@ -66,7 +72,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  function fromOrder(o){
   const x=unpack(o);x.date=o.date||x.date;
   x.status=o.orderStage==='finalized'?'reviewed':'draft';
-  orders.set(x,{id:o.id,revision:o.revision});
+  orders.set(x,{id:o.id,revision:o.revision,date:x.date,updatedAt:o.updatedAt,createdAt:o.createdAt});
   return x;
  }
  async function showVersions(){
@@ -87,7 +93,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
     const action=final?(prev?.orderStage==='finalized'?'定稿后修改':v.revision===1?'首次定稿':prev?'确认定稿':'已定稿'):prev?.orderStage==='finalized'?'重新修改':'保存订单';
     return {...v,updatedByName:(v.updatedByName||'授权用户')+' · '+action};
    });
-   out.innerHTML='<p>共 '+list.length+' 个版本 · 最新在前 · 韩国时间</p>'+historyHtml(d.catalog,labeled,canRestore(versionId)).replaceAll('data-cloud="restore"','data-tr="restore"');
+   out.innerHTML='<p>共 '+list.length+' 个版本 · 最新在前 · 韩国时间 · '+stamp()+'</p>'+Time.historyHtml(d.catalog,labeled,canRestore(versionId)).replaceAll('data-cloud="restore"','data-tr="restore"');
   }catch{
    if(token===request&&tab===4&&orderMeta()?.id===meta.id)out.innerHTML='<p>暂时读不到订单版本，请检查网络。</p><button data-tr="versions">重试</button>';
   }
@@ -139,9 +145,9 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
   const event=e=>`<div class="tr-event"><b>${esc(e.n)} · ${esc(e.k)}</b><small>${esc(time(e.t))}</small>${e.id?`<p>${esc(e.a)} → ${esc(e.b)}</p>`:''}</div>`;
   const hand=e=>`<section><b>${esc(e.from)} → ${esc(e.n)}</b><small>${esc(time(e.t))}</small><p>首次操作前还剩 ${e.left.length} 项（整单，含待定）</p>${e.left.map(id=>esc(names.get(id)||id)).join('、')}</section>`;
   const signer=d.status!=='reviewed'?(archived&&d===record?.draft?'已保留草稿':'盘货中'):
-   final?.n?'定稿人 '+esc(final.n):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
+   final?.n?'定稿人 '+esc(final.n)+' '+esc(time(final.t)):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
   const count=tab===2?'交接 '+timeline.length+' 次':tab===1?'当时操作 · '+filtered.length+' 样 · '+timeline.filter(e=>e.id).length+' 条商品记录':(person.value?'最后操作 · ':'')+'匹配 '+filtered.length+' 样';
-  const summary=`<p>${count} · 整单 ${total} 样 · ${signer} · 韩国时间</p>${d.trace?.partial?'<p>部分早期记录未保留</p>':''}`;
+  const summary=`<p>${count} · 整单 ${total} 样 · ${signer} · 韩国时间 · ${stamp()}</p>${d.trace?.partial?'<p>部分早期记录未保留</p>':''}`;
   let html='';
   if(tab===1||tab===2){
    html=timeline.map(e=>e.left?hand(e):`<section>${esc(names.get(e.id))}${event(e)}</section>`).join('');
@@ -182,7 +188,8 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
     const x=unpack(o),p=x.catalog.find(p=>p.id===id);
     if(!p||!Core.inScope(x,p))continue;
     const v=state(x,id),last=ownerOf(x,id,events(x).filter(e=>e.id===id),v);
-    rows.set(o.id,`<section><b>${esc(x.date)} · ${esc(v)}</b><p>最后操作 · ${last?esc(last.n):'未记录'}</p></section>`);
+    const day=o.date||x.date;
+    rows.set(o.id,`<section><b>${esc(day)} · ${esc(v)}</b><p>整单 · ${esc(Time.update({...o,date:day}))}</p><p>最后操作 · ${last?esc(last.n)+' · '+esc(Time.show(last.t,day)):'未记录'}</p></section>`);
    }
    cursor=page.cursor;
    out.innerHTML=title+([...rows.values()].join('')||'暂无记录')+(page.hasMore?'<button data-tr="more">加载更早订单</button>':'');
@@ -221,8 +228,15 @@ module.exports=function open({api,peerApi,record,Core,trigger,archived=false,ope
  else load(true);
  unsubscribe=subscribe?.(next=>{
   if(!modal.open||archived||!d||d!==record?.draft||!next?.draft||
-      next.orderId!==record.orderId||next.draft.id!==d.id||
-      !(next.revision>record.revision))return;
+      next.orderId!==record.orderId||next.draft.id!==d.id)return;
+  if(next.revision===record.revision&&next.mutationId===record.mutationId&&next.updatedAt){
+   // The server timestamp may arrive after the save. Keep the selected row,
+   // filters, open version history and any in-flight read intact.
+   record={...record,updatedAt:next.updatedAt};
+   const target=$('[data-tr-time]');if(target)target.textContent=selectedTime();
+   return;
+  }
+  if(!(next.revision>record.revision))return;
   const versionsChanged=next.stage==='finalized'||next.stage!==record.stage;
   docs[picker.selectedIndex]=d=next.draft;record=next;
   picker.selectedOptions[0].textContent=(d.status==='reviewed'?'已定稿':'盘货中')+(docs.length>1?' · 第'+(picker.selectedIndex+1)+'单':'');

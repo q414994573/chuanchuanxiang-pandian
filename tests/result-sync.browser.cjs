@@ -25,6 +25,11 @@ const prelude=fs.readFileSync(path.join(__dirname,'mobile-workflow.browser.cjs')
   api.history=async()=>{window.versionReads++;return new Promise(resolve=>{window.finishVersions=()=>resolve([]);});};
   screen='count';viewCat='kr';orderCat='kr';render();
  },
+ minuteCart(){
+  this.startCart();shopEpoch=sessionEpoch;
+  peerLatest=peerBase={...peerBase,date:draft.date,mutationId:'test-minute',updatedAt:null};render();
+ },
+ serverStamp(utc){peerReceive({...peerBase,updatedAt:utc});},
  switchView(name){screen=name;render();},
  incoming(delta=1){
   const next=C.clone(peerBase.draft);Core().edit(next,'kr:7','quantity','3');
@@ -38,7 +43,7 @@ const spec=String.raw`
  const browser=await playwright[report.engine].launch({headless:true});
  report.browserVersion=browser.version();
  try{for(const width of [320,393,440]){
-  const ctx=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
+  const ctx=await browser.newContext({viewport:{width,height:844},timezoneId:'America/New_York',isMobile:true,hasTouch:true});
   const page=await ctx.newPage();page.setDefaultTimeout(8000);
   page.on('pageerror',e=>report.errors.push(e.message));
   await page.route('**/*',r=>r.request().url()==='https://ccx.invalid/ordering/'?r.fulfill({contentType:'text/html',body:html}):r.abort());
@@ -91,6 +96,28 @@ const spec=String.raw`
    await page.getByText('这一天没有可查看的盘货记录').waitFor();
    await page.tap('[data-tr=back]');await page.waitForSelector('dialog',{state:'detached'});
    assert.equal(await page.evaluate(()=>window.__ccx.traceClosed()),true);
+  });
+  await runCase(width+' late timestamp retains filter, field focus, day and draft',async()=>{
+   await page.evaluate(()=>window.__ccx.minuteCart());
+   const stamp=page.locator('.shop-order-date .head-time');
+   assert.equal(await stamp.innerText(),'更新时间同步中');
+   const search=page.locator('.bar #find').first();
+   await search.focus();
+   await page.evaluate(()=>window.__ccx.serverStamp('2026-12-13T14:59:59.999Z'));
+   assert.equal(await stamp.innerText(),'23:59 更新');
+   assert(await search.evaluate(el=>el===document.activeElement));
+   await view('order');assert.equal(await stamp.innerText(),'23:59 更新');
+   await view('more');await page.tap('[data-act=trace-open]');await pick('于姐','不订');
+   assert.equal(await read('[data-tr-time]'),'23:59 更新');
+   await page.evaluate(()=>window.__ccx.serverStamp('2026-12-13T15:07:28Z'));
+   assert.equal(await read('[data-tr-time]'),'12-14 00:07 更新');
+   assert.equal(await page.inputValue('[aria-label="订单日期"]'),'2026-12-13');
+   assert.deepEqual(await ids(),['kr:7','cn:4','other:18']);
+   assert.equal(await page.evaluate(()=>window.__ccx.reads),0);
+   await page.tap('[data-tr=back]');await view('count');
+   assert.match(await read('.shop-order-date'),/12月13日（周日）.*12-14 00:07 更新/s);
+   assert(await stamp.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   });
   await ctx.close();
  }}finally{await browser.close();}

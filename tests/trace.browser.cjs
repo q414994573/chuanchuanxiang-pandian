@@ -13,6 +13,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
  T.record(base,first,Core,'a','于姐','save',local);
  const next=Core.clone(first);Core.edit(next,'kr:4','quantity','2');T.record(first,next,Core,'b','大伟');
  const d=Core.clone(next);T.record(next,d,Core,'c','老板娘','finalize');d.status='reviewed';
+ for(const e of T.events(d))e.t=Date.parse(e.n==='于姐'?'2026-12-11T14:59:59Z':'2026-12-11T15:04:55Z');
  for(const width of [320,360,393,440]){
   const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -20,11 +21,11 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.addStyleTag({path:'redesign-preview/preview.css'});await page.addScriptTag({content:code});
   await page.evaluate(d=>{
    const old={...d,date:'2026-12-10',trace:null,id:'old'};
-   const row={id:'old',snapshot:JSON.stringify(old),orderStage:'finalized'};
-   const version={orderStage:'finalized',revision:1,updatedByName:'大伟',quantities:{'kr:3':2000},units:{'kr:3':'통'}};
+   const row={id:'old',updatedAt:'2026-12-10T12:37:29Z',snapshot:JSON.stringify(old),orderStage:'finalized'};
+   const version={updatedAt:'2026-12-10T11:22:58Z',orderStage:'finalized',revision:1,updatedByName:'大伟',quantities:{'kr:3':2000},units:{'kr:3':'통'}};
    window.demo={onDate:async()=>[row],listPage:async()=>({records:[row]}),history:async id=>{
     if(id==='current')return new Promise(resolve=>window.resume=()=>resolve([{...version,updatedByName:'延迟返回'}]));
-    return [{...version,revision:2,updatedByName:'于姐',quantities:{'kr:3':3000}},version];
+    return [{...version,updatedAt:row.updatedAt,revision:2,updatedByName:'于姐',quantities:{'kr:3':3000}},version];
    }};
    const opener=document.createElement('button');opener.textContent='盘货轨迹';document.body.append(opener);
    window.latestReads=0;
@@ -44,16 +45,20 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await opener.focus();await page.keyboard.press('Enter');assert.notEqual(await ring(),'none');
   const content=()=>page.locator('article').innerText();
   assert.match(await content(),/定稿人 老板娘/);
+  assert.match(await content(),/定稿人 老板娘 12-12 00:04/);
+  assert.doesNotMatch(await content(),/\d\d:\d\d:\d\d/);
   const person=page.locator('[aria-label="操作人"]'),status=page.locator('[aria-label="订货状态"]');
   await person.selectOption('a');await status.selectOption({label:'不订'});
   await page.fill('input[type=search]','대파');
   assert.equal(await page.locator('.tr-row').count(),1);assert.match(await content(),/于姐 · 直接下一项/);
+  assert.match(await content(),/于姐 · 直接下一项 · 23:59/);
   await person.selectOption('b');assert.equal(await page.locator('.tr-row').count(),0);
   await status.selectOption({label:'已订'});await page.fill('input[type=search]','蒜');
   assert.equal(await page.locator('.tr-row').count(),1);assert.match(await content(),/大伟 · 填写订货/);
   await person.selectOption('');await status.selectOption({label:'全部状态'});
   await page.fill('input[type=search]','大葱');assert.match(await content(),/于姐 · 直接下一项/);
   await page.click('.tr-row');await page.click('[data-tr=history]');assert.match(await content(),/未记录/);
+  assert.match(await content(),/整单 · 21:37 更新/);
   await page.click('[data-tr=back]');await page.fill('input[type=search]','');
   await page.click('[data-i="2"]');assert.match(await content(),/于姐 → 大伟/);assert.doesNotMatch(await content(),/大葱/);
   await page.click('[data-i="1"]');assert.match(await content(),/老板娘 · 确认整单/);
@@ -61,6 +66,8 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
   await page.click('[data-i="4"]');await page.fill('input[type=date]','2026-12-10');
   await page.waitForSelector('.cloud-version');
   await page.evaluate(()=>resume());
+  assert.match(await content(),/2026-12-10 21:37/);assert.match(await content(),/2026-12-10 20:22/);
+  assert.doesNotMatch(await content(),/\d\d:\d\d:\d\d/);
   assert.match(await content(),/于姐 · 定稿后修改/);assert.match(await content(),/2통 → 3통/);
   assert.match(await content(),/大伟 · 首次定稿/);assert.doesNotMatch(await content(),/延迟返回/);
   assert.equal(await page.locator('[data-tr=restore]').count(),0);

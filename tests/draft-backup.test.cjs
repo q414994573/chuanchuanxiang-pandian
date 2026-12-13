@@ -4,7 +4,7 @@ const fixture=JSON.parse(fs.readFileSync(require.resolve('../current-order.json'
 function harness(shared=new Map()){
  const events={},timers=[],h={remote:null,reads:0,writes:0,readWait:null,writeWait:null,failWrite:false};
  const document={body:{addEventListener(n,fn){events[n]=fn;},classList:{toggle(){},remove(){}}},getElementById(){return {};},querySelector(){return null;},querySelectorAll(){return [];},addEventListener(n,fn){events[n]=fn;}};
- const ctx=vm.createContext({document,Entry,window:{CountCore:Core,addEventListener(n,fn){events[n]=fn;}},navigator:{onLine:true},
+ const ctx=vm.createContext({document,Entry,Shared:require('../redesign-preview/shared-draft.cjs'),window:{CountCore:Core,addEventListener(n,fn){events[n]=fn;}},navigator:{onLine:true},
  localStorage:{getItem(k){return shared.get(k)||null;},setItem(k,v){shared.set(k,v);}},
  setTimeout(fn,ms){timers.push({fn,ms});return timers.length;},clearTimeout(){},console,Date,Intl,URL,URLSearchParams,
  C:require('../cloud/core.cjs'),A:require('../cloud/account.cjs'),S:require('../redesign-preview/search.cjs'),Flow:require('../redesign-preview/count-flow.cjs'),Feedback:require('../redesign-preview/interaction-feedback.cjs'),Speech:require('../redesign-preview/product-speech.cjs'),StockRepair:require('../redesign-preview/stock-unit-corrections.cjs'),Backup,
