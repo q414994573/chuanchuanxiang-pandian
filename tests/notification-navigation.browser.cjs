@@ -14,7 +14,7 @@ const base='https://ccx.invalid/ordering/', current='count-current/v2', old='cou
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin!==new URL(base).origin)return route.abort();
-   if(url.pathname==='/ordering/'){loads++;return route.fulfill({path:path.join(repo,'ordering/index.html'),contentType:'text/html'});}
+   if(url.pathname==='/ordering/'){loads++;return route.fulfill({body:require('./fixture-entry.cjs')(),contentType:'text/html'});}
    if(url.pathname==='/ordering/notice-navigation.js')return route.fulfill({path:path.join(repo,url.pathname),contentType:'text/javascript'});
    return route.fulfill({body:'',contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript'});
   });

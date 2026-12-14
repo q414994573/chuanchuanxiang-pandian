@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const playwright=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'..'),output=process.env.CCX_BROWSER_OUTPUT||path.join(root,'test-output/splash');fs.mkdirSync(output,{recursive:true});
 const report={engine:process.env.CCX_BROWSER_ENGINE||'chromium',cases:[],errors:[]};
-const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
+
 (async()=>{
  const browser=await playwright[report.engine].launch({headless:true});report.browserVersion=browser.version();
  try{for(const [width,height,safeTop] of [[320,844,0],[390,844,0],[430,844,0],[393,852,59],[440,956,62],[344,882,24],[360,880,0],[412,915,32]]){
@@ -16,6 +16,8 @@ const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
   page.on('pageerror',e=>report.errors.push(e.message));
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());
+   const fixtureBundle=`localStorage.setItem('splash-test-order','unchanged');setTimeout(()=>{document.getElementById('app').innerHTML='<button style="position:fixed;inset:0" id="fixture-action">测试盘货按钮</button>';document.getElementById('fixture-action').onclick=()=>window.clicked=(window.clicked||0)+1;},${mode==='slow-app'?1800:100});`;
+   const html=require('./fixture-entry.cjs')(fixtureBundle);
    if(url.pathname==='/ordering/')return route.fulfill({contentType:'text/html',body:html});
    if(url.pathname==='/ordering/splash.js')return route.fulfill({contentType:'text/javascript',body:mode==='missing-script'?'':fs.readFileSync(path.join(root,'ordering/splash.js'),'utf8')});
    if(url.pathname.endsWith('emblem-v65.png')){
@@ -23,7 +25,7 @@ const html=fs.readFileSync(path.join(root,'ordering/index.html'),'utf8');
     if(mode==='slow-image'){await new Promise(r=>setTimeout(r,1700));}
     return route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'ordering/assets/emblem-v65.png'))});
    }
-   if(url.pathname.endsWith('preview.bundle.js'))return route.fulfill({contentType:'text/javascript',body:`localStorage.setItem('splash-test-order','unchanged');setTimeout(()=>{document.getElementById('app').innerHTML='<button style="position:fixed;inset:0" id="fixture-action">测试盘货按钮</button>';document.getElementById('fixture-action').onclick=()=>window.clicked=(window.clicked||0)+1;},${mode==='slow-app'?1800:100});`});
+   if(url.pathname.endsWith('preview.bundle.js'))return route.fulfill({contentType:'text/javascript',body:fixtureBundle});
    return route.fulfill({contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript',body:''});
   });
   try{

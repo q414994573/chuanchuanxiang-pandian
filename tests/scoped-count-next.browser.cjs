@@ -53,6 +53,14 @@ prelude=prelude.replace(' state(){return {screen,',String.raw`
   const next=Core().create(source,'2026-12-08','count-v100-next');next.scope=['drinks'];
   peerReceive({...peerLatest,localId:next.id,orderId:next.id,date:next.date,revision:peerLatest.revision+1,mutationId:'v100-new',stage:'draft',draft:next});
  },
+ twoGroups(role){
+  this.scopedSetup(role);draft.scope=['kr','cn'];viewCat='kr';pos=0;
+  peerBase.draft=C.clone(draft);saveLocalEnvelope();render();
+ },
+ expandScope(){
+  const next=C.clone(peerBase);next.draft.scope.push('other');next.revision++;peerReceive(next);
+  return [keypad,draft.catalog[pos].id,draft.items['kr:7'].quantity,document.querySelectorAll('[data-act="jumpcat"][data-cat="other"]').length,catalog().length,cloudConflict];
+ },
  scopedState(){
   return {active:keypad?draft.catalog[pos].id:null,all:allSeen(),missing:catalog().filter(p=>!seen(p.id)).map(p=>p.id),
    states:catalog().map(p=>[draft.items[p.id].decision,draft.items[p.id].quantity,!!draft.deferred?.[p.id]]),
@@ -69,6 +77,11 @@ const spec=String.raw`
   try{await page.route('**/*',r=>r.request().url()==='https://ccx.invalid/ordering/'?r.fulfill({contentType:'text/html',body:html}):r.abort());
   await page.goto('https://ccx.invalid/ordering/');
   await page.addScriptTag({path:path.join(sourceDir,'redesign-preview/keyboard-fit.js')});page.setDefaultTimeout(6000);
+  await runCase(role+' '+width+' scope expands during keypad entry',async()=>{
+   await page.evaluate(role=>window.__ccx.twoGroups(role),role);
+   for(const selector of ['[data-act="open"][data-field="qty"][data-id="kr:7"]','[data-act="key"][data-key="2"]'])await page.locator(selector).first().click();
+   assert.deepEqual(await page.evaluate(()=>window.__ccx.expandScope()),[true,'kr:7','2',1,144,false]);
+  });
   await runCase(role+' '+width+' fold returns to each of 149 product rows',async()=>{
    await page.evaluate(role=>window.__ccx.allGoods(role,true),role);
    const checked=await page.evaluate(async()=>{

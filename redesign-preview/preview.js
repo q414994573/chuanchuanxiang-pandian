@@ -3447,7 +3447,10 @@ async function boot(){
  }
  let cfg={enabled:false};
  try{
-  const response=await fetch('./firebase-config.json',{cache:'no-store'});
+  // Only the main page starts the public configuration request during parsing.
+  const early=PRODUCTION&&window.ccxBootConfig;
+  if(early)delete window.ccxBootConfig;
+  const response=await (early||fetch('./firebase-config.json',{cache:'no-store'}));
   if(!response.ok)throw Error('云端配置请求失败');
   const parsed=await response.json();
   if(!parsed||typeof parsed!=='object'||typeof parsed.enabled!=='boolean')throw Error('云端配置格式错误');

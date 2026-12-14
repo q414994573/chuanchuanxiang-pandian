@@ -4,10 +4,10 @@ const fs=require('node:fs'),path=require('node:path');
 module.exports=function recovery(dir){
  const read=file=>fs.readFileSync(path.join(dir,file),'utf8');
  const png=file=>'data:image/png;base64,'+fs.readFileSync(path.join(dir,file)).toString('base64');
- let html=read('ordering/index.html');
+ let html=read('ordering/index.html').replace(/<script id="ccx-config-request">[\s\S]*?<\/script>/,'');
  const css=read('redesign-preview/preview.css').replace('../ordering/assets/overlay-relief-aligned.png',png('ordering/assets/overlay-relief-aligned.png'));
  if(/<\/style/i.test(css))throw Error('Unexpected style terminator');
- html=html.replace(/<link rel="stylesheet"[^>]+>/,()=>'<style>'+css+'</style>')
+ html=html.replace(/<link rel="preload" as="script"[^>]+>/,'').replace(/<link rel="stylesheet"[^>]+>/,()=>'<style>'+css+'</style>')
   .replace('src="./assets/emblem-small.png"','src="'+png('ordering/assets/emblem-small.png')+'"')
   .replace('href="./rescue.html"','href="./"').replace('打开备用入口','返回常用入口');
  const data={};
@@ -19,7 +19,7 @@ module.exports=function recovery(dir){
  const local=JSON.stringify(data).replace(/</g,'\\u003c');
  const scripts=['ordering/install.js','ordering/notice-navigation.js','count-core.js','ordering/phone-push.js','redesign-preview/preview.bundle.js','redesign-preview/keyboard-fit.js'];
  let i=0;
- html=html.replace(/<script(?: defer)? src="([^"]+)"><\/script>/g,(_,ref)=>{
+ html=html.replace(/<script(?: defer)? src="([^"]+)"(?: integrity="[^"]+")?><\/script>/g,(_,ref)=>{
   const file=path.join('ordering',ref.split('?')[0]);
   if(scripts[i++]!==file)throw Error('Review boot script order');
   let js=read(file);
