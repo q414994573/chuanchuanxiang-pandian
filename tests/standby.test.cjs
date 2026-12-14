@@ -8,7 +8,7 @@ test('only same-site authenticated order operations are relayed',async()=>{
   const r=await handle(req,{},async(url,opts)=>{
    assert.equal(url,'https://ccx-order-notices.q414994573.workers.dev'+path);
    assert.equal(opts.headers.get('Authorization'),'Bearer fixture');
-   assert(!opts.headers.has('Cookie'));assert.equal(opts.redirect,'error');
+   assert(!opts.headers.has('Cookie'));assert.equal(opts.redirect,'manual');
    assert.equal(await new Response(opts.body).text(),'{}');
    return Response.json({ok:true});
   });
@@ -28,4 +28,11 @@ test('empty 200, wrong hash, wrong MIME and service errors fail; transient outag
  let n=0;
  assert.deepEqual(await run([row],async()=>++n<3?new Response(''):new Response('ok',{headers:{'Content-Type':'text/html'}}),async()=>{}),[]);
  assert.equal(n,3);assert.equal((await run([row],async()=>new Response(''),async()=>{})).length,1);
+});
+test('standby never follows a redirect or passes through a Location header',async()=>{
+ const {handle}=await import('../ops/standby.mjs');
+ const r=await handle(new Request(base+'/bridge/health'),{},async(_,o)=>{
+  assert.equal(o.redirect,'manual');return Response.redirect('https://example.invalid/');
+ });
+ assert.equal(r.status,502);assert(!r.headers.has('Location'));
 });

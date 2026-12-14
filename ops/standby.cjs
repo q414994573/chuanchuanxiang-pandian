@@ -39,7 +39,7 @@ function build(out){
   function put(f,data){const name=path.join(out,f);fs.mkdirSync(path.dirname(name),{recursive:true});fs.writeFileSync(name,data);}
   for(const f of ['index.html','assets/storefront.jpg','redesign-preview/logo.jpg','catalog-legacy.json','ordering/assets/icons/apple-touch-v67.png','ordering/firebase-config.json'])put(f,fs.readFileSync(f));
   put('ordering/index.html',html);
-  put('_worker.js',read('ops/standby.mjs'));
+  put('_worker.js',read('ops/standby.mjs').replace('export async function handle','async function handle'));
   put('_routes.json',JSON.stringify({version:1,include:['/bridge/*'],exclude:[]}));
   put('_headers','/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  X-Frame-Options: DENY\n  Cache-Control: no-store\n');
   put('404.html','<meta charset="utf-8"><a href="/ordering/">打开川川香备用站</a>');

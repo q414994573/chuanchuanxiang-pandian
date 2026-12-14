@@ -21,7 +21,7 @@ export async function handle(req,env,send=fetch){
  }
  try{
   const r=await send(service+(health?'/order-notice/version':path),{
-   method:req.method,headers,body:health?undefined:req.body,redirect:'error',signal:AbortSignal.timeout(9000)
+   method:req.method,headers,body:health?undefined:req.body,redirect:'manual',signal:AbortSignal.timeout(9000)
   });
   if(!r.ok)return deny(r.status>=400?r.status:502);
   return new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
