@@ -1,0 +1,31 @@
+name: 川川香双站巡检
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_run:
+    workflows: ['Storefront checks and publication']
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: ccx-public-health
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 发布后等待边缘节点更新
+        if: github.event_name == 'workflow_run'
+        run: sleep 60
+      - name: 核对两站网页内容、脚本、图像和通知服务版本
+        run: node ops/check-sites.cjs
