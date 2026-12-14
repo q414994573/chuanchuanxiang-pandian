@@ -87,8 +87,12 @@ const css=`
 :host{display:block;color:#221d1b;font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
 *{box-sizing:border-box}
 header,nav,.line{display:flex;align-items:center;gap:7px;justify-content:space-between}
-header{position:sticky;top:0;background:#fff;z-index:2;border-bottom:1px solid #e8dfdb;padding:9px 12px}
-main{padding:12px 12px calc(26px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:#bb1827;color:white;z-index:2;padding:calc(7px + env(safe-area-inset-top,0px)) 12px 7px}
+header b{order:1;font-size:18px;text-align:center}header [data-go=close]{order:2}
+header button{color:white;background:transparent;border-color:#ffffff70;min-width:58px}
+header button:active{background:#ffffff24}
+header,main{padding-left:calc(12px + env(safe-area-inset-left,0px));padding-right:calc(12px + env(safe-area-inset-right,0px))}
+main{max-width:680px;margin:auto;padding-top:12px;padding-bottom:calc(26px + env(safe-area-inset-bottom,0px))}
 h2,h3,p{margin:10px 0}h2{font-size:20px}h3{font-size:17px;margin-top:20px}
 small{color:#695f59;font-weight:400;font-size:14px}
 button,input,select{font:inherit;color:inherit;background:white;border:1px solid #ddd2ce;min-width:0;min-height:45px;border-radius:12px;padding:7px 10px}
@@ -102,10 +106,10 @@ section,.summary{border:1px solid #ecdfdb;border-radius:16px;background:white;pa
 .row small{display:block}.row strong{color:#ad1325;text-align:right}.bar{display:grid;grid-template-columns:6em 1fr minmax(4em,29%);align-items:center;gap:5px;margin:10px 0;font-size:14px;font-variant-numeric:tabular-nums}
 .bar i,.bar b{display:block;border-radius:4px;height:9px;background:#f3edeb}.bar b{background:#bb1a2b}.bar strong{text-align:right}
 `;
-function open({api,products,valid}){
+function open({api,products,valid,feedback}){
  document.querySelector('#ccx-order-stats')?.close();
  const box=document.createElement('dialog');box.id='ccx-order-stats';box.setAttribute('aria-label','订货统计');
- box.style.cssText='width:min(100%,570px);height:94dvh;max-height:96%;max-width:100%;padding:0;border:0;border-radius:18px;margin:auto;background:#fff;overflow:auto;overscroll-behavior:contain';
+ box.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#fff;overflow:auto;overscroll-behavior:contain';
  const host=document.createElement('div');box.append(host);
  const ui=host.attachShadow({mode:'open'});
  document.body.append(box);
@@ -148,7 +152,11 @@ function open({api,products,valid}){
   }
  }
  ui.addEventListener('click',e=>{
-  e.stopPropagation();const b=e.target.closest('button');if(!b||b.disabled)return;
+  e.stopPropagation();
+  const b=e.target.closest('button');
+  if(!b){if(e.target.matches('input[type=search]'))feedback?.(e);return;}
+  if(b.disabled)return;
+  feedback?.(e);
   const go=b.dataset.go;
   if(go==='close'||!active()){box.close();return;}
   if(b.dataset.index!==undefined){scroll=box.scrollTop;selected=Number(b.dataset.index);show();box.scrollTop=0;return;}
@@ -162,8 +170,8 @@ function open({api,products,valid}){
  ui.addEventListener('input',e=>{if(e.target.type==='search'){query=e.target.value;list();}});
  ui.addEventListener('change',e=>{
   const t=e.target;
-  if(t.type==='date'){if(t.value&&t.validity.valid){anchor=t.value;load();}else t.value=anchor;}
-  if(t.tagName==='SELECT'){category=t.value;list();}
+  if(t.type==='date'){if(t.value&&t.validity.valid){feedback?.(e);anchor=t.value;load();}else t.value=anchor;}
+  if(t.tagName==='SELECT'){feedback?.(e);category=t.value;list();}
  });
  const resume=()=>{if(!document.hidden&&active())load();};
  document.addEventListener('visibilitychange',resume);

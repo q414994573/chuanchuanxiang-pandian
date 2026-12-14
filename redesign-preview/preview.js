@@ -2980,7 +2980,8 @@ document.body.addEventListener('click',async e=>{
  }
  if(act==='order-stats'&&shopLive()&&user&&member&&api?.statistics){
   const epoch=sessionEpoch,client=api;
-  Entry.stats.open({api:client,products:source.products,valid:()=>epoch===sessionEpoch&&api===client&&shopLive()&&!!member&&!!user});return;
+  interactionFeedback.play(e);
+  Entry.stats.open({api:client,feedback:interactionFeedback.play,products:source.products,valid:()=>epoch===sessionEpoch&&api===client&&shopLive()&&!!member&&!!user});return;
  }
  if(act==='seal-old'){await archiveOldOrders();return;}
  if(act==='resolve-cells'){try{await resolveCells();}catch(err){toast(Entry.sheet.message(err));}return;}

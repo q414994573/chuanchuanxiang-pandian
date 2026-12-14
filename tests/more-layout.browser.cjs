@@ -43,6 +43,7 @@ const src=fs.readFileSync(runner,'utf8').split('(async()=>{\n const browser=')[0
   };
   return JSON.stringify({draft});
  },
+ statsAudio(enabled){interactionFeedback.set('sound',enabled);},
  statsFixture(){
   this.guardFixture('finalized');
   api.statistics=async(from,to)=>{
@@ -68,6 +69,21 @@ const errors=[];
  try{
   for(const [width,height] of [[440,956],[320,568],[360,740],[375,812],[393,852]]){
    const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:'Asia/Seoul'});
+   await ctx.addInitScript(()=>{
+    window.statsTones=0;
+    const Native=window.AudioContext||window.webkitAudioContext;
+    window.AudioContext=class extends Native{
+     constructor(options){
+      super(options);window.statsContext=this;
+      const create=this.createOscillator.bind(this);
+      this.createOscillator=()=>{
+       const osc=create(),start=osc.start.bind(osc);
+       osc.start=(...args)=>{window.statsTones++;return start(...args);};
+       return osc;
+      };
+     }
+    };
+   });
    const page=await ctx.newPage();page.setDefaultTimeout(5000);
    page.on('pageerror',e=>errors.push(e.message));
    await page.route('**/*',route=>{
@@ -176,7 +192,7 @@ const errors=[];
     assert.deepEqual(decoded,[true,true]);
     console.log(engine,width,'cutoff, advance warning, scope expiry and archive images OK');
    }
-   if(width===320||width===440){
+   {
     const json=await page.evaluate(()=>window.__ccx.recoveryFixture());
     const before=await snapshot();
     await tap('[data-tab=more]');
@@ -200,29 +216,51 @@ const errors=[];
     assert.deepEqual(await page.evaluate(()=>window.__ccx.restored),[['2026-12-14','draft','1',true]]);
     console.log(engine,width,'explicit recovery, cancellation and renewed review OK');
    }
-   if(width===320||width===440){
-    await page.evaluate(()=>window.__ccx.statsFixture());
+   {
+    await page.evaluate(()=>{window.__ccx.statsFixture();window.__ccx.statsAudio(true);});
     await tap('[data-tab=more]');
+    await page.waitForFunction(()=>window.statsContext?.state==='running');
     const before=await snapshot();
-    await tap('[data-act=order-stats]');
+    const soundTap=async(locator,expected=1)=>{
+     await page.waitForTimeout(85);
+     const n=await page.evaluate(()=>window.statsTones);
+     await locator.tap();
+     assert.equal(await page.evaluate(()=>window.statsTones),n+expected,String(locator));
+    };
+    await soundTap(page.locator('[data-act=order-stats]'));
     const stats=page.locator('#ccx-order-stats');
     await stats.locator('.summary').waitFor();
+    const checkFullScreen=async()=>assert(await stats.evaluate(el=>{
+     const r=el.getBoundingClientRect(),style=getComputedStyle(el);
+     return r.x===0&&r.y===0&&Math.abs(r.width-innerWidth)<=1&&Math.abs(r.height-innerHeight)<=1&&style.borderRadius==='0px';
+    }),'statistics must fill the entire viewport');
+    await checkFullScreen();
     assert.match(await stats.locator('.summary').innerText(),/2 张定稿单.*1 个定稿日/);
     await stats.locator('input[type=search]').fill('生菜');
-    await stats.locator('.row').first().click();
+    await soundTap(stats.locator('.row strong').first());
+    await checkFullScreen();
     assert.match(await stats.locator('section h2').innerText(),/3통/);
     assert.equal(await stats.locator('section .bar').count()>=8,true);
     assert(await stats.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    await stats.locator('[data-go=list]').click();
-    await stats.locator('[data-go=week]').click();
+    await soundTap(stats.locator('[data-go=list]'));
+    await soundTap(stats.locator('[data-go=week]'));
     await stats.locator('.summary').waitFor();
+    for(const go of ['now','month','now']){
+     await soundTap(stats.locator('[data-go='+go+']'));
+     await stats.locator('.summary').waitFor();
+    }
     await page.evaluate(()=>window.failStats=true);
-    await stats.locator('[data-go=refresh]').click();
+    await soundTap(stats.locator('[data-go=refresh]'));
     await stats.getByText(/无法核实完整订单/).waitFor();
     assert.equal(await stats.locator('.row').count(),0);
-    await stats.locator('[data-go=close]').click();
+    await soundTap(stats.locator('[data-go=close]'));
     assert.equal(await snapshot(),before);
-    console.log('PASS statistics',width);
+    await page.evaluate(()=>{window.__ccx.statsAudio(false);window.failStats=false;});
+    await soundTap(page.locator('[data-act=order-stats]'),0);
+    await soundTap(stats.locator('[data-go=week]'),0);
+    await soundTap(stats.locator('[data-go=close]'),0);
+    assert.equal(await snapshot(),before);
+    console.log('PASS statistics sound on/off',width);
    }
    await ctx.close();
   }
