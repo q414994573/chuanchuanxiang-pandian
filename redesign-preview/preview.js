@@ -3445,12 +3445,12 @@ async function boot(){
   const u=new URL(location.href);
   if(u.searchParams.has('order')||u.searchParams.has('sample')){u.searchParams.delete('order');u.searchParams.delete('sample');historyReplace(u);}
  }
- // These static files are public. Do not open storage or start auth until config passes.
- const assets=Promise.all([fetch('../current-order.json',{cache:'no-store'}),fetch('../redesign-preview/aliases.json',{cache:'no-store'})])
-  .then(responses=>({responses}),error=>({error}));
  let cfg={enabled:false};
  try{
-  const response=await fetch('./firebase-config.json',{cache:'no-store'});
+  // Only the main page starts the public configuration request during parsing.
+  const early=PRODUCTION&&window.ccxBootConfig;
+  if(early)delete window.ccxBootConfig;
+  const response=await (early||fetch('./firebase-config.json',{cache:'no-store'}));
   if(!response.ok)throw Error('云端配置请求失败');
   const parsed=await response.json();
   if(!parsed||typeof parsed!=='object'||typeof parsed.enabled!=='boolean')throw Error('云端配置格式错误');
@@ -3463,10 +3463,7 @@ async function boot(){
  }
  if(PRODUCTION&&!cfg.enabled){app.innerHTML='<div class="card"><h1>新版正式入口准备中</h1><p>尚未启用，不会读取或改写你的盘货数据。</p><a href="./">重新连接正式入口</a></div>';document.querySelector('.tabs')?.setAttribute('hidden','');return;}
  releaseLocked=false;
- const ready=await assets;
- if(ready.error)throw ready.error;
- const [orderRes,aliasRes]=ready.responses;
- if(!orderRes.ok||!aliasRes.ok)throw Error('商品目录加载失败');
+ const [orderRes,aliasRes]=await Promise.all([fetch('../current-order.json',{cache:'no-store'}),fetch('../redesign-preview/aliases.json',{cache:'no-store'})]);
  source=await orderRes.json();
  const aliasFile=await aliasRes.json();
  aliasById=new Map(aliasFile.items.map(item=>[item.id,item.aliases]));

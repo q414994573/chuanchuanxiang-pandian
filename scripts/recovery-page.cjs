@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 module.exports=function recovery(dir){
  const read=file=>fs.readFileSync(path.join(dir,file),'utf8');
  const png=file=>'data:image/png;base64,'+fs.readFileSync(path.join(dir,file)).toString('base64');
- let html=read('ordering/index.html');
+ let html=read('ordering/index.html').replace(/<script id="ccx-config-request">[\s\S]*?<\/script>/,'');
  const css=read('redesign-preview/preview.css').replace('../ordering/assets/overlay-relief-aligned.png',png('ordering/assets/overlay-relief-aligned.png'));
  if(/<\/style/i.test(css))throw Error('Unexpected style terminator');
  html=html.replace(/<link rel="preload" as="script"[^>]+>/,'').replace(/<link rel="stylesheet"[^>]+>/,()=>'<style>'+css+'</style>')
