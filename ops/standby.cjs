@@ -39,9 +39,19 @@ function build(out){
   function put(f,data){const name=path.join(out,f);fs.mkdirSync(path.dirname(name),{recursive:true});fs.writeFileSync(name,data);}
   for(const f of ['index.html','assets/storefront.jpg','redesign-preview/logo.jpg','catalog-legacy.json','ordering/assets/icons/apple-touch-v67.png','ordering/firebase-config.json'])put(f,fs.readFileSync(f));
   put('ordering/index.html',html);
+  // Mirror only the public release allowlist, never a browser's storage or request.
+  const allowed=new Set(require('../scripts/site-files.cjs'));
+  const manifest=JSON.parse(read('ordering/phone-service.js').match(/^const shellManifest=(.*);$/m)[1]);
+  for(const [ref,sha] of Object.entries(manifest.digests)){
+   const file=path.posix.join('ordering',ref.split('?')[0]);
+   if(!allowed.has(file))throw Error('Not a public asset: '+file);
+   const bytes=fs.readFileSync(file);
+   if(!bytes.length||require('node:crypto').createHash('sha256').update(bytes).digest('hex')!==sha)throw Error('Invalid recovery bytes: '+file);
+   put('recovery/'+sha+'.bin',bytes);
+  }
   put('_worker.js',read('ops/standby.mjs').replace('export async function handle','async function handle'));
   put('_routes.json',JSON.stringify({version:1,include:['/bridge/*'],exclude:[]}));
-  put('_headers','/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Content-Security-Policy: frame-ancestors \'none\'; object-src \'none\'; base-uri \'none\'\n  Cache-Control: no-store\n');
+  put('_headers','/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Content-Security-Policy: frame-ancestors \'none\'; object-src \'none\'; base-uri \'none\'\n  Cache-Control: no-store\n/recovery/*\n  Access-Control-Allow-Origin: https://q414994573.github.io\n  Content-Type: application/octet-stream\n');
   put('404.html','<meta charset="utf-8"><a href="/ordering/">打开川川香备用站</a>');
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 }
