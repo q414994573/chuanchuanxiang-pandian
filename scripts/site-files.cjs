@@ -18,6 +18,7 @@ if(require.main===module){
   fs.mkdirSync(path.dirname(target),{recursive:true});
   fs.copyFileSync(path.resolve(__dirname,'..',src),target,fs.constants.COPYFILE_EXCL);
  }
- console.log(list.length+' published resources');
+ fs.writeFileSync(path.join(out,'ordering/rescue.html'),require('./recovery-page.cjs')(out));
+ console.log((list.length+1)+' published resources');
 }
 module.exports=list;

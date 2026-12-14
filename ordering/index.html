@@ -37,6 +37,9 @@ body:has(>#ccx-welcome)::before{animation:ccx-imprint .35s ease-out 4.65s both}
 @media(prefers-reduced-motion:reduce){#ccx-welcome{display:none}#ccx-welcome *{animation:none!important;transition:none!important}}
 #notice-hint{position:fixed;z-index:9900;top:calc(env(safe-area-inset-top) + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;padding:6px 10px;border-radius:10px;background:#fff8f4;color:#431d23;box-shadow:0 2px 8px #0003}
 #notice-detail{max-width:min(88vw,30rem);max-height:80vh;border:0;border-radius:12px;padding:16px;color:#421820}#notice-detail div{white-space:pre-wrap}#notice-detail::backdrop{background:#0007}
+#ccx-start-help{margin:18px auto;padding:18px;max-width:460px;background:white;color:#291f1c;border-radius:16px;font:16px/1.5 system-ui,sans-serif}
+#ccx-start-help a{display:block;padding:12px;background:#b81727;color:white;text-align:center;border-radius:12px;font-weight:bold;text-decoration:none}
+body:has(#ccx-start-help) .tabs{display:none}
 </style>
 </head>
 <body>
@@ -98,7 +101,21 @@ body:has(>#ccx-welcome)::before{animation:ccx-imprint .35s ease-out 4.65s both}
 <div class="banner">川川香<img src="./assets/emblem-small.png" alt="" width="23" height="23"></div>
 <button id="ccx-install" type="button" hidden>安装到主屏幕</button>
 <script src="./install.js?v=20261213-review2"></script>
-<div id="app"><p>正在连接，请稍候…</p><p>若未能连接，请检查网络后<a href="./">重新打开</a>。</p></div>
+<div id="app"><div id="ccx-start-help"><strong>正在连接，请稍候…</strong><p>如果一直停在这里，请联网后使用备用入口。请保留本机草稿。</p><a href="./rescue.html">打开备用入口</a></div></div>
+<script>
+(() => {
+ const app=document.getElementById('app'),link=document.querySelector('#ccx-start-help a');
+ const watch=new MutationObserver(()=>{
+  if(document.getElementById('ccx-start-help'))return;
+  watch.disconnect();
+  if(app.textContent.startsWith('暂时无法载入订货资料')||app.textContent.includes('暂时无法连接川川香')){
+   link.style.cssText='display:block;text-align:center;padding:14px;margin:12px;background:#bb1827;color:white;border-radius:12px';
+   app.append(link);
+  }
+ });
+ watch.observe(app,{childList:true});
+})();
+</script>
 <nav class="tabs"><button type="button" data-act="tab" data-tab="count">盘货</button><button type="button" data-act="tab" data-tab="order">订单</button><button type="button" data-act="tab" data-tab="more">更多</button></nav>
 <aside id="notice-hint" hidden aria-label="定稿通知"><span role="status"></span> <button type="button">查看</button> <button type="button">收起</button></aside>
 <dialog id="notice-detail" aria-labelledby="notice-heading"><h2 id="notice-heading">订单通知记录</h2><div></div><form method="dialog"><button>返回</button></form></dialog>

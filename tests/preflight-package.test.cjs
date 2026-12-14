@@ -22,7 +22,7 @@ test('public build is reproducible and contains only the declared site files',()
  const second=stage('repeated');
  for(const out of [staged,second]){
   const entries=readdirSync(out,{recursive:true,withFileTypes:true}).filter(e=>!e.isDirectory());
-  assert.deepEqual(entries.map(e=>path.relative(out,path.join(e.parentPath,e.name))).sort(),[...files].sort());
+  assert.deepEqual(entries.map(e=>path.relative(out,path.join(e.parentPath,e.name))).sort(),[...files,'ordering/rescue.html'].sort());
   for(const entry of entries)assert(entry.isFile());
  }
  for(const p of files){
@@ -54,4 +54,14 @@ test('shared ordering keeps normal validation, proof rehearsal remains isolated'
  assert.doesNotMatch(rules,/countChecks\/|testClock\//);
  assert.match(rules,/let local=request\.time\+/);
  assert.match(require('../scripts/phase3-rules.cjs').generate({proof:true}),/countChecks\//);
+});
+
+test('single-file recovery uses the same public assets and production mode',()=>{
+ const rescue=read('ordering/rescue.html').toString();
+ assert.equal(rescue,require('../scripts/recovery-page.cjs')(staged));
+ assert.equal(rescue,readFileSync(path.join(stage('alternate'),'ordering/rescue.html'),'utf8'));
+ assert.match(rescue,/data-order-mode="production"/);
+ assert.doesNotMatch(rescue,/<script[^>]* src=|<link rel="stylesheet"/i);
+ for(const p of ['count-core.js','redesign-preview/preview.bundle.js','ordering/phone-push.js'])assert(rescue.includes(read(p).toString()));
+ for(const p of ['ordering/firebase-config.json','current-order.json','redesign-preview/aliases.json'])assert(rescue.includes(JSON.stringify(read(p).toString()).replace(/</g,'\\u003c')));
 });

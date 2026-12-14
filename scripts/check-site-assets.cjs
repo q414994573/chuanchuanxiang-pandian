@@ -29,6 +29,8 @@ function references(file,body){
 function check(files){
  const published=new Set(files);
  if(published.size!==files.length)throw Error('Duplicate published path');
+ // Generated during staging. Validate its full source set before accepting the link.
+ if(files.includes('ordering/index.html')&&require('./recovery-page.cjs')(root))published.add('ordering/rescue.html');
  for(const file of files){
   const local=path.join(root,file);
   if(!fs.statSync(local).isFile()||!fs.statSync(local).size)throw Error('Empty or missing: '+file);

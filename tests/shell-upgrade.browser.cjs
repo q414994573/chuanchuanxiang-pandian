@@ -80,6 +80,15 @@ async function update(page){
  const check=(page,slot,manifest)=>version(page,slot).then(s=>assert.deepEqual(s,{ok:true,version:manifest.version}));
  try{
   await launch();
+  // The separate page must boot without any additional static requests.
+  const rescue=await ctx.newPage();
+  await rescue.route('**/*',r=>r.request().url()===base+'isolated/ordering/rescue.html'?
+   r.fulfill({contentType:'text/html; charset=utf-8',body:require('../scripts/recovery-page.cjs')(root)}):r.abort());
+  await rescue.goto(base+'isolated/ordering/rescue.html',{waitUntil:'domcontentloaded'});
+  await rescue.waitForFunction(()=>document.querySelector('#app')?.innerText.includes('请登录'));
+  assert(await rescue.evaluate(()=>!!window.ccxPhone&&document.querySelector('.banner img').naturalWidth>0&&getComputedStyle(document.body).marginTop==='0px'));
+  await rescue.close();
+  console.log('PASS',engine,'self-contained rescue without secondary resources');
   const first=await open();
   await check(first,'active',prior);
   await first.reload({waitUntil:'domcontentloaded'});
