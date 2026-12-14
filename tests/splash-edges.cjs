@@ -7,6 +7,7 @@ module.exports=async function testSplashEdges(browser,width,{height=844,safeTop=
   await page.route('**/*',route=>{
    const u=new URL(route.request().url());
    const file=u.pathname==='/ordering/'?'ordering/index.html':u.pathname.slice(1);
+   if(file==='ordering/index.html')return route.fulfill({contentType:'text/html',body:require('./fixture-entry.cjs')()});
    if(/\.(html|css|png)$/.test(file)&&fs.existsSync(path.join(root,file)))
     return route.fulfill({path:path.join(root,file)});
    return route.fulfill({contentType:'text/javascript',body:''});
