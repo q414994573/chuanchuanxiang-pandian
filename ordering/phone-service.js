@@ -128,7 +128,7 @@ self.addEventListener('notificationclick',event=>{
 });
 
 // A worker owns exactly one build. Leave the old worker in charge until its tabs close.
-const shellManifest={"version":"d1e0b03f05550ca9","digests":{"index.html":"9d85d50a2b10422846731a3ff8f9f22c383ff7c10df8945d37f46b85a83d58ed","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"b266f9d93664bb78bec2fab683fd3c2166f6d0fd756011fd677e816017c37e2b","../redesign-preview/aliases.json":"7e804485aea48ebc9446d64103883ca977c314a0babac86a157d161900539660","../redesign-preview/preview.css?v=20261213-more1":"d11e0f66021d6619cf81805e8e03984d4a82ee66e49f2426e9be40b4fc03d8b0","./install.js?v=20261213-review2":"c2afd849560aab6d54cdbf2c1fdbacd6b45497093cde0a945427a0488b3a9dde","./notice-navigation.js?v=20261211-order8":"caa5d6fa521f5c23c2f53e2cb0f4dd92e4cf45862615e3fe31eaa9d4ea3e3797","../count-core.js?v=20261212-safe1":"967ce2c7aec8911c1d3cdf81b8f39d9f147b48bc3b7cf9294f0a1a78fccd52fe","./phone-push.js?v=20261211-order8":"89301c68d189546ee0d956979ec98e38994c26946003012493a2a791adad8c24","../redesign-preview/preview.bundle.js?v=20261214-stats2":"63e103b858eb8c00f95300af2a414b863418a8543d93d907936a69b487ecc3af","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
+const shellManifest={"version":"7b34ed4d67c8e175","digests":{"index.html":"e8195c4c1ee42791ac6895884aea895f3bde0ce0cc7dc612a629990b6d659764","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"b266f9d93664bb78bec2fab683fd3c2166f6d0fd756011fd677e816017c37e2b","../redesign-preview/aliases.json":"7e804485aea48ebc9446d64103883ca977c314a0babac86a157d161900539660","../redesign-preview/preview.bundle.js?v=63e103b858eb8c00":"63e103b858eb8c00f95300af2a414b863418a8543d93d907936a69b487ecc3af","../redesign-preview/preview.css?v=20261213-more1":"d11e0f66021d6619cf81805e8e03984d4a82ee66e49f2426e9be40b4fc03d8b0","./install.js?v=20261213-review2":"c2afd849560aab6d54cdbf2c1fdbacd6b45497093cde0a945427a0488b3a9dde","./notice-navigation.js?v=20261211-order8":"caa5d6fa521f5c23c2f53e2cb0f4dd92e4cf45862615e3fe31eaa9d4ea3e3797","../count-core.js?v=967ce2c7aec8911c":"967ce2c7aec8911c1d3cdf81b8f39d9f147b48bc3b7cf9294f0a1a78fccd52fe","./phone-push.js?v=20261211-order8":"89301c68d189546ee0d956979ec98e38994c26946003012493a2a791adad8c24","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
 const prefix='ccx-ordering-opening-',nameOfShell=prefix+shellManifest.version;
 const rootURL=new URL('index.html',self.registration.scope).href;
 const resources=new Map(Object.entries(shellManifest.digests).map(([p,d])=>[new URL(p,rootURL).href,d]));
@@ -202,9 +202,15 @@ self.addEventListener('fetch',ev=>{
  ev.respondWith((async()=>{
   const hit=await saved(nav?rootURL:u.href).catch(()=>null);
   if(hit)return hit;
-  try{return await fetch(req);}catch(e){
+  try{
+   const response=await fetch(req);
+   if(!nav)return response;
+   if(!response.ok||!response.headers.get('content-type')?.includes('text/html')||
+      !(await response.clone().text()).includes('id="app"'))throw Error('Invalid entry');
+   return response;
+  }catch(e){
    if(!nav)throw e;
-   return new Response('<meta charset=utf-8><meta name="viewport" content="width=device-width"><p>本机启动资料不完整，请联网后重试。请勿清除草稿。</p><a href="./">重新打开</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}});
+   return new Response('<meta charset=utf-8><meta name="viewport" content="width=device-width"><p>本机启动资料不完整，请联网后重试。请勿清除草稿。</p><a href="./">重新打开</a><p>备用站需另行登录，未同步输入保留在本机原入口。</p><a rel="noreferrer noopener" target="_blank" href="https://ccx-standby-414994573.pages.dev/ordering/">打开独立备用站</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}});
   }
  })());
 });

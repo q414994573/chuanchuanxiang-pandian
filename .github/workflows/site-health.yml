@@ -29,3 +29,10 @@ jobs:
         run: sleep 60
       - name: 核对两站网页内容、脚本、图像和通知服务版本
         run: node ops/check-sites.cjs
+      - name: 安装只读浏览器检查依赖
+        id: browser
+        if: success() || failure()
+        run: npm ci --prefix ops/publish --ignore-scripts --no-audit --no-fund
+      - name: 分别打开双站并检查登录框（不登录）
+        if: "!cancelled() && steps.browser.outcome == 'success'"
+        run: node ops/publish/public-smoke.cjs

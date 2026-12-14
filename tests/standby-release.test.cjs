@@ -19,3 +19,12 @@ test('only recover own failed production deployment, never another release',()=>
  info.canonical_deployment.environment='preview';
  assert.throws(()=>target(info));
 });
+test('each site has its own retry and outcome even when the other one fails',async()=>{
+ const {probeBoth}=require('../ops/publish/public-smoke.cjs');
+ const {primary,standby}=require('../ops/publish/gate.cjs');
+ let tries=0;
+ const results=await probeBoth(async url=>{
+  if(url===primary||!tries++)throw Error('offline');
+ },async()=>{});
+ assert.deepEqual(results,[{url:primary,attempt:2,ok:false,error:'offline'},{url:standby,attempt:2,ok:true}]);
+});

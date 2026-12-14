@@ -14,8 +14,10 @@ async function smoke(url){
    return new URL(req.url()).origin===new URL(url).origin&&['GET','HEAD'].includes(req.method())?route.continue():route.abort();
   });
   await p.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
+  if(p.url()!==url)throw Error('Unexpected navigation '+p.url());
   await p.getByText('去登录',{exact:true}).click({timeout:20000});
   await p.locator('input[type=password]').first().waitFor({state:'visible',timeout:10000});
+  if(p.url()!==url)throw Error('Fallback instead of requested page');
   if(url===standby&&!await p.locator('.banner').innerText().then(s=>s.includes('备用')))throw Error('Wrong site');
   console.log('Login form verified',url);
  }finally{await browser.close();}
@@ -40,5 +42,5 @@ async function verify(mode,out){
   else throw Error('Invalid stage');
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 }
-module.exports={gate,verify};
+module.exports={gate,verify,smoke,primary,standby};
 if(require.main===module)verify(...process.argv.slice(2)).catch(e=>{console.error(e);process.exitCode=1;});

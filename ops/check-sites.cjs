@@ -19,8 +19,8 @@ async function check(row,get=fetch){
  const r=await get(row.url,{redirect:'error',signal:AbortSignal.timeout(18000),cache:'no-store'});
  if(r.status!==200)throw Error('HTTP '+r.status);
  const b=Buffer.from(await r.arrayBuffer());
- if(!b.length)throw Error('empty response');
- if(row.sha&&hash(b)!==row.sha)throw Error('content mismatch');
+ if(!b.length||!b.toString('utf8').trim())throw Error('empty response');
+ if(row.sha&&hash(b)!==row.sha)throw Error('content mismatch expected='+row.sha.slice(0,16)+' received='+hash(b).slice(0,16));
  if(!row.sha&&JSON.parse(b.toString()).version!=='order10')throw Error('unexpected API version');
  const mime=r.headers.get('content-type')||'',p=new URL(row.url).pathname;
  if((p.endsWith('/')||p.endsWith('.html'))&&!mime.includes('text/html')||p.endsWith('.js')&&!/javascript|ecmascript/.test(mime)||p.endsWith('.css')&&!mime.includes('text/css'))throw Error('unexpected content type');
@@ -46,7 +46,14 @@ if(require.main===module)(async()=>{
   require('node:child_process').execFileSync(process.execPath,['scripts/site-files.cjs',main]);
   require('./standby.cjs')(standby);
   const rows=expectations(main,standby),total=rows.length;
-  const failed=await run(rows);
+  const groups=[['primary',root],['standby',backup]];
+  const failed=(await Promise.all(groups.map(async ([label,base])=>{
+   const group=rows.filter(r=>r.url.startsWith(base)),count=group.length;
+   if(!count)throw Error('Missing '+label+' checks');
+   const errors=await run(group);
+   console.log(new Date().toISOString(),label,count-errors.length+'/'+count);
+   return errors;
+  }))).flat();
   for(const reason of failed)console.error('::error::'+reason);
   console.log(new Date().toISOString(),total-failed.length+'/'+total,'public checks');
   if(failed.length)process.exitCode=1;
