@@ -67,3 +67,45 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: publish
+  standby:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ccx-standby
+    env:
+      OUT: ${{ runner.temp }}/standby
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CCX_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix ops/publish --ignore-scripts --no-audit --no-fund
+      - name: Verify main files and mobile login before standby promotion
+        run: |
+          sleep 60
+          node ops/publish/gate.cjs prepare "$OUT"
+      - name: Save recovery point and deploy the matching standby
+        id: upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CCX_PAGES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node ops/publish/pages.cjs upload "$OUT"
+      - name: Confirm new production deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CCX_PAGES_TOKEN }}
+          PREVIOUS: ${{ steps.upload.outputs.previous }}
+        run: |
+          sleep 30
+          node ops/publish/pages.cjs confirm
+      - name: Verify both sites and standby login
+        run: node ops/publish/gate.cjs verify "$OUT"
+      - name: Restore previous standby only if this release is still live
+        if: failure() && steps.upload.outputs.previous != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CCX_PAGES_TOKEN }}
+          PREVIOUS: ${{ steps.upload.outputs.previous }}
+        run: node ops/publish/pages.cjs rollback
