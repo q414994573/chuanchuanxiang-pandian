@@ -190,26 +190,57 @@ self.addEventListener('activate',ev=>ev.waitUntil((async()=>{
 self.addEventListener('message',ev=>{
  if(ev.data==='ccx-shell-status')ev.waitUntil(complete().catch(()=>false).then(ok=>ev.ports[0]?.postMessage({ok,version:shellManifest.version})));
 });
+// Only recover exact public release bytes. Never pass through the incoming
+// navigation, notification tag, credentials or any private API requests.
+const mirrorOrigin='https://ccx-standby-414994573.pages.dev';
+async function checkedAsset(response,sha){
+ if(!response||response.status!==200||response.redirected)throw Error('Missing public resource');
+ const bytes=await response.arrayBuffer();
+ const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+ if(!bytes.byteLength||actual!==sha)throw Error('Wrong public resource');
+ return bytes;
+}
+async function recoverAsset(url){
+ const sha=resources.get(url);
+ if(!sha)throw Error('Not part of the public release');
+ const options={cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'};
+ let bytes;
+ try{
+  bytes=await checkedAsset(await fetch(url,{...options,signal:AbortSignal.timeout(5500)}),sha);
+ }catch{
+  bytes=await checkedAsset(await fetch(mirrorOrigin+'/recovery/'+sha+'.bin',{...options,signal:AbortSignal.timeout(9000)}),sha);
+ }
+ const ext=new URL(url).pathname.split('.').pop();
+ const mime={html:'text/html;charset=utf-8',js:'application/javascript',css:'text/css',png:'image/png',json:'application/json'}[ext];
+ if(!mime)throw Error('Unknown public resource');
+ return new Response(bytes,{headers:{'Content-Type':mime,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
+}
 let repair;
 self.addEventListener('fetch',ev=>{
  const req=ev.request,u=new URL(req.url),scope=new URL(self.registration.scope);
  if(req.method!=='GET'||u.origin!==scope.origin)return;
  const nav=req.mode==='navigate'&&[scope.pathname,scope.pathname+'index.html'].includes(u.pathname);
- if(!nav&&!resources.has(u.href))return;
+ const rescue=req.mode==='navigate'&&u.pathname===scope.pathname+'rescue.html';
+ if(!nav&&!rescue&&!resources.has(u.href))return;
  if(nav)ev.waitUntil(complete().catch(()=>false).then(ok=>{
   if(!ok)return repair??=stage().catch(()=>{}).finally(()=>{repair=null;});
  }));
  ev.respondWith((async()=>{
-  const hit=await saved(nav?rootURL:u.href).catch(()=>null);
-  if(hit)return hit;
+  const key=nav?rootURL:u.href;
   try{
-   const response=await fetch(req);
-   if(!nav)return response;
-   if(!response.ok||!response.headers.get('content-type')?.includes('text/html')||
-      !(await response.clone().text()).includes('id="app"'))throw Error('Invalid entry');
-   return response;
+   if(rescue){
+    const r=await fetch(req,{signal:AbortSignal.timeout(9000)});
+    if(!r.ok||r.redirected||!r.headers.get('content-type')?.includes('text/html')||
+       !(await r.clone().text()).includes('id="app"'))throw Error('Invalid rescue page');
+    return r;
+   }
+   const hit=await saved(key).catch(()=>null);
+   if(hit){
+    try{await checkedAsset(hit.clone(),resources.get(key));return hit;}catch{}
+   }
+   return await recoverAsset(key);
   }catch(e){
-   if(!nav)throw e;
+   if(!nav&&!rescue)throw e;
    return new Response('<meta charset=utf-8><meta name="viewport" content="width=device-width"><p>本机启动资料不完整，请联网后重试。请勿清除草稿。</p><a href="./">重新打开</a><p>备用站需另行登录，未同步输入保留在本机原入口。</p><a rel="noreferrer noopener" target="_blank" href="https://ccx-standby-414994573.pages.dev/ordering/">打开独立备用站</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}});
   }
  })());

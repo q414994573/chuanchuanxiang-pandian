@@ -12,12 +12,14 @@ function expectations(main,standby){
  const manifest=JSON.parse(fs.readFileSync(path.join(main,'ordering/phone-service.js'),'utf8').match(/^const shellManifest=(.*);$/m)[1]);
  for(const [ref,sha] of Object.entries(manifest.digests))if(ref.includes('?'))rows.push({url:new URL(ref,root+'ordering/').href,sha});
  for(const file of ['index.html','ordering/index.html','ordering/firebase-config.json','assets/storefront.jpg','redesign-preview/logo.jpg','catalog-legacy.json','ordering/assets/icons/apple-touch-v67.png'])add(backup,file.replace(/index\.html$/,''),file);
+ for(const sha of new Set(Object.values(manifest.digests)))rows.push({url:backup+'recovery/'+sha+'.bin',sha,mirror:true});
  rows.push({url:backup+'bridge/health'});
  return rows;
 }
 async function check(row,get=fetch){
  const r=await get(row.url,{redirect:'error',signal:AbortSignal.timeout(18000),cache:'no-store'});
  if(r.status!==200)throw Error('HTTP '+r.status);
+ if(row.mirror&&!['*',new URL(root).origin].includes(r.headers.get('access-control-allow-origin')))throw Error('Mirror CORS unavailable');
  const b=Buffer.from(await r.arrayBuffer());
  if(!b.length||!b.toString('utf8').trim())throw Error('empty response');
  if(row.sha&&hash(b)!==row.sha)throw Error('content mismatch expected='+row.sha.slice(0,16)+' received='+hash(b).slice(0,16));
