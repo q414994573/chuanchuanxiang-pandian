@@ -88,9 +88,15 @@ function open({api,products,valid,feedback}){
  async function load(reload=false){
   const ticket=++seq,alive=()=>ticket===seq&&active();
   ready=false;selected=null;box.scrollTop=0;
-  if(reload){raw=null;previous=null;}
   try{
-   w=windowFor(spec,today());
+   const now=today();
+   if(now!==openedOn&&spec.anchor===openedOn&&['week','month'].includes(spec.mode))spec.anchor=now;
+   openedOn=now;
+   const next=windowFor(spec,now);
+   // A changed date label must never be paired with yesterday's cached records.
+   if(reload||next.from!==w?.from||next.to!==w?.to)raw=null;
+   if(reload||next.prior?.from!==w?.prior?.from||next.prior?.to!==w?.prior?.to)previous=null;
+   w=next;
    const need=compareNeeded(tab,rank,f)&&w.prior;
    if(!raw||(need&&!previous)){
     frame(periodBar()+'<p role="status" class="empty">正在核对定稿单…</p>');
@@ -165,10 +171,10 @@ function open({api,products,valid,feedback}){
     return;
    }
    f=readFilters();load();
-  }catch(e){const alert=get('.alert');if(alert){alert.textContent=e.message;alert.scrollIntoView({block:'nearest'});}}
+  }catch(e){const alert=get('#shade .alert');if(alert){alert.textContent=e.message;alert.scrollIntoView({block:'nearest'});}}
  }
  function submitFilter(){
-  const alert=get('.alert');
+  const alert=get('#shade .alert');
   if(alert)alert.textContent='';
   const button=get('[data-go=apply]');
   if(!button||!data)return;
@@ -176,8 +182,9 @@ function open({api,products,valid,feedback}){
    const draft=readFilters();
    if(draft.trend&&!previous){button.textContent='应用并对比';return;}
    const set=new Set(draft.weekdays);
-   const current=report(raw,products,w.from,w.to,set);
-   const old=draft.trend&&previous&&w.prior?report(previous,products,w.prior.from,w.prior.to,set):null;
+   const same=draft.weekdays.join(',')===f.weekdays.join(',');
+   const current=same?data:report(raw,products,w.from,w.to,set);
+   const old=draft.trend&&previous&&w.prior?(same&&prior?prior:report(previous,products,w.prior.from,w.prior.to,set)):null;
    const n=current.count?filterRows(current,old,draft).length:0;
    button.textContent='应用 · '+n+' 样';
   }catch{button.textContent='应用筛选';}
@@ -194,7 +201,7 @@ function open({api,products,valid,feedback}){
   feedback?.(e);
   const v=b.dataset,go=v.go;
   if(go==='close'){box.close();return;}
-  if(go==='refresh'){if(spec.anchor===w?.to&&['week','month'].includes(spec.mode)&&w?.to===openedOn)spec.anchor=today();openedOn=today();load(true);return;}
+  if(go==='refresh'){load(true);return;}
   if(go==='home'){f=defaults();tab='products';setPeriod('month');return;}
   if(v.help!==undefined){
    box.style.overflow='hidden';focusBefore=b;
@@ -266,10 +273,7 @@ function open({api,products,valid,feedback}){
   else if(t.id==='status'||t.id==='sort'){f[t.id]=t.value;load();}
  });
  let openedOn=today();
- const resume=()=>{if(!document.hidden&&active()){
-  if(spec.anchor===openedOn&&['week','month'].includes(spec.mode))spec.anchor=today();
-  openedOn=today();load(true);
- }};
+ const resume=()=>{if(!document.hidden&&active())load(true);};
  document.addEventListener('visibilitychange',resume);
  box.addEventListener('cancel',e=>{
   if(get('#explain')?.firstChild){e.preventDefault();dismiss();}

@@ -36,6 +36,8 @@ function fixture(){
  order('2027-04-15','A',6,1);
  order('2027-04-20','A',4,2);
  order('2027-04-21','A',null,1);
+ order('2027-04-22','A',3,1);
+ order('2027-05-01','A',7,1);
  window.testStats={calls:[],taps:0,badDate:'',hold:false,release:null};
  const t=window.testStats;
  const api={async statistics(start,end){
@@ -170,6 +172,17 @@ async function exercise(browser,width){
   await page.evaluate(()=>window.testStats.release());
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
   assert.match(await nameContains('粉条').innerText(),/18\s*包/);
+  // Leave the sheet open past Korean midnight. Period labels and records must advance together.
+  await page.clock.setFixedTime(new Date('2027-04-21T15:01:00Z'));
+  await tab('compare').tap();
+  await ready();
+  assert.match(await pair.innerText(),/21包/);
+  assert.equal((await page.evaluate(()=>window.testStats.calls)).some(([a,b])=>a==='2027-03-01'&&b==='2027-03-22'),true);
+  await page.clock.setFixedTime(new Date('2027-04-30T15:01:00Z'));
+  await tab('products').tap();
+  await ready();
+  assert.match(await nameContains('粉条').innerText(),/7\s*包/);
+  assert.match(await el('.periodbar').innerText(),/2027.05.01/);
   await go('close').tap();
   await dialog.waitFor({state:'detached'});
   await page.evaluate(()=>{window.testStats.hold=true;window.testStats.release=null;window.showStats();});
