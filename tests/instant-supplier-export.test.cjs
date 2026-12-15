@@ -153,8 +153,9 @@ for(const role of ['owner','editor']){
   assert.match(h.run('amendmentSummary()'),/重试保存/);
   h.run(`order.quantities['cn:9']=6000;order.quantities['cn:5']=7000;beginOrderSession(order)`);
   assert.equal(h.run('amendmentEntries().length'),1);
-  assert.match(h.run('amendmentSummary()'),/同事已改为 6箱/);
-  assert.match(h.run('amendmentSummary()'),/4\.5箱/);
+  assert.match(h.run('amendmentSummary()'),/原定稿.*云端最新 6箱.*本机拟改 4\.5箱/);
+  assert.match(h.run('amendmentSummary()'),/采用云端.*保留本机/);
+  assert.doesNotMatch(h.run('amendmentSummary()'),/同事|对方/);
   h.run(`setAmendment('cn:9',C.textQuantity(amendment.changes['cn:9'].base.amount),order.units['cn:9']);`);
   assert.equal(h.run('amendLocked()'),true,'old quantity still differs from the current cloud order');
   h.run(`setAmendment('cn:9','6',order.units['cn:9']);`);

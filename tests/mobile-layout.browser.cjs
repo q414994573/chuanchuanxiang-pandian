@@ -70,6 +70,14 @@ window.__ccx={copied:[],shared:[],reads:0,
   this.failNext=false;loadAmendment(order);render();
  },
  paint(){render();},
+ changedVersion(){
+  const previous=C.clone(order),next=C.clone(order);
+  next.mutationId='save-'+(++next.revision);next.updatedBy='second-user';next.updatedByName='测试乙';
+  next.quantities['cn:9']+=1000;
+  peerLatest={...peerLatest,revision:peerLatest.revision+2,mutationId:next.mutationId};
+  orderCat='cn';acceptOrder(next,true);history=[C.clone(next),previous];render();window.scrollTo(0,0);
+  return blockText(orderCat);
+ },
  state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
  holdNewFinal(){
   const nextOrder=C.clone(order);
@@ -331,11 +339,16 @@ function assertCompactOrder(g,width){
       await page.locator('[data-act="amend-name"]').first().click();
       const input=page.locator('[data-amend-qty]');
       const original=await input.inputValue();assert.equal(await action('copy').isEnabled(),true);
+      const pending=page.locator('[data-amend-pending]');
+      assert.equal(await pending.isVisible(),false);
       for(const key of '2.125')await page.locator('.amend-pad [data-key="'+key+'"]').click();
       assert.equal(await input.inputValue(),'2.125');
+      assert.equal(await pending.isVisible(),true);
+      assert.equal(await pending.innerText(),'本机待保存');
       for(const name of ['copy','share','preview','export-copy','export-share'])assert.equal(await action(name).isDisabled(),true,name);
       assert.equal(await page.locator('textarea[aria-label="待发送订货文字"]').isVisible(),false);
       await input.fill(original);assert.equal(await action('export-copy').isEnabled(),true);
+      assert.equal(await pending.isVisible(),false);
       await input.fill('2.125');
       await context.setOffline(true);await page.waitForFunction(()=>document.querySelector('[data-act="amend-save"]').disabled);
       await context.setOffline(false);await page.waitForFunction(()=>!document.querySelector('[data-act="amend-save"]').disabled);
@@ -343,6 +356,9 @@ function assertCompactOrder(g,width){
       await page.locator('[data-act="ordercat"][data-cat="cn"]').click();
       await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();await action('amend-zero').click();assert.equal(await input.inputValue(),'0');await action('amend-close').click();
       assert.match(await action('amend-save').textContent(),/2 项/);assert.equal(await action('copy').isDisabled(),true);
+      assert.equal(await page.locator('[data-amend-pending="cn:9"]').isVisible(),true);
+      assert.match(await page.locator('.amend-review').innerText(),/本机待保存 2 项 · 涉及 2 类/);
+      assert.equal(await action('amend-discard').innerText(),'放弃全部 2 项');
       await action('open-order-search').click();await page.locator('#find').fill('鸡精');
       await page.locator('[data-act="amend-open"][data-id="cn:9"]').click();for(const key of '4.5')await page.locator('.amend-pad [data-key="'+key+'"]').click();
       assert.equal(await page.locator('#find').inputValue(),'鸡精');
@@ -353,6 +369,7 @@ function assertCompactOrder(g,width){
       await action('amend-save').click();await acceptQuantityCheck(page);
       if(await action('cancel-find').count())await action('cancel-find').click();
       await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await action('copy').click();
+      assert.equal(await pending.count(),0);
       assert.match(await page.evaluate(()=>window.__ccx.copied.at(-1)),/鸡精 4\.5箱/);
       assert.equal(await page.evaluate(()=>window.__ccx.state().order.revision),4);
      });
@@ -406,6 +423,24 @@ function assertCompactOrder(g,width){
       return {categories,networkReads:0};
      });
     }
+    if(mode==='finalized')await runCase(width+'px changed rows keep the full supplier scope and acknowledgement expires on the next version',async()=>{
+     const before=await page.evaluate(()=>{window.__ccx.enableAmend('owner');return window.__ccx.changedVersion()});
+     const banner=page.locator('.changes-banner');
+     assert.match(await banner.innerText(),/第 4 版 · 测试乙提交 · 1 样有变化/);
+     await banner.locator('[data-act="yellow-only"]').click();await settle(page);
+     assert.equal(await page.locator('#rows .order').count(),1);
+     assert.match(await page.locator('.order-export-note').innerText(),/本类全部 76 样已订商品/);
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+     for(const button of ['copy','share','preview'])await page.locator('[data-act="'+button+'"]').click();
+     const [copied,shared]=await page.evaluate(()=>[window.__ccx.copied,window.__ccx.shared]);
+     assert.deepEqual(copied,[before]);assert.deepEqual(shared,[before]);
+     assert.equal(await page.locator('textarea[aria-label="待发送订货文字"]').inputValue(),before);
+     await banner.locator('[data-act="yellow-ok"]').click();
+     assert.equal(await banner.count(),0);assert.equal(await page.locator('#rows .order').count(),76);
+     await page.evaluate(()=>window.__ccx.changedVersion());
+     assert.match(await banner.innerText(),/第 5 版/);
+     assert.equal(await banner.locator('[data-act="yellow-only"]').getAttribute('aria-pressed'),'false');
+    });
    }finally{await context.close();}
   }
  }finally{await browser.close();}

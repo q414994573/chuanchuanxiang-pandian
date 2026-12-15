@@ -203,6 +203,8 @@ const errors=[];
      await tap('[data-act=restore-file]');
      const dialog=page.locator('dialog[open]');
      await dialog.waitFor();
+     assert.match(await dialog.innerText(),/恢复为全店新的共同盘货/);
+     assert.match(await dialog.innerText(),/所有成员将进入新的共同盘货。恢复后，当前单立即不能再复制、分享或修改/);
      assert.match(await dialog.innerText(),/12月13日.*12月14日/);
      assert.equal(await dialog.locator('[data-sheet=danger]').innerText(),'按今天恢复');
      assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1));

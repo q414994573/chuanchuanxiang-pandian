@@ -364,7 +364,7 @@ function peerReceive(record,force=false){
    throw Shared.failure('门店定稿已更新，本机输入已保留，请完成当前编辑后核对。');
   }
   if(peerBase&&peerDirty()){
-   if(record.stage!=='draft'||record.localId!==peerBase.localId)throw Shared.failure('对方已定稿或开始新盘货，本机未上传内容已保留。请下载备份并核对当前盘货');
+   if(record.stage!=='draft'||record.localId!==peerBase.localId)throw Shared.failure('共同盘货已定稿或已开始新单，本机未上传内容已保留。请下载备份并核对当前盘货');
    next=Shared.merge(peerBase.draft,draft,record.draft);
   }
   if(draft?.id!==record.localId){yellowOnly=false;setup84=null;onlyMissing=false;}
@@ -432,7 +432,9 @@ async function readNotifiedRevision(tag){
  if(amended){
   const previous=await api.previousRevision(id,data.revision);
   if(epoch!==sessionEpoch)throw Error('账号已切换');
-  if(previous.orderStage!=='finalized'||previous.revision!==data.revision-1)throw Error('无法核对这次改单，请重新读取。');
+  if(!Number.isSafeInteger(data.revision)||data.revision<2||previous?.orderStage!=='finalized'||
+     previous.revision!==data.revision-1||(previous.id&&previous.id!==id)||!completeSupplierDetail(previous)||
+     products.some(p=>!Object.hasOwn(previous.quantities,p.id)))throw Error('无法核对这次改单，请重新读取。');
   const names=new Map(products.map(p=>[p.id,[Flow.largeName(p),Entry.labels.small(p)].filter(Boolean).join(' · ')]));
   const lines=C.changes(products,previous.quantities,data.quantities,data.units,previous.units)
    .map(change=>{
@@ -441,7 +443,12 @@ async function readNotifiedRevision(tag){
     const after=change.after?C.textQuantity(change.after)+change.unit:'取消';
     return names.get(change.id)+'　'+before+' → '+after;
    });
-  return [data.date+' · 本次改单（只读） · '+Time.update(data),data.updatedByName+' · 第 '+data.revision+' 版 · 共 '+lines.length+' 项','',...lines].join('\n');
+  // A notification points to one exact change. A different mutation alone
+  // is not proof that our cached head is newer than this notice.
+  const older=order?.id===id&&order.revision>data.revision||peerLatest?.orderId&&peerLatest.orderId!==id;
+  const title=older?'历史改单':'改单记录';
+  return [data.date+' · '+title+'（只读） · '+Time.update(data),
+   '第 '+previous.revision+' 版 → 第 '+data.revision+' 版 · '+(data.updatedByName?data.updatedByName+'提交':'提交人未记录')+' · 共 '+lines.length+' 项','',...lines].join('\n');
  }
  const rows=products.filter(p=>data.quantities[p.id]>0).map(p=>C.displayName(p)+' '+C.textQuantity(data.quantities[p.id])+data.units[p.id]);
  const label=peerLatest?.orderId===id&&peerLatest?.mutationId===mutation?'定稿记录':'历史定稿记录';
@@ -903,6 +910,13 @@ function backupRecovery(){
  const blob=new Blob([value||''],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='川川香-本机草稿备份-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function orderBackupNote(){
+ if(order?.orderStage!=='finalized')return '包括当前订单尚未保存的修改。下载备份不会把修改上传云端。';
+ const pending=amendmentEntries().length;
+ const excluded=currentAmendment()?.unread?'本机修改暂时无法读取，不在此备份中。':
+  pending?'不含本机待保存的 '+pending+' 项修改。':'不含本机待保存的修改。';
+ return '仅备份已定稿的第 '+order.revision+' 版。'+excluded;
+}
 function downloadOrderBackup(){
  if(!order||sample)throw Error('请先打开云端订单');
  const value=Recovery.fromOrder(order,source);
@@ -910,10 +924,10 @@ function downloadOrderBackup(){
  value.pendingEditor=editorRecord(); // Preserve even a partial/invalid number without applying it.
  const blob=new Blob([JSON.stringify(value)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=`川川香-订单备份-${order.date}-v${order.revision}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
- toast('已生成备份，请保存文件；恢复时会创建独立盘货');
+ toast(order.orderStage==='finalized'?'已生成备份，请保存文件。'+orderBackupNote():'已生成备份，请保存文件。');
 }
 function legacyImportHtml(){
- try{const rows=Entry.legacyDrafts(localStorage,source);return `<div class="card"><h2>旧版记录</h2><p>旧入口和原记录继续保留。选择后恢复为独立盘货，需重新检查；已经提交的订单可直接按日期查询。</p><a href="../">打开旧版入口</a>${rows.length?`<select id="legacyDraft" aria-label="旧版本机盘货">${rows.map(r=>`<option value="${E(r.key)}">${E(draftDate(r.draft))} · ${E(r.draft.id.slice(-8))}</option>`).join('')}</select><button class="ghost" data-act="legacy-import">载入所选旧版盘货</button>`:'<p>这个浏览器没有找到旧版本机记录。其他手机的记录请先在旧版导出备份，再到这里恢复。</p>'}</div>`;}catch(e){return '<p>旧版本机记录暂时读不到，请在旧版导出备份后恢复。</p>';}
+ try{const rows=Entry.legacyDrafts(localStorage,source);return `<div class="card"><h2>旧版记录</h2><p>旧入口和原记录继续保留。确认后将恢复为${peerEnabled?"全店新的共同盘货":"独立盘货"}，需重新检查。已经提交的订单可直接按日期查询。</p><a href="../">打开旧版入口</a>${rows.length?`<select id="legacyDraft" aria-label="旧版本机盘货">${rows.map(r=>`<option value="${E(r.key)}">${E(draftDate(r.draft))} · ${E(r.draft.id.slice(-8))}</option>`).join('')}</select><button class="ghost" data-act="legacy-import">载入所选旧版盘货</button>`:'<p>这个浏览器没有找到旧版本机记录。其他手机的记录请先在旧版导出备份，再到这里恢复。</p>'}</div>`;}catch(e){return '<p>旧版本机记录暂时读不到，请在旧版导出备份后恢复。</p>';}
 }
 async function importLegacy(){
  if(!PRODUCTION||!(peerEnabled?canCount():member?.role==='owner'))throw Error('请在正式入口登录授权账号后操作');
@@ -941,9 +955,9 @@ async function restoreBackupFile(file){
   const original=restored.date,expired=original<openingBounds(day).min||!Orders.period.official(original);
   const target=expired?day:original;
   check=shopCommitCheck(target,day);check(target);
-  const note='备份日期 '+readableDay(original)+'。'+(expired?'该营业日已结束。按今天 '+readableDay(day)+' 新建独立草稿。':'按备份日期新建独立草稿。')+
-   (target>day?'到所选日期才能定稿。':'')+'恢复后，当前单立即不能再复制、分享或修改。原单和备份保留，恢复的数量需要重新核对。';
-  if(!await ask('从备份恢复',expired?'按今天恢复':'保留副本并恢复',note,true))return;
+  const note='备份日期 '+readableDay(original)+'。'+(expired?'该营业日已结束。':'')+'新盘货日期 '+readableDay(target)+'。'+
+   (target>day?'到所选日期才能定稿。':'')+'\n所有成员将进入新的共同盘货。恢复后，当前单立即不能再复制、分享或修改。请确认已发给供货商。\n原单和备份保留，恢复的数量需要重新核对。';
+  if(!await ask('恢复为全店新的共同盘货',expired?'按今天恢复':'保留副本并恢复',note,true))return;
   check(target);
   if(amendLocked()||cloudConflict||orderDirty||orderFlight||orderStageWriting||peerFlight||peerRestoreFlight)
    throw Error('当前盘货有未保存的修改，请先核对');
@@ -951,7 +965,7 @@ async function restoreBackupFile(file){
    restored.date=target;
    restored.log.push({at:new Date().toISOString(),text:'经确认从 '+original+' 备份恢复为 '+target+' 的独立草稿'});
   }
- }else if(!await ask('从备份恢复','保留副本并恢复','将先保留当前本机草稿和订单副本，再恢复成独立盘货。原云端订单不变，恢复后需要重新检查并提交。继续吗？'))return;
+ }else if(!await ask('从备份恢复','保留副本并恢复',peerEnabled?'将恢复为全店新的共同盘货，所有成员将进入新表。原单和备份保留，恢复的数量需要重新核对。':'将先保留当前本机草稿和订单副本，再恢复成独立盘货。原云端订单不变，恢复后需要重新检查并提交。继续吗？'))return;
  localStorage.setItem(KEY+':recovery:'+Date.now(),JSON.stringify({draft,pos,field,order}));
  const previous={draft,pos,field};draft=restored;pos=0;field='stock';
  try{saveLocalEnvelope();}catch(e){draft=previous.draft;pos=previous.pos;field=previous.field;throw e;}
@@ -965,7 +979,7 @@ async function restoreBackupFile(file){
    if(!peerLatest||result.revision>=peerLatest.revision)peerLatest=timedHead(result);
    if(token!==peerLocalToken())throw Error('恢复期间有新输入，已保留，请备份并核对当前盘货');
    peerRestoreFlight=null;peerViewing=true;peerBase=null;order=null;peerReceive(peerLatest);render();
-   toast(peerLatest.localId===candidate.id?'备份已恢复为新的共同盘货':'对方已开始共同盘货，已打开；导入的备份副本仍保留');
+   toast(peerLatest.localId===candidate.id?'备份已恢复为新的共同盘货':'已打开云端现有的共同盘货，导入的备份副本仍保留');
   }catch(e){
    if(epoch!==sessionEpoch)return;
    // The restored draft has no merge base against the old finalized head.
@@ -1070,18 +1084,25 @@ function amendmentSummary(){
  const invalid=entries.some(([id,c])=>amendAmount(c.raw)===null||amendAmount(c.raw)>0&&!Shared.result.validUnit(id,c.unit));
  const checkReceipt=!!a.requestId&&conflicts.length>0;
  const disabled=a.saving||exportOffline()||invalid||(conflicts.length&&!checkReceipt)||!canAmend();
- const count=entries.length;
+ const count=entries.length,byId=new Map(catalog().map(p=>[p.id,p]));
+ const classes=new Set(entries.map(([id])=>Flow.catOf(byId.get(id))).filter(Boolean));
+ const scope='本机待保存 '+count+' 项'+(classes.size>1?' · 涉及 '+classes.size+' 类':'');
  const attention=new Set(risks().map(r=>r.id));
  const lines=entries.map(([id,c],index)=>{
   const conflict=amendConflict(id,c),now=confirmedAmount(id);
   if(index>=2&&!a.expanded&&!conflict)return '';
-  return '<div class="amend-line">'+E(Flow.largeName(product(id)))+'　'+E(amountLabel(c.base.amount,c.base.unit))+' → <b>'+E(amountLabel(amendAmount(c.raw),c.unit))+'</b>'+
-   (conflict?'<div>同事已改为 '+E(amountLabel(now.amount,now.unit))+' <button type="button" data-act="amend-theirs" data-id="'+E(id)+'">用同事的</button> <button type="button" data-act="amend-mine" data-id="'+E(id)+'">保留我的</button></div>':'')+'</div>';
+  const p=byId.get(id),name=E(p?Flow.largeName(p):id);
+  const label=(amount,unit)=>E(amountLabel(amount,unit)+(amount===0&&(c.unit!==c.base.unit||now.unit!==c.base.unit)?'（单位 '+(unit||'未选')+'）':''));
+  const before=label(c.base.amount,c.base.unit),mine=label(amendAmount(c.raw),c.unit);
+  if(!conflict)return '<div class="amend-line">'+name+'　'+before+' → <b>'+mine+'</b></div>';
+  return '<div class="amend-line amend-conflict"><b>'+name+'</b> · 原定稿 '+before+
+   '<div>云端最新 '+label(now.amount,now.unit)+'　<b>本机拟改 '+mine+'</b></div>'+
+   '<div class="pair"><button type="button" class="ghost" data-act="amend-theirs" data-id="'+E(id)+'">采用云端</button><button type="button" class="ghost" data-act="amend-mine" data-id="'+E(id)+'">保留本机</button></div></div>';
  }).join('');
- const notice=!canAmend()?(amendmentBlock()||'这份订单已不是当前定稿')+'。本机修改已保留，未确认保存':a.saving?'正在保存…':checkReceipt?'同事已改单，请先核对上一次保存结果':conflicts.length?'请核对同一商品的两份修改':exportOffline()?'当前离线，修改尚未保存':a.error||(invalid?'请填写有效数量并选择订货单位':'有 '+count+' 项修改尚未保存');
- return '<section class="amend-review"><strong role="status">'+E(notice)+'</strong>'+(attention.size?'<p class="qty-risk">保存前请核对 '+attention.size+' 样数量或单位</p>':'')+lines+
+ const notice=!canAmend()?(amendmentBlock()||'这份订单已不是当前定稿')+'。本机修改已保留，未确认保存':a.saving?'正在保存…':checkReceipt?'云端记录已更新，请先核对上一次保存结果':conflicts.length?'请核对同一商品的两份修改':exportOffline()?'当前离线，修改尚未保存':a.error||(invalid?'请填写有效数量并选择订货单位':'');
+ return '<section class="amend-review"><strong role="status">'+E(scope)+(notice?'<br>'+E(notice):'')+'</strong>'+(attention.size?'<p class="qty-risk">保存前请核对 '+attention.size+' 样数量或单位</p>':'')+lines+
   (count>2?'<button class="ghost" data-act="amend-expand">'+(a.expanded?'收起':'查看全部 '+count+' 项')+'</button>':'')+
-  '<div class="pair"><button class="primary" data-act="amend-save" '+(disabled?'disabled':'')+'>'+(a.saving?'正在保存…':checkReceipt?'核对上次保存结果':a.error?'重试保存':'保存 '+count+' 项修改')+'</button><button class="ghost" data-act="amend-discard" '+(a.saving?'disabled':'')+'>放弃修改</button></div></section>';
+  '<div class="pair"><button class="primary" data-act="amend-save" '+(disabled?'disabled':'')+'>'+(a.saving?'正在保存…':checkReceipt?'核对上次保存结果':(a.error?'重试保存':'保存全部')+' '+count+' 项')+'</button><button class="ghost" data-act="amend-discard" '+(a.saving?'disabled':'')+'>放弃全部 '+count+' 项</button></div></section>';
 }
 // A finalized zero is a decision. An unfinished local edit or absent record is not.
 function finalQuantityDisplay(p){
@@ -1096,18 +1117,20 @@ function amendmentEditor(p){
  const a=currentAmendment(),c=a?.changes[p.id],now=confirmedAmount(p.id);
  const value=liveAmendInput(a,p.id)?.raw??(c?c.raw:C.textQuantity(now.amount)),unit=c?c.unit:now.unit;
  const disabled=a?.saving?'disabled':'';
+ const marker='<small class="amend-pending" data-amend-pending="'+E(p.id)+'" '+(c?'':'hidden')+'>'+(a?.saving?'保存中':'本机待保存')+'</small>';
  if(amendmentCell!==p.id){
   const display=finalQuantityDisplay(p);
-  return '<button type="button" class="num" data-act="amend-open" data-id="'+E(p.id)+'" aria-label="'+E(p.name+' 订货数量，'+display.label)+'" '+disabled+'>'+finalQuantityHtml(display)+'</button>';
+  return '<button type="button" class="num" data-act="amend-open" data-id="'+E(p.id)+'" aria-label="'+E(p.name+' 订货数量，'+display.label+(c?'，本机待保存':''))+'" '+disabled+'>'+finalQuantityHtml(display)+'</button>'+(c?marker:'');
  }
  const choices=C.units.choices[p.id];
  const picker=choices?'<select data-amend-unit="'+E(p.id)+'" aria-label="订货单位" '+disabled+'><option value="">请选择</option>'+choices.map(([u,label])=>'<option value="'+E(u)+'" '+(u===unit?'selected':'')+'>'+E(u+(label?' · '+label:''))+'</option>').join('')+'</select>':E(unit);
- return '<div class="amend-editor"><input class="'+(amendReplace?'replace-value':'append-value')+'" inputmode="none" autocomplete="off" type="text" maxlength="16" data-amend-qty="'+E(p.id)+'" aria-label="'+E(p.name+' 修改订货数量')+'" value="'+E(value)+'" '+disabled+'>'+'<i class="caret amend-caret" aria-hidden="true"></i>'+picker+'</div>';
+ return '<div class="amend-editor"><input class="'+(amendReplace?'replace-value':'append-value')+'" inputmode="none" autocomplete="off" type="text" maxlength="16" data-amend-qty="'+E(p.id)+'" aria-label="'+E(p.name+' 修改订货数量')+'" value="'+E(value)+'" '+disabled+'>'+'<i class="caret amend-caret" aria-hidden="true"></i>'+picker+'</div>'+marker;
 }
 function refreshAmendmentControls(){
  const a=currentAmendment();if(!a)return;
  document.body.classList.toggle('amending-order',amendLocked());
  for(const dock of document.querySelectorAll('[data-amend-summary]'))dock.innerHTML=amendmentSummary();
+ for(const marker of document.querySelectorAll('[data-amend-pending]'))marker.hidden=!a.changes[marker.dataset.amendPending];
  for(const b of document.querySelectorAll('[data-act="copy"],[data-act="share"],[data-act="preview"],[data-act="export-copy"],[data-act="export-share"]')){
   b.disabled=!!dispatchBlock()||!!wakeGate()||amendLocked()||supplierOrderSuperseded();
  }
@@ -1144,7 +1167,7 @@ async function leaveAccount(action){
    if(epoch!==sessionEpoch)return;
    if(amendLocked()){screen='order';render();throw Error('修改尚未保存，请核对后再退出');}
   }else if(action==='logout-discard'){
-   if(!await ask('退出登录','放弃修改并退出','放弃这台手机上未保存的改单并退出登录？',true))return;
+   if(!await ask('退出登录','放弃修改并退出','放弃'+localAmendmentDescription(a)+'并退出登录？',true))return;
    sessionStorage.removeItem(a.key);
    amendment=null;amendmentCell=null;
   }else return;
@@ -1154,10 +1177,13 @@ async function leaveAccount(action){
  await signOut(auth);
 }
 
+function localAmendmentDescription(a){
+ return a.unread?'本机暂时无法读取的修改':'本机待保存的全部 '+Object.keys(a.changes).length+' 项修改';
+}
 function logoutControls(){
  const a=currentAmendment();
  if(!a?.exitRequested||!amendLocked())return '<button class="ghost" type="button" data-act="logout">退出登录</button>';
- return '<p role="status">这张定稿单的修改还没保存。</p><div class="pair"><button data-act="logout-save" '+(a.saving||a.unread?'disabled':'')+'>保存后退出</button><button data-act="logout-discard" '+(a.saving?'disabled':'')+'>放弃修改并退出</button></div><button class="ghost" data-act="logout-cancel">继续使用</button>';
+ return '<p role="status">退出前请处理'+localAmendmentDescription(a)+'。</p><div class="pair"><button data-act="logout-save" '+(a.saving||a.unread?'disabled':'')+'>保存后退出</button><button data-act="logout-discard" '+(a.saving?'disabled':'')+'>放弃修改并退出</button></div><button class="ghost" data-act="logout-cancel">继续使用</button>';
 }
 async function saveAmendments(){
  const a=currentAmendment(),entries=amendmentEntries();
@@ -1282,7 +1308,7 @@ function dispatchBlock(){
  }
  return '';
 }
-function finalizedSupplierNote(){
+function finalizedSupplierNote(cat=orderCat){
  if(wakeGate())return wakeGate();
  if(dispatchBlock())return dispatchBlock();
  if(currentAmendment()?.unread)return currentAmendment().error;
@@ -1290,7 +1316,12 @@ function finalizedSupplierNote(){
  if(amendLocked()&&amendmentEntries().some(([id,c])=>amendConflict(id,c)))return '同一商品有不同修改，请核对后保存。';
  if(amendLocked())return exportOffline()?'当前离线 · 修改尚未保存，保存后可复制。':'保存修改后可复制。';
  if(supplierOrderSuperseded())return '当前盘货已更新，请等新版载入后再复制；读取失败时可重新打开当前共同盘货。';
- return exportOffline()?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。';
+ const offline=exportOffline();
+ if(yellowOnly&&bossChanges().length){
+  const total=orderedCount(cat);
+  return (offline?'离线 · 本机定稿。':'')+'仅显示本版变动。'+(total?'复制、分享和查看文字包含本类全部 '+total+' 样已订商品。':'本类没有已订商品，复制与分享会写明「这次不订」。')+'网站不会自动发送。';
+ }
+ return offline?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。';
 }
 function supplierPreviewNetworkNote(){
  if(wakeGate())return wakeGate();
@@ -1838,21 +1869,40 @@ async function checkNumbers(rows,action){
  const ok=await ask('请核对数量',action,Review.summary(rows,riskName)+'\n数量或单位有较大变化，请确认。');
  return ok&&before===JSON.stringify(amendmentEntries());
 }
+// Acknowledging the visible revision must not mute later changes or the
+// next account using this device. Keep a session fallback for storage errors.
+const seenOrderChanges=new Set();
+function changeKey(){
+ return KEY+':seen-changes:'+JSON.stringify([user?.uid||'sample',order.id,order.revision,order.mutationId]);
+}
+function acknowledgeChanges(){
+ if(!order||!bossChanges().length)return;
+ const key=changeKey();
+ seenOrderChanges.add(key);
+ try{localStorage.setItem(key,'1');}catch{}
+}
 function bossChanges(){
  if(!yellowOn||!order||(!peerEnabled&&!isOwner()))return [];
- if(!history.length)return [];
- const latest=history[0];
- if((peerEnabled?latest.updatedBy===user?.uid:latest.updatedByName!=='老板娘')||!history[1])return [];
- const key=`ccx-redesign-yellow:${order.id}:${latest.revision}`;
- if(localStorage.getItem(key))return [];
- return C.changes(catalog(),history[1].quantities,latest.quantities,latest.units||order.units,history[1].units||order.units);
+ const [latest,previous]=history;
+ if(!latest||!previous||!Number.isSafeInteger(previous.revision)||previous.revision<1||
+    latest.revision!==order.revision||previous.revision+1!==latest.revision||
+    latest.mutationId!==order.mutationId||!latest.quantities||!previous.quantities||
+    (latest.id&&latest.id!==order.id)||(previous.id&&previous.id!==order.id))return [];
+ if(peerEnabled?(!user?.uid||!order.mutationId||!latest.updatedBy||latest.updatedBy===user.uid||supplierOrderSuperseded()):latest.updatedByName!=='老板娘')return [];
+ const products=catalog();
+ if(peerEnabled&&products.some(p=>[latest,previous].some(v=>!Number.isSafeInteger(v.quantities[p.id])||v.quantities[p.id]<0||
+    !Object.hasOwn(v.units||{},p.id)||v.quantities[p.id]>0&&!Shared.result.validUnit(p.id,v.units[p.id]))))return [];
+ const key=changeKey();
+ if(seenOrderChanges.has(key))return [];
+ try{if(localStorage.getItem(key)==='1')return [];}catch{}
+ return C.changes(products,previous.quantities,latest.quantities,latest.units||order.units,previous.units||order.units)
+  .filter(c=>Number.isSafeInteger(c.before)&&Number.isSafeInteger(c.after));
 }
 function changeNote(c){
- const actor=peerEnabled?(history[0]?.updatedByName||'对方'):'老板娘';
- if(!c.before&&!c.after)return `${actor}：订货单位 ${c.beforeUnit||'未选'} → ${c.unit||'未选'}`;
- if(!c.before&&c.after)return `${actor}：新加`;
- if(c.before&&!c.after)return `${actor}：取消`;
- return `${actor}：${C.textQuantity(c.before)||'不订'}${c.beforeUnit||''} → ${C.textQuantity(c.after)||'不订'}${c.unit||''}`;
+ if(!c.before&&!c.after)return `本版单位 ${c.beforeUnit||'未选'} → ${c.unit||'未选'}`;
+ if(!c.before&&c.after)return '本版新增订货';
+ if(c.before&&!c.after)return '本版取消订货';
+ return `本版变动 · ${C.textQuantity(c.before)}${c.beforeUnit||''} → ${C.textQuantity(c.after)}${c.unit||''}`;
 }
 function stockLine(p){if(scopeOf())return '';
  if(!p.hasStock)return '';
@@ -2382,7 +2432,8 @@ function draftOrderHtml(){
 }
 function yellowBanner(){
  const changes=bossChanges();if(!changes.length)return '';
- return `<div class="alert"><strong>${peerEnabled?'对方':'老板娘'}改了 ${changes.length} 样</strong><div class="pair"><button class="ghost" type="button" data-act="yellow-only">${yellowOnly?'看全部':'只看对方改的'}</button><button class="ghost" type="button" data-act="yellow-ok">知道了</button></div></div>`;
+ const who=history[0].updatedByName;
+ return `<div class="alert changes-banner"><strong>第 ${order.revision} 版 · ${who?E(who)+'提交':'提交人未记录'} · ${changes.length} 样有变化</strong><div class="pair"><button class="ghost" type="button" data-act="yellow-only" aria-pressed="${yellowOnly}">${yellowOnly?'看全部':'只看本版变动'}</button><button class="ghost" type="button" data-act="yellow-ok">知道了</button></div></div>`;
 }
 function orderCats(){
  const warn=warnings(),changes=bossChanges();
@@ -2436,16 +2487,17 @@ function blockHtml(cat){
   return `<div class="order ${Flow.stripe(i)} ${c?'yellow':''} ${dead?'dead':''} ${editId===p.id?'on':''}" data-id="${E(p.id)}"><div>${spokenNameHtml(p)} ${tags}<div class="muted">${E(detailLine(p,c&&!edits.has(p.id)?changeNote(c):''))}</div></div><div>${editor}${canAmend()||order?.orderStage==='finalized'&&order.quantities[p.id]===0?'':unitPicker(p,'qty')}</div>${productEditHtml(p,edits.get(p.id))}</div>`;
  };
  const body=[...active,...gray].map(row).join('');
- const empty=yellowOnly&&changes.size?'这一块没有她改的。':'本分类暂无订货商品。';
+ const empty=yellowOnly&&changes.size?'本分类没有本版变动。':'本分类暂无订货商品。';
  const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||!!dispatchBlock()||!!wakeGate()||supplierOrderSuperseded()||amendLocked());
- const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote():'定稿后可复制订货文字。'):'共同盘货草稿；定稿后即可复制、分享订货文字。';
+ const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote(cat):'定稿后可复制订货文字。'):'共同盘货草稿；定稿后即可复制、分享订货文字。';
  return `<div class="card"><p class="muted order-export-note" role="status" aria-live="polite">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&(clockErr||detailNeedsRetry())?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
 }
 function searchHits(countView=false){
+ const changes=new Map(bossChanges().map(c=>[c.id,c]));
  return catalog().filter(p=>(!countView||query||Flow.catOf(p)===viewCat)&&matchesSearch(p)).map((p,i)=>{
   const cat=CATS.find(c=>c[0]===Flow.catOf(p));
   const stock=!scopeOf()&&p.hasStock?searchInput(p,'stock'):'';
-  const change=bossChanges().find(c=>c.id===p.id);
+  const change=changes.get(p.id);
   const hint=p.name==='고수'?'香菜：再看一次冰箱。':String(p.name).startsWith('감자수제비')?'土豆面片按大包记，1大包＝2小包。':'';
   return `<div class="line search-hit ${p.hasStock?'':'nostock'} ${Flow.stripe(i)} ${change?'yellow':''} ${keypad&&editId===p.id?'on':''}" data-id="${E(p.id)}"><div class="who">${spokenNameHtml(p,true)}${deferredBadge(p.id)}<small>${E(cat?cat[2]:'')}${Entry.labels.small(p)?' · '+E(Entry.labels.small(p)):''}</small>${change?`<small>${E(changeNote(change))}</small>`:''}</div>${stock}${searchInput(p,'qty',countView&&order?.orderStage==='finalized')}</div>${hint?`<p class="warn">${E(hint)}</p>`:''}`;
  }).join('')||'<p>没有匹配的商品。</p>';
@@ -2510,8 +2562,8 @@ function moreHtml(){
  });
  const legacy=PRODUCTION&&canCount()?toolSection('legacy','旧版资料与入口',legacyImportHtml()):'';
  const backupDraft=canCount()&&draft?`<p>这部手机上的盘货：${E(draftDate(draft))}${completed?'（已复核的本机记录）':(peerEnabled?'（未定稿）':'（尚未提交）')}</p>${toolButton('保存这份盘货备份','backup-export','下载这部手机上的盘货记录，包括库存和订货数量。请将文件保存到手机；请同时核对云端同步状态。')}`:'';
- const backupOrder=order?`<p>当前打开的订单：${E(recordDate(order))} · 第 ${order.revision} 版</p>${toolButton('保存这份订单备份','order-backup','下载当前打开的订单，包括尚未保存的修改。下载备份不会把修改上传云端。')}`:'';
- const restore=canCount()?`<label>选择之前保存的备份文件<input type="file" id="restoreFile" accept=".json,application/json"></label>${toolButton('从备份文件恢复','restore-file','将文件恢复成一份单独的盘货，需重新核对后提交。先保留当前盘货副本，不覆盖已有云端订单。')}`:'';
+ const backupOrder=order?`<p>当前打开的订单：${E(recordDate(order))} · 第 ${order.revision} 版</p>${order.orderStage==='finalized'?'<p class="backup-scope">'+E(orderBackupNote())+'</p>':''}${toolButton('保存这份订单备份','order-backup',orderBackupNote())}`:'';
+ const restore=canCount()?`<label>选择之前保存的备份文件<input type="file" id="restoreFile" accept=".json,application/json"></label>${toolButton('从备份文件恢复','restore-file',peerEnabled?'将新建全店共同盘货，所有成员进入新表。当前单将只供查阅，不能继续复制、分享或修改。恢复后需重新核对。':'将文件恢复成一份单独的盘货，需重新核对后提交。先保留当前盘货副本，不覆盖已有云端订单。')}`:'';
  const backups=!sample?toolSection('backup','数据备份与恢复',backupDraft+backupOrder+restore+(member&&canCount()?backupList84():'')+(!draft&&!order?'<p>打开盘货或订单后，可以保存备份。</p>':''))+storageHtml():'';
  const historyTools=toolSection('history','历史资料',`${PRODUCTION&&member&&user&&!sample&&api?.sealHistory?Orders.vaultPanel(E(vaultStatus),vaultRunning):''}${peerEnabled&&db&&user&&member?.role==='owner'&&!sample?'<p>私人旧草稿 · 非当前共同盘货</p><button data-act="private-history-download">下载我的私人旧草稿</button>':''}<p>这里只查看以前确认的记录，不代表当前库存。新版云端订单请用上方“查订单”。</p>${toolButton('查看基准存档','pane','查看最初确认的历史订单快照，仅供查证，不会替换当前盘货。','data-pane="archive"')}${toolButton('查看旧历史档案','pane','查看原来保留的历史记录，不会改变当前订单。','data-pane="history"')}${peerEnabled&&canCount()?peerArchivesHtml():''}${['archive','history'].includes(morePane)?morePaneHtml():''}${legacy}`);
  const account=member?toolSection('account','账号设置',accountTools):'';
@@ -2733,7 +2785,7 @@ async function openOrder(id,fixed=false,preserveView=false){
 }
 function acceptOrder(data,preserveView=false){
  if(data.orderStage==='finalized'&&failedDetail?.id===data.id&&data.mutationId===peerLatest?.mutationId&&completeSupplierDetail(data))failedDetail=null;
- if(order?.id!==data.id)yellowOnly=false;
+ if(order?.id!==data.id||order?.revision!==data.revision||order?.mutationId!==data.mutationId)yellowOnly=false;
  orderSaveNotice=null;
  if(!preserveView){
   if(orderSearchOpen)recordOrderSearch();resetOrderSearch();screen='order';query='';searchScroll=null;searchCat=null;moduleScroll.order=0;
@@ -2757,14 +2809,14 @@ async function changeOrderStage(stage){
   if(amendmentBlock()){render();throw Error(amendmentBlock());}
   if(order?.id!==base.orderId||historicalShopOrder()||amendLocked()||supplierOrderSuperseded()||
      peerLatest?.revision!==base.revision||peerLatest.stage!=='finalized')throw Error('当前盘货已更新，请重新核对');
-  const result=await client.reopen(base,shopCommitCheck(order.date));if(epoch!==sessionEpoch)return;peerViewing=true;peerReceive(result);screen=peerApi?.amend?'count':'order';render();toast(peerApi?.amend?'已重新盘货，可以修改库存':'已解除定稿，可直接在订单页修改订货数量');return;
+  const result=await client.reopen(base,shopCommitCheck(order.date));if(epoch!==sessionEpoch)return;peerViewing=true;peerReceive(result);screen=peerApi?.amend?'count':'order';render();toast(peerApi?.amend?'已恢复共同盘货，重新定稿后可复制':'已解除定稿，可直接在订单页修改订货数量');return;
  }
  if(sample||!api||!order||!(peerEnabled?canCount():member?.role==='editor'))throw Error('请登录授权账号');
  if(textMode&&readPlain()===false)return;
  if(editId&&commitOrderEdit()===false)return;
  if(orderFlight)await orderFlight;
  if(dirtyCount()||orderAutoBlocked)throw Error('请先保存修改并解决冲突，再确认定稿');
- if(!await ask('变更订单状态','继续',stage==='finalized'?'确认这份订单已经检查完毕？定稿后可按分类复制，发送给供货商。':'重新修改后需要再次定稿；如果已发给供货商，请另行通知对方变更。继续吗？'))return;
+ if(!await ask('变更订单状态','继续',stage==='finalized'?'确认这份订单已经检查完毕？定稿后可按分类复制，发送给供货商。':'重新修改后需要再次定稿。如果已经发单，请另行通知供货商变更。继续吗？'))return;
  const current=order,epoch=sessionEpoch,client=api;
  let data;orderStageWriting=true;clearTimeout(orderTimer);
  try{data=await client.finalize(current.id,current,crypto.randomUUID(),stage);}finally{orderStageWriting=false;}
@@ -2861,7 +2913,12 @@ async function peerNewBlank(options){
  const dateNote=(shopLive()&&clockAnchor?.source==='phone'?'网络核时暂不可用，请核对手机日期。\n':'')+
   (early?'提前开单，新单到所选日期才能定稿。\n':date!==day?'所选日期与今天不同。\n':'')+'新单日期 '+readableDay(date)+'\n原单 ';
  const message=base.stage==='draft'?'当前盘货还未定稿。新建后，这份草稿将保留在“历史资料 → 保留的未定稿盘货”，不会当作正式订单。':'新建后，原单只供查阅，立即不能再复制、分享或修改。请确认已发给供货商。';
- if(!await ask(early?'确认提前开单':'新建空白盘货',early?'确认提前开单':'新建盘货',dateNote+recordDate(base)+' · 第 '+base.revision+' 版\n'+message+'\n所有成员将进入新表，未上传的修改会提示保留并核对。确定新建吗？',early))return;
+ // The shared head counts draft saves too. Show an order version only
+ // when the exact finalized transaction is loaded on this device.
+ const paired=base.stage==='finalized'&&base.mutationId&&order?.id===base.orderId&&order?.orderStage==='finalized'&&
+  order.mutationId===base.mutationId&&Number.isSafeInteger(order.revision)&&order.revision>0;
+ const original=recordDate(base)+(base.stage==='draft'?' · 盘货中':' · 已定稿')+(paired?' · 第 '+order.revision+' 版':'');
+ if(!await ask(early?'确认提前开单':'新建空白盘货',early?'确认提前开单':'新建盘货',dateNote+original+'\n'+message+'\n所有成员将进入新表，未上传的修改会提示保留并核对。确定新建吗？',early))return;
  if(epoch!==sessionEpoch)return;
  const check=shopCommitCheck(date,day);
  check?.(date);
@@ -3113,7 +3170,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='restore'){restoreLine(b.dataset.id);return;}
   if(act==='ack'){const id=b.dataset.id;const qty=qtyOf(id);if(order)ack[id]=qty;else{draft.ackWrong[id]=qty;persistLocal();}render();return;}
   if(act==='yellow-only'){yellowOnly=!yellowOnly;query='';render();return;}
-  if(act==='yellow-ok'){yellowOn=false;yellowOnly=false;if(order)localStorage.setItem(`ccx-redesign-yellow:${order.id}:${history[0]?.revision||0}`,'1');render();return;}
+  if(act==='yellow-ok'){acknowledgeChanges();yellowOnly=false;render();return;}
   if(act==='copy'||act==='share'){busy=true;await supplierExport(b.dataset.cat,act==='share');return;}
   if(act==='finalize'||act==='reopen'){busy=true;await changeOrderStage(act==='finalize'?'finalized':'pending');return;}
   if(act==='resume-order'){busy=true;await resumeReviewedOrder();return;}

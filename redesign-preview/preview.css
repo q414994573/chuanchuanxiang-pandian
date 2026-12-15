@@ -259,6 +259,15 @@ body.order-search:has(>#ccx-welcome)::after{background:#fff}
 .amend-dock>[data-amend-summary]{min-width:0;flex:1}
 .amend-review{font-size:14px;line-height:1.4;max-height:30dvh;overflow:auto;overscroll-behavior:contain}
 .amend-line{overflow-wrap:anywhere;padding:2px 0}
+.amend-conflict{margin-block:6px;padding:8px;border-radius:10px;background:#fff4d9;color:#573900}
+.amend-review .pair,.changes-banner .pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.amend-review .pair button,.changes-banner button{min-height:44px;min-width:0;padding-inline:6px;white-space:normal}
+.amend-review .pair{margin-top:5px}
+.amend-pending{display:block;margin:1px auto 0;width:fit-content;max-width:100%;padding:2px 4px;border-radius:6px;background:#fff4d9;color:#704100;font-size:12px;font-weight:700;line-height:1.3;text-align:center}
+.amend-pending[hidden]{display:none}
+.backup-scope{font-size:14px;color:var(--muted)}
+.changes-banner strong{display:block;overflow-wrap:anywhere}
+.changes-banner button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:white}
 body.amending-order #rows{padding-bottom:30dvh}
 .order-actions button:disabled,[data-act="export-copy"]:disabled,[data-act="export-share"]:disabled{opacity:.5;cursor:default}
 

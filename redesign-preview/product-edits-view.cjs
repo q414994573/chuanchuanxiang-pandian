@@ -23,9 +23,10 @@ function productEditHtml(p,entries,day){
   '<div><time>'+esc(Time.show(at,day))+'</time><span>第 '+esc(revision)+' 版 · '+esc(person?person+action:'提交人未记录')+'</span></div>';
  const lines=entries.slice().reverse().map(entry=>{
   const {previousRevision,previousAt,previousActor,revision,at,actor,before,after,beforeActor,afterActor,unitOnly}=entry;
+  const previousAction=entry.previousConfirmed?'确认整单':previousRevision===1?'首次定稿':'提交';
   return '<li><div class="edit-pair">'+endpoint(previousRevision,before,beforeActor,unitOnly)+
    '<span aria-label="改为">→</span>'+endpoint(revision,after,afterActor,unitOnly)+'</div>'+
-   '<div class="edit-receipts">'+receipt(previousRevision,previousAt,previousActor,previousRevision===1?'确认整单':'提交')+
+   '<div class="edit-receipts">'+receipt(previousRevision,previousAt,previousActor,previousAction)+
    receipt(revision,at,actor,entry.reopened?'重新定稿':'提交改单')+'</div></li>';
  }).join('');
  return '<details class="product-edits"><summary><span class="edit-short">'+esc(summary)+'</span>'+

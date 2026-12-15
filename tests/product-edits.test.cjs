@@ -32,6 +32,14 @@ const second=change(first,'大伟','1','amend');
 const one=version(first,1,'老板娘'),two=version(second,2,'大伟');
 const order=head=>({...head,id:'count-flower'});
 const edits=(...versions)=>confirmedProductEdits(order(versions[0]),versions,products);
+test('only an explicit matching confirmation allows the first submitter to be called the confirmer',()=>{
+ const html=v=>require('../redesign-preview/product-edits-view.cjs').productEditHtml(products[0],edits(two,v).get(id),date);
+ assert.match(html({...one,updatedBy:'老板娘'}),/老板娘确认整单/);
+ for(const old of [one,{...one,updatedBy:'别人'},{...one,updatedBy:'老板娘',snapshot:undefined}]){
+  assert.doesNotMatch(html(old),/确认整单/);
+  assert.match(html(old),/老板娘首次定稿/);
+ }
+});
 
 test('flower roll: separate both product operators from the two version submitters, with no side effects',()=>{
  const input=JSON.stringify([one,two,products]);
