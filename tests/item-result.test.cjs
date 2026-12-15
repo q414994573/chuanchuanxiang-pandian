@@ -98,13 +98,13 @@ test('final-order edits never inflate category counts or change the saved result
   assert.equal(h.run('amendLocked()'),q!=='2');
  }
 });
-test('hot cards, saved values and initial recommendations respect held quantities',()=>{
+test('hot cards, saved values and initially listed orders respect held quantities',()=>{
  const {h}=client();const d=full();
  Core.edit(d,'kr:7','quantity','3');d.deferred['kr:7']=true;
  Core.edit(d,'kr:4','quantity','1.');Core.edit(d,'kr:3','quantity','0.5');
  h.ctx.cart=d;h.run("order=null;draft=cart;screen='order';orderCat='kr';query='';searchActivity.clear()");
  const hot=id=>h.run("searchHotCard(product('"+id+"'),0,false)");
- assert.match(hot('kr:7'),/待定 · 订货：3단/);
+ assert.match(hot('kr:7'),/待定 · 保留原值 3단/);assert.doesNotMatch(hot('kr:7'),/订货：3단/);
  assert.match(hot('kr:4'),/订货：待核对/);assert.match(hot('kr:3'),/订货：0\.5통/);
  const picks=h.run('orderSearchHome()');
  assert.match(picks,/data-id="kr:3"/);assert.doesNotMatch(picks,/data-id="kr:(4|7)"/);

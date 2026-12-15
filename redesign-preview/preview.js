@@ -438,9 +438,9 @@ async function readNotifiedRevision(tag){
   const names=new Map(products.map(p=>[p.id,[Flow.largeName(p),Entry.labels.small(p)].filter(Boolean).join(' · ')]));
   const lines=C.changes(products,previous.quantities,data.quantities,data.units,previous.units)
    .map(change=>{
-    if(!change.before&&!change.after)return names.get(change.id)+'　单位 '+(change.beforeUnit||'未选')+' → '+(change.unit||'未选')+'（未订）';
-    const before=change.before?C.textQuantity(change.before)+change.beforeUnit:'未订';
-    const after=change.after?C.textQuantity(change.after)+change.unit:'取消';
+    if(!change.before&&!change.after)return names.get(change.id)+'　单位 '+(change.beforeUnit||'未选')+' → '+(change.unit||'未选')+'（不订）';
+    const before=change.before?C.textQuantity(change.before)+change.beforeUnit:'不订';
+    const after=change.after?C.textQuantity(change.after)+change.unit:'不订';
     return names.get(change.id)+'　'+before+' → '+after;
    });
   // A notification points to one exact change. A different mutation alone
@@ -689,6 +689,10 @@ let setup84=null,onlyMissing=false;
 function scopeOf(){return order?currentProgressRecord()?.scope:draft?.scope;}
 function defaults84(date){const day=new Date(date+'T12:00:00Z').getUTCDay();return day===0?CATS.map(c=>c[0]):[1,3,5].includes(day)?['kr']:[];}
 function categories84(){const scope=scopeOf();return scope?CATS.filter(c=>scope.includes(c[0])):CATS;}
+function searchScope(){
+ if(!scopeOf())return '全部分类';
+ return '本单范围 · '+categories84().map(c=>c[1]).join('、');
+}
 function openingBounds(today){
  // Calendar-day arithmetic (date-only UTC), independent of the handset zone.
  const shift=n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -793,7 +797,12 @@ function matchesSearch(p){
 }
 function product(id){return catalog().find(p=>p.id===id);}
 function deferred(id){return !!(!order&&draft?.deferred?.[id]);}
-function deferredBadge(id){return deferred(id)?'<span class="tag deferred-tag">待定</span>':'';}
+function deferredBadge(id,showInCell=false){
+ if(!deferred(id))return '';
+ const hasValue=draft.scope&&draft.items[id]?.quantity;
+ if(draft.scope&&showInCell&&!hasValue)return '';
+ return '<span class="tag deferred-tag">待定'+(hasValue?' · 保留原值':'')+'</span>';
+}
 function checkedItem(d,id){return d?.scope?Shared.result.complete(d,id):Flow.progressSeen(d,id);}
 function seen(id){return checkedItem(draft,id);}
 function currentProgressRecord(){
@@ -1108,7 +1117,7 @@ function amendmentSummary(){
 function finalQuantityDisplay(p){
  const c=canAmend()?currentAmendment()?.changes[p.id]:null;
  const amount=c?amendAmount(c.raw):order.quantities?.[p.id],unit=c?c.unit:order.units?.[p.id];
- if(amount===0)return {label:'未订',muted:true};
+ if(amount===0)return {label:'不订',muted:true};
  if(orderItemStatus(p.id)!=='已订')return {label:c?'待填写':'待核对',muted:true};
  return {label:(c?c.raw:C.textQuantity(amount))+unit,muted:false};
 }
@@ -1472,6 +1481,15 @@ function cellText(p,which){
  if(sharedCount())return order.quantities[p.id]>0?C.textQuantity(order.quantities[p.id]):'';
  return draft.scope&&draft.items[p.id].decision==='skip'?'不订':draft.items[p.id].quantity||'';
 }
+// Labels are presentation only. Never put a status, unit, or saved value in
+// an active editor when the numeric input is empty.
+function draftCellStatus(p,which,on){
+ if(on||order||!draft?.scope||which!=='qty'||draft.items[p.id]?.quantity)return '';
+ return Shared.result.current(draft,p.id);
+}
+function draftStatusHtml(status){
+ return status==='待定'?'<span class="tag deferred-tag">待定</span>':finalQuantityHtml({muted:true,label:status});
+}
 function cellLabel(p,which){
  const v=cellText(p,which);
  if(which==='stock')return p.hasStock?(v?`库存 ${v}`:'库存，还没填'):'这项不用填库存';
@@ -1485,7 +1503,9 @@ function reviveStock(p){
 function labelFor(p,which,now){
  const name=Flow.largeName(p);
  if(which==='stock')return `${name} 库存 ${now===''?'空':now}`;
- return `${name} 订 ${now===''?'不订':now}`;
+ // Clearing a scoped draft value is not a skip until the operator confirms it.
+ if(now==='')return name+(!order&&draft?.scope?' 已清空数量':' 不订');
+ return `${name} 订 ${now}`;
 }
 function showUndo(info){
  undo={...info,draftId:draft?.id,orderId:order?.id,expected:info.where==='count'?draft?.items[info.id]?.[info.field==='stock'?'stock':'quantity']:orderValue(info.id,info.field||'qty')};clearTimeout(showUndo._t);
@@ -1983,7 +2003,7 @@ function deferActive(onAccepted){
  let selected;
  if(target)selected=inCount?openCount(target.i,target.which):openOrderKey(target.id,target.which);
  else{keypad=false;moduleEnd=false;render();}
- toast(draft.scope?'已保留在全部分类的待定清单':target?'已标为待定，稍后从“下一个没盘的”找回':'已标为待定，已到本列表最后一个商品');
+ toast(draft.scope?'已标为待定，可在「未完成」中查看':target?'已标为待定，稍后从「下一个未完成项」找回':'已标为待定，已到本列表最后一个商品');
  onAccepted?.(selected);return selected;
 }
 function padBar(){return `<div class="padbar"><button type="button" data-act="mode" data-mode="text">文字</button><button type="button" data-act="defer" ${canDefer()?'':'disabled'}>待定</button><button class="fold" type="button" data-act="close">⌄ 收起</button></div>`;}
@@ -2081,7 +2101,7 @@ function searchBar(placeholder){
 function orderSearchIdentity(){return `${sessionEpoch}:${order?.id||peerBase?.orderId||draft?.id||''}`;}
 function resetOrderSearch(){orderSearchOpen=false;searchContext=null;searchComposing=false;}
 function orderSearchEntry(){
- return '<button class="order-search-entry" type="button" data-act="open-order-search" aria-label="搜索全部商品"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><span>搜索商品 · 可连续输入多个</span></button>';
+ return '<button class="order-search-entry" type="button" data-act="open-order-search" aria-label="搜索本单商品"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><span>搜索本单商品 · 可连续输入多个</span></button>';
 }
 function openOrderSearch(){
  if(screen!=='order'||orderSearchOpen)return;
@@ -2107,33 +2127,35 @@ function submitOrderSearch(term){
  requestAnimationFrame(()=>window.scrollTo(0,0));
  return true;
 }
-function searchHotCard(p,index,recommended){
+function searchHotCard(p,index,orderedOnly){
  const stock=stockShown(p),stockUnit=stockUnitOf(p);
  const qty=qtyOf(p.id),unit=order?(currentAmendment()?.changes[p.id]?.unit??order.units[p.id]):(draft?.items[p.id]?.unit||p.unit||'');
  const inventory=!p.hasStock?'库存：无需盘库':String(stock).trim()?`库存：${stock}${stockUnit||''}`:'库存：未填写';
  const outcome=!order&&draft?Shared.result.current(draft,p.id):null;
  const quantity=order?.orderStage==='finalized'?'订货：'+finalQuantityDisplay(p).label:
-  outcome==='待定'?(qty?'待定 · 订货：'+qty+(unit||''):'订货：待定'):
+  outcome==='待定'?(qty?(draft.scope?'待定 · 保留原值 ':'待定 · 订货：')+qty+(unit||''):'订货：待定'):
   confirmedOrderRow(p)?`订货：${qty}${unit||''}`:
   outcome==='未盘'&&qty?'订货：待核对':
-  !order&&!seen(p.id)&&outcome!=='不订'?'订货：未填写':'订货：不订';
+  !order&&!seen(p.id)&&outcome!=='不订'?(draft?.scope?'订货：未盘':'订货：未填写'):'订货：不订';
  const cat=CATS.find(c=>c[0]===Flow.catOf(p));
- return `<button type="button" class="search-hot-card" data-act="hot-find" data-id="${E(p.id)}"><span class="hot-rank${index<3?' leading':''}">${recommended?'荐':index+1}</span><span class="hot-product">${Flow.progressNameHtml(p,progressSeen(p.id),E)}<small class="hot-supplier">${E(cat?.[2]||'')}${Entry.labels.small(p)?' · '+E(Entry.labels.small(p)):''}</small><span class="hot-stock">${E(inventory)}</span><span class="hot-quantity">${E(quantity)}</span></span></button>`;
+ return `<button type="button" class="search-hot-card" data-act="hot-find" data-id="${E(p.id)}">${orderedOnly?'':'<span class="hot-rank'+(index<3?' leading':'')+'">'+(index+1)+'</span>'}<span class="hot-product">${Flow.progressNameHtml(p,progressSeen(p.id),E)}<small class="hot-supplier">${E(cat?.[2]||'')}${Entry.labels.small(p)?' · '+E(Entry.labels.small(p)):''}</small><span class="hot-stock">${E(inventory)}</span><span class="hot-quantity">${E(quantity)}</span></span></button>`;
 }
 function orderSearchHome(){
  const products=catalog(),byId=new Map(products.map(p=>[p.id,p]));
- const ranked=searchActivity.ranked(products.map(p=>p.id),8),recommended=!ranked.length;
+ const ranked=searchActivity.ranked(products.map(p=>p.id),8);
  const ordered=products.filter(confirmedOrderRow);
- const picks=recommended?[...ordered.filter(p=>Flow.catOf(p)===orderCat),...ordered.filter(p=>Flow.catOf(p)!==orderCat)].slice(0,8):ranked.map(x=>byId.get(x.id));
+ const orderedOnly=!ranked.length&&ordered.length>0;
+ const picks=orderedOnly?[...ordered.filter(p=>Flow.catOf(p)===orderCat),...ordered.filter(p=>Flow.catOf(p)!==orderCat)].slice(0,8):ranked.map(x=>byId.get(x.id));
  const saved=searchActivity.history();
- const note=recommended?(picks.length?'暂无商品热搜记录 · 先看看本次订货推荐':'暂无商品热搜记录，搜过的商品会出现在这里。'):'本机近30天 · 最近常搜的商品更靠前';
+ const note=orderedOnly?'暂无商品热搜记录 · 本单已订 '+ordered.length+' 样，显示 '+picks.length+' 样':
+  ranked.length?'本机近30天 · 最近常搜的商品更靠前':'暂无商品热搜记录，搜过的商品会出现在这里。';
  const storage=searchActivity.status().persistent?'搜索记录仅保存在这部设备。':'当前无法保存搜索记录，关闭页面后可能丢失。';
- return `<section class="search-hot" aria-labelledby="hot-title"><div class="search-section-title"><h2 id="hot-title">川川香热搜榜</h2><span class="search-local-badge">${recommended?'本次订货推荐':'本机热搜'}</span></div><p class="search-section-note">${note}</p>${picks.length?`<div class="search-hot-grid">${picks.map((p,i)=>searchHotCard(p,i,recommended)).join('')}</div>`:''}</section><section class="search-history" aria-labelledby="history-title"><div class="search-section-title"><h2 id="history-title">搜索历史</h2>${saved.length?'<button class="clear-history" type="button" data-act="clear-history" aria-label="清空搜索历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg><span>清空</span></button>':''}</div>${saved.length?`<div class="search-history-chips">${saved.map(x=>`<button class="history-chip" type="button" data-act="history-find" data-query="${E(x.query)}">${E(x.query)}</button>`).join('')}</div>`:'<p class="search-section-note">还没有搜索历史。</p>'}<p class="search-privacy-note">${storage}</p></section>`;
+ return `<section class="search-hot" aria-labelledby="hot-title"><div class="search-section-title"><h2 id="hot-title">${orderedOnly?'本单已订':'川川香热搜榜'}</h2><span class="search-local-badge">${orderedOnly?'当前分类优先':'本机热搜'}</span></div><p class="search-section-note">${note}</p>${picks.length?`<div class="search-hot-grid">${picks.map((p,i)=>searchHotCard(p,i,orderedOnly)).join('')}</div>`:''}</section><section class="search-history" aria-labelledby="history-title"><div class="search-section-title"><h2 id="history-title">搜索历史</h2>${saved.length?'<button class="clear-history" type="button" data-act="clear-history" aria-label="清空搜索历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg><span>清空</span></button>':''}</div>${saved.length?`<div class="search-history-chips">${saved.map(x=>`<button class="history-chip" type="button" data-act="history-find" data-query="${E(x.query)}">${E(x.query)}</button>`).join('')}</div>`:'<p class="search-section-note">还没有搜索历史。</p>'}<p class="search-privacy-note">${storage}</p></section>`;
 }
 function orderSearchRows(){
  if(!query)return orderSearchHome();
  const n=catalog().filter(matchesSearch).length;
- return `<p class="search-result-note" role="status">搜到 ${n} 种商品 · 全部分类</p>${searchHits()}`;
+ return `<p class="search-result-note" role="status">搜到 ${n} 种商品 · ${E(searchScope())}</p>${searchHits()}`;
 }
 function orderSearchHtml(){
  return `<section id="order-search-page" class="order-search-page" aria-label="订单搜索"><div class="bar search-hub-bar"><div class="search search-hub-header${query?' hasq':''}"><button class="search-back" type="button" data-act="cancel-find" aria-label="返回订单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><div class="findwrap"><input class="find" id="find" aria-label="搜索商品" placeholder="大葱腐竹虾丸，可一起搜" value="${E(query)}" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off"><button class="clear" type="button" data-act="clear-find" aria-label="清空" tabindex="-1">✕</button></div><button class="search-submit" type="button" data-act="submit-search">搜索</button></div><div id="search-order-status">${pinnedStatusHtml()}</div><div id="search-edit-tools">${textBar()}</div></div><div id="rows">${orderSearchRows()}</div><div id="search-pad">${sharedPadHtml()}</div></section>`;
@@ -2343,7 +2365,7 @@ function peerLoginHtml(){return `<div class="card"><h1>登录后共同盘货</h1
 function heldCount(){return catalog().filter(p=>deferred(p.id)).length;}
 function countGapButtons(){
  const remaining=catalog().filter(p=>!seen(p.id)).length;
- return `<button class="gap ${allSeen()?'primary':''}" type="button" data-act="next-gap">${allSeen()?'看订单':'下一个没盘的'}</button><button class="gap" type="button" aria-pressed="${onlyMissing}" data-act="scope-filter">${onlyMissing?'显示全部':'未完成 · '+remaining}</button>`;
+ return `<button class="gap ${allSeen()?'primary':''}" type="button" data-act="next-gap">${allSeen()?'看订单':'下一个未完成项'}</button><button class="gap" type="button" aria-pressed="${onlyMissing}" data-act="scope-filter">${onlyMissing?'显示全部':'未完成 · '+remaining}</button>`;
 }
 function countHtml(){
  if(peerEnabled&&!sample&&!canCount())return peerLoginHtml();
@@ -2364,19 +2386,21 @@ function catButtonsHtml(){
  }).join('');
 }
 function countCell(p,i,which){
- const unit=which==='stock'?stockUnitOf(p):countUnit(p);
- const suffix=`<span class="cell-unit">${E(unit||'单位未定')}</span>`;
- if(draft?.status==='reviewed'){
-  const value=cellText(p,which);
-  return `<div class="cell unit-cell" aria-label="${E(cellLabel(p,which)+'，只读')}" aria-disabled="true"><b>${E(value)}</b>${suffix}</div>`;
- }
  const on=keypad&&pos===i&&field===which;
- const inner=on&&textMode?`<input class="plain" value="${E(cellRaw(p,which))}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:keypadValueHtml(cellText(p,which),on,'count',p.id,which);
- const cell=`<div class="cell unit-cell ${on?'on':''}" data-act="open" data-id="${E(p.id)}" data-i="${i}" data-field="${which}" role="button" aria-label="${E(cellLabel(p,which))}">${inner}${suffix}</div>`;
+ const state=draftCellStatus(p,which,on);
+ const unit=which==='stock'?stockUnitOf(p):countUnit(p);
+ const suffix=state?'':`<span class="cell-unit">${E(unit||'单位未定')}</span>`;
+ const aria=state?'订货 '+state:cellLabel(p,which);
+ if(draft?.status==='reviewed'){
+  const value=state?draftStatusHtml(state):'<b>'+E(cellText(p,which))+'</b>';
+  return `<div class="cell unit-cell" aria-label="${E(aria+'，只读')}" aria-disabled="true">${value}${suffix}</div>`;
+ }
+ const inner=state?draftStatusHtml(state):on&&textMode?`<input class="plain" value="${E(cellRaw(p,which))}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:keypadValueHtml(cellRaw(p,which),on,'count',p.id,which);
+ const cell=`<div class="cell unit-cell ${on?'on':''}" data-act="open" data-id="${E(p.id)}" data-i="${i}" data-field="${which}" role="button" aria-label="${E(aria)}">${inner}${suffix}</div>`;
  return C.units.choices[p.id]?`<div class="search-cell">${cell}${unitPicker(p,which)}</div>`:cell;
 }
 function countRows(){
- const summary=query?`<p class="search-result-note" role="status">搜到 ${catalog().filter(matchesSearch).length} 种商品 · 全部分类</p>`:'';
+ const summary=query?`<p class="search-result-note" role="status">搜到 ${catalog().filter(matchesSearch).length} 种商品 · ${E(searchScope())}</p>`:'';
  if(sharedCount())return summary+searchHits(true);
  let html='',n=0;
  const shown=Flow.visibleCountIndexes(draft.catalog,query||globalReview()?null:viewCat,matchesSearch,keypad?pos:-1);
@@ -2386,10 +2410,10 @@ function countRows(){
   const on=keypad&&pos===i;
   const hint=p.name==='고수'?'<p class="warn">香菜：再看一次冰箱。</p>':String(p.name).startsWith('감자수제비')?'<p class="warn">土豆面片按大包记，1大包＝2小包。</p>':'';
   const fields=draft.scope?['qty']:Flow.countFields(p);
-  html+=`<div class="line ${fields.includes('stock')?'':'nostock'} ${Flow.stripe(n-1)} ${on?'on':''} ${seen(p.id)?'seen':''}" data-row="${i}"><button class="who" type="button" data-act="open" data-id="${E(p.id)}" data-i="${i}">${Entry.labels.title(p,E,seen(p.id))}${deferredBadge(p.id)}${globalReview()?'<small>'+E(Flow.NAMES[Flow.catOf(p)])+'</small>':''}</button>${fields.includes('stock')?countCell(p,i,'stock'):''}${countCell(p,i,'qty')}</div>${hint}`;
+  html+=`<div class="line ${fields.includes('stock')?'':'nostock'} ${Flow.stripe(n-1)} ${on?'on':''} ${seen(p.id)?'seen':''}" data-row="${i}"><button class="who" type="button" data-act="open" data-id="${E(p.id)}" data-i="${i}">${Entry.labels.title(p,E,seen(p.id))}${deferredBadge(p.id,!on)}${globalReview()?'<small>'+E(Flow.NAMES[Flow.catOf(p)])+'</small>':''}</button>${fields.includes('stock')?countCell(p,i,'stock'):''}${countCell(p,i,'qty')}</div>${hint}`;
  }
  if(!n) html='<p class="muted">'+(globalReview()?'本次盘货已全部完成。':'没有匹配的商品。')+'</p>';
- return (!keypad&&!globalReview()&&!query?reviewPanel(viewCat):'')+(globalReview()?'<p class="muted" role="status">全部分类 · 未完成清单'+(heldCount()?' · 待定 '+heldCount()+' 项':'')+'</p>':summary)+html+(globalReview()?'':endNote('list'));
+ return (!keypad&&!globalReview()&&!query?reviewPanel(viewCat):'')+(globalReview()?'<p class="muted" role="status">'+E(searchScope())+' · 未完成清单'+(heldCount()?' · 待定 '+heldCount()+' 项':'')+'</p>':summary)+html+(globalReview()?'':endNote('list'));
 }
 function orderHtml(){
  const content=orderContentHtml();
@@ -2499,7 +2523,7 @@ function searchHits(countView=false){
   const stock=!scopeOf()&&p.hasStock?searchInput(p,'stock'):'';
   const change=changes.get(p.id);
   const hint=p.name==='고수'?'香菜：再看一次冰箱。':String(p.name).startsWith('감자수제비')?'土豆面片按大包记，1大包＝2小包。':'';
-  return `<div class="line search-hit ${p.hasStock?'':'nostock'} ${Flow.stripe(i)} ${change?'yellow':''} ${keypad&&editId===p.id?'on':''}" data-id="${E(p.id)}"><div class="who">${spokenNameHtml(p,true)}${deferredBadge(p.id)}<small>${E(cat?cat[2]:'')}${Entry.labels.small(p)?' · '+E(Entry.labels.small(p)):''}</small>${change?`<small>${E(changeNote(change))}</small>`:''}</div>${stock}${searchInput(p,'qty',countView&&order?.orderStage==='finalized')}</div>${hint?`<p class="warn">${E(hint)}</p>`:''}`;
+  return `<div class="line search-hit ${p.hasStock?'':'nostock'} ${Flow.stripe(i)} ${change?'yellow':''} ${keypad&&editId===p.id?'on':''}" data-id="${E(p.id)}"><div class="who">${spokenNameHtml(p,true)}${deferredBadge(p.id,!keypad||editId!==p.id)}<small>${E(cat?cat[2]:'')}${Entry.labels.small(p)?' · '+E(Entry.labels.small(p)):''}</small>${change?`<small>${E(changeNote(change))}</small>`:''}</div>${stock}${searchInput(p,'qty',countView&&order?.orderStage==='finalized')}</div>${hint?`<p class="warn">${E(hint)}</p>`:''}`;
  }).join('')||'<p>没有匹配的商品。</p>';
 }
 function searchInput(p,which,omitHeading=false){
@@ -2512,11 +2536,12 @@ function searchInput(p,which,omitHeading=false){
  }
  const readonly=historicalShopOrder()||order?.orderStage==='finalized'||stock&&(screen==='order'&&!!order||!canEditStock(p));
  const on=keypad&&editId===p.id&&editField===which&&!readonly;
+ const state=draftCellStatus(p,which,on);
  const value=on?editRaw:(stock?stockShown(p):qtyOf(p.id));
- const unit=stock?((stockUnitOf(p))||''):((order?order.units[p.id]:draft?.items[p.id]?.unit||p.unit)||'');
- const inner=on&&textMode?`<input class="plain" aria-label="${E(p.name+' '+label)}" value="${E(value)}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:keypadValueHtml(value,on,'order',p.id,which);
+ const unit=state?'':stock?((stockUnitOf(p))||''):((order?order.units[p.id]:draft?.items[p.id]?.unit||p.unit)||'');
+ const inner=state?draftStatusHtml(state):on&&textMode?`<input class="plain" aria-label="${E(p.name+' '+label)}" value="${E(value)}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:keypadValueHtml(value,on,'order',p.id,which);
  const attrs=readonly?'aria-disabled="true"':`data-act="edit" data-search="true" data-id="${E(p.id)}" data-field="${which}"`;
- return `<div class="search-cell">${heading(readonly)}<div class="cell ${on?'on':''}" ${attrs} role="button" ${readonly?'':'tabindex="0"'} aria-label="${E(p.name+' '+label)}">${inner}${unit?`<small>${E(unit)}</small>`:''}</div>${stock&&order&&screen==='order'?'':unitPicker(p,which)}</div>`;
+ return `<div class="search-cell">${heading(readonly)}<div class="cell ${on?'on':''}" ${attrs} role="button" ${readonly?'':'tabindex="0"'} aria-label="${E(p.name+' '+label+(state?'，'+state:''))}">${inner}${unit?`<small>${E(unit)}</small>`:''}</div>${stock&&order&&screen==='order'?'':unitPicker(p,which)}</div>`;
 }
 function orderSaveMessage(){
  if(orderLocalFailed&&order)return '本机备份失败；自动保存已暂停，请保留页面并下载当前订单备份。';
@@ -2567,7 +2592,9 @@ function moreHtml(){
  const backups=!sample?toolSection('backup','数据备份与恢复',backupDraft+backupOrder+restore+(member&&canCount()?backupList84():'')+(!draft&&!order?'<p>打开盘货或订单后，可以保存备份。</p>':''))+storageHtml():'';
  const historyTools=toolSection('history','历史资料',`${PRODUCTION&&member&&user&&!sample&&api?.sealHistory?Orders.vaultPanel(E(vaultStatus),vaultRunning):''}${peerEnabled&&db&&user&&member?.role==='owner'&&!sample?'<p>私人旧草稿 · 非当前共同盘货</p><button data-act="private-history-download">下载我的私人旧草稿</button>':''}<p>这里只查看以前确认的记录，不代表当前库存。新版云端订单请用上方“查订单”。</p>${toolButton('查看基准存档','pane','查看最初确认的历史订单快照，仅供查证，不会替换当前盘货。','data-pane="archive"')}${toolButton('查看旧历史档案','pane','查看原来保留的历史记录，不会改变当前订单。','data-pane="history"')}${peerEnabled&&canCount()?peerArchivesHtml():''}${['archive','history'].includes(morePane)?morePaneHtml():''}${legacy}`);
  const account=member?toolSection('account','账号设置',accountTools):'';
- const home=window.ccxInstallAvailable||window.navigator?.standalone||window.matchMedia?.('(display-mode: standalone)')?.matches?'':toolSection('home','添加到手机桌面','<p>iPhone：用 Safari 打开，选择分享 → 添加到主屏幕。安卓：在浏览器菜单中选择添加到主屏幕或安装应用。名称是“천천향 盘货”。如果在聊天软件里打开，请先转到手机浏览器。</p>');
+ const home=onlineStandby()?
+  toolSection('home','独立备用站使用说明','<p>备用站需联网使用，不提供离线安装。切换入口后请单独登录并核对云端进度。未同步的输入仍留在原入口。</p>'):
+  window.ccxInstallAvailable||window.navigator?.standalone||window.matchMedia?.('(display-mode: standalone)')?.matches?'':toolSection('home','添加到手机桌面','<p>iPhone：用 Safari 打开，选择分享 → 添加到主屏幕。安卓：在浏览器菜单中选择添加到主屏幕或安装应用。名称是“천천향 盘货”。如果在聊天软件里打开，请先转到手机浏览器。</p>');
  const separate=sharedMember&&order&&peerLatest&&(!peerViewing||peerLatest.stage==='draft'||peerLatest.orderId!==order.id);
  const viewing=separate?`<p class="archive-hint">正在查看另一份订单 · ${E(recordDate(order))}</p>`:'';
  const lookup=`<section class="card more-lookup"><h2>查订单</h2>${viewing}
@@ -3001,7 +3028,7 @@ document.body.addEventListener('click',async e=>{
  if((act==='trace-open'||act==='trace-archive')&&user&&member&&peerEnabled&&!sample){
   const opened=order,epoch=sessionEpoch;
   const canRestore=id=>!!(opened&&opened===order&&order.id===id&&epoch===sessionEpoch&&canCount()&&!sample&&!historicalShopOrder()&&order.orderStage!=='finalized'&&!orderFlight&&!orderStageWriting);
-  Shared.trace.open({api,peerApi,test:MODE.test,subscribe:subscribeTrace,trigger:e,feedback:interactionFeedback.play,opened:act==='trace-open'?opened:null,canRestore,restore:(id,v)=>{
+  Shared.trace.open({api,peerApi,aliasesOf,test:MODE.test,subscribe:subscribeTrace,trigger:e,feedback:interactionFeedback.play,opened:act==='trace-open'?opened:null,canRestore,restore:(id,v)=>{
    if(!canRestore(id))throw Error('订单状态已变化，请重新打开订单。');
    restoreVersion(v);
   },record:act==='trace-archive'?peerArchiveDetail:peerLatest||peerBase,Core:Core(),archived:act==='trace-archive'});return;
@@ -3366,9 +3393,12 @@ function checkpoint(record){
   localStorage.setItem(key,JSON.stringify({draft:record.draft,revision:record.revision,at:Date.now()}));
  }catch{/* A spare copy may never replace or block the primary draft. */}
 }
+function onlineStandby(){return location.hostname==='ccx-standby-414994573.pages.dev';}
 function toolsHealth(){
  if(!member||sample)return '';
- return '<details class="card" id="ccx-health"><summary>系统诊断与恢复</summary><p>目录 '+source.products.length+' 项 · '+(exportOffline()?'离线':'网络已连接')+'</p><p>'+E(backupMessage())+'</p><p>最近同步 '+(cloudAt?E(Time.show(cloudAt)):'尚未确认')+'</p><p id="cache-health">展开后检查本机缓存</p><button class="ghost" data-act="verified-copy">下载上次核验的草稿副本</button></details>';
+ const about=onlineStandby()?'<p>独立备用站仅供在线使用，不提供离线安装。请先核对云端进度。</p>':
+  '<p>主站应急入口沿用此处的本机资料。独立备用站需要单独登录，未同步的输入不会随之转移。</p><p id="cache-health">展开后检查本机缓存</p>';
+ return '<details class="card" id="ccx-health"><summary>系统诊断与恢复</summary><p>目录 '+source.products.length+' 项 · '+(exportOffline()?'离线':'网络已连接')+'</p><p>'+E(backupMessage())+'</p><p>最近同步 '+(cloudAt?E(Time.show(cloudAt)):'尚未确认')+'</p>'+about+'<button class="ghost" data-act="verified-copy">下载上次核验的草稿副本</button></details>';
 }
 function checkOfflineShell(service,Channel,timeout=5000){
  // A first visit may have an active worker but no controller until next launch.
@@ -3400,6 +3430,7 @@ document.addEventListener('toggle',async e=>{
  const request=++healthRequest;
  if(!e.target.open)return;
  const el=e.target.querySelector('#cache-health');
+ if(!el)return;
  el.textContent='正在检查离线资源…';
  e.target.querySelector('[data-storage-estimate]')?.remove();
  try{

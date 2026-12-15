@@ -2,8 +2,12 @@
 const { CATS, catOf } = require('./count-flow.cjs');
 const Result = require('./item-result.cjs');
 const { events, state } = require('./trace.cjs');
+const { createIndex } = require('./search.cjs');
+const Names = require('./product-names.cjs');
 
-const label = p => [p.name, p.alias].filter(Boolean).join(' · ');
+// Keep distinct aliases as saved. Some snapshots repeat the product's own
+// name as the alias. Only fill that empty slot with a maintained translation.
+const label = p => [p.name, p.alias && p.alias !== p.name ? p.alias : Names.small(p)].filter(Boolean).join(' · ');
 function flagsFor(list, value) {
   const flags = [];
   if (new Set(list.map(e => e.u)).size > 1) flags.push('多人操作');
@@ -19,9 +23,12 @@ function ownerOf(d,id,list,value=state(d,id),status=Result.current(d,id)) {
   const last=list.at(-1);
   return status!=='未盘' && last?.b===value && last.u ? last : null;
 }
-function filterTrace(d, Core, { tab=0, category='', query='', user='', userName='', status='' }={}) {
+function filterTrace(d, Core, { tab=0, category='', query='', user='', userName='', status='', aliasesOf }={}) {
   const all = events(d), by = new Map(), names = new Map(), counts = new Map();
-  const term = query.trim().toLowerCase();
+  const term = query.trim();
+  // Parse the query once across this order's scope, before filtering by category,
+  // person or outcome. This keeps the multi-product and Korean search semantics.
+  const hits = term && createIndex(d.catalog.filter(p=>Core.inScope(d,p)),aliasesOf).find(term);
   const actor = e => !user || user === e.u;
   const candidates = [], searched = new Set(), matched = new Set();
   for (const e of all) if (e.id) {
@@ -33,7 +40,7 @@ function filterTrace(d, Core, { tab=0, category='', query='', user='', userName=
     const cat = catOf(p), name = label(p);
     names.set(p.id,name);
     if (!counts.has(cat)) counts.set(cat,0);
-    if (!name.toLowerCase().includes(term)) continue;
+    if (hits && !hits.has(p.id)) continue;
     searched.add(p.id);
     if (tab === 2) continue;
     const list = by.get(p.id) || [], value = state(d,p.id);

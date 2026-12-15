@@ -35,6 +35,7 @@ function windowFor({mode,anchor,from,to,compareFrom,compareTo,yoy},now){
   prior={from:compareFrom,to:compareTo};
  }
  if(!datesOK(prior.from,prior.to,now))prior=null;
- return {from,to,prior,period,clipped};
+ const priorLabel=compareFrom||compareTo?'对比期':yoy||mode==='year'?'去年同期':'上期';
+ return {from,to,prior,priorLabel,period,clipped};
 }
 module.exports={windowFor,datesOK};

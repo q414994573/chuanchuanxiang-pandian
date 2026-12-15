@@ -54,6 +54,7 @@ main{padding-top:10px;padding-bottom:calc(36px + env(safe-area-inset-bottom))}
 .anchor input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;cursor:pointer}
 .cutoff{display:block;text-align:center;margin-bottom:6px}
 .cmp{border-top:1px solid var(--line,#e4ddd8);margin:0 10px;font-size:14px;color:var(--muted,#534e48)}.cmp button{flex:none;padding:0 2px}
+.cmp span{display:inline-block}.cmp div{padding-block:5px}
 .summary{padding:4px 6px 4px 12px;background:var(--band,#f7f4f2);border-top:1px solid var(--line,#e4ddd8);font-size:14px;line-height:1.4;flex-wrap:wrap;gap:0}
 .summary b{font-size:20px;font-weight:800}.summary small{margin-left:auto;padding-left:4px}.summary small span:after{content:" · "}
 .find{position:relative;color:var(--muted,#534e48)}
