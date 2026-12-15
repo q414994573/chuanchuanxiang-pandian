@@ -9,8 +9,9 @@ const initial={id,t:1,n:'于姐',u:'a',k:'直接下一项',a:'未盘',b:'不订'
 const amend={id,t:3,n:'大伟',u:'b',k:'定稿后修改',a:'不订',b:'1봉'};
 function version(n){
  const item=n===1?{decision:'skip',quantity:'',unit:'봉'}:{decision:'order',quantity:'1',unit:'봉'};
- const d={id:'count-demo',date,items:{[id]:item},catalog:[p],scope:['kr'],trace:{id:'count-demo',events:n===1?[initial]:[initial,amend]}};
- return {id:d.id,orderStage:'finalized',date,revision:n,mutationId:'v'+n,snapshot:JSON.stringify(d),
+ const confirm={t:2,n:'老板娘',u:'c',k:'确认整单'};
+ const d={id:'count-demo',date,items:{[id]:item},catalog:[p],scope:['kr'],trace:{id:'count-demo',events:n===1?[initial,confirm]:[initial,confirm,amend]}};
+ return {id:d.id,orderStage:'finalized',date,revision:n,mutationId:'v'+n,snapshot:JSON.stringify(d),updatedBy:n===1?'c':'b',
   quantities:{[id]:n===1?0:1000},units:{[id]:p.unit},updatedByName:n===1?'老板娘':'大伟',updatedAt:date+'T12:'+(19+n)+':00Z'};
 }
 const v2=version(2),list=confirmedProductEdits(v2,[v2,version(1)],[p]).get(id);

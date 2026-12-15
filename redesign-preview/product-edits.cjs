@@ -23,7 +23,10 @@ function context(version,order){
  if(d.id&&list.length===d.trace?.events?.length){
   for(const event of list)if(event.id)latest.set(event.id,event);
  }
- return {d,products,latest};
+ const last=list.at(-1);
+ const confirmed=!!(last&&!last.id&&last.k==='确认整单'&&name(last.u)&&last.u===version.updatedBy&&
+   name(last.n)&&name(last.n)===name(version.updatedByName)&&list.length===d.trace?.events?.length);
+ return {d,products,latest,confirmed};
 }
 
 // Quantities are stored in thousandths on the committed revision. The
@@ -82,6 +85,7 @@ function confirmedProductEdits(order,history,products){
     if(!edits.has(c.id))edits.set(c.id,[]);
     edits.get(c.id).push({
      previousRevision:previous.revision,previousAt:previous.updatedAt,previousActor:name(previous.updatedByName),
+     previousConfirmed:!!previousContext?.confirmed,
      revision:saved.revision,at:saved.updatedAt,actor:name(saved.updatedByName),
      reopened,unitOnly,before,after,
      // A zero-to-zero unit change does not write a per-item quantity event.

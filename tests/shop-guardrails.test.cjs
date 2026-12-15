@@ -117,6 +117,10 @@ for(const [date,allowed] of [['2026-12-12',false],['2026-12-13',true],['2026-12-
   const task=h.run("peerNewBlank({date:dayToOpen,scope:['kr']})");
   if(!allowed)await assert.rejects(task);else await task;
   assert.equal(h.ctx.calls.length,+allowed);assert.equal(h.ctx.answers.length,+allowed);
+  if(allowed){
+   assert.match(h.ctx.answers[0].body,/原单.*已定稿 · 第 1 版/);
+   assert.doesNotMatch(h.ctx.answers[0].body,/第 2 版/,'shared draft saves are not order versions');
+  }
   if(allowed&&date>'2026-12-14'){
    assert.match(h.ctx.answers[0].body,/提前开单.*才能定稿/);
    assert.match(h.ctx.answers[0].body,/原单.*不能再复制/);
@@ -124,6 +128,14 @@ for(const [date,allowed] of [['2026-12-12',false],['2026-12-13',true],['2026-12-
   }
  });
 }
+test('new count does not guess an order version from an unpaired shared save',async()=>{
+ const h=await fresh();
+ h.run("order.mutationId='unpaired';sheetRequest=spec=>{answers.push(spec);return false}");
+ await h.run("peerNewBlank({date:'2026-12-14',scope:['kr']})");
+ assert.equal(h.ctx.calls.length,0);
+ assert.match(h.ctx.answers[0].body,/原单.*已定稿/);
+ assert.doesNotMatch(h.ctx.answers[0].body,/第 \d+ 版/);
+});
 test('seven days includes leap day and New Year; late opening and cancelled warning do not replace an order',async()=>{
  const h=await fresh();
  for(const [day,max] of [['2028-02-23','2028-03-01'],['2026-12-30','2027-01-06']]){
@@ -168,6 +180,8 @@ for(const role of ['owner','editor']){
    await h.run('restoreBackupFile(archive)');
    assert.equal(h.ctx.answers.length,1);
    assert.equal(h.ctx.answers[0].action,day===expected?'保留副本并恢复':'按今天恢复');
+   assert.equal(h.ctx.answers[0].title,'恢复为全店新的共同盘货');
+   assert.match(h.ctx.answers[0].body,/所有成员将进入新的共同盘货/);
    assert.match(h.ctx.answers[0].body,/当前单立即不能再复制/);
    if(day>'2026-12-14')assert.match(h.ctx.answers[0].body,/才能定稿/);
    assert.equal(h.ctx.archiveFile,original);
