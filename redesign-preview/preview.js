@@ -2554,7 +2554,7 @@ function moreHtml(){
   identity:who,actions,setup:member&&user&&canCount()?setupHtml84():'',
   resume:!peerEnabled&&order&&draft?.status==='draft'&&canCount()&&!sample?Orders.localReturnPanel(draft,E):'',
   date,restart:completed&&restart?'<div class="card">'+restart+'</div>':'',
-  lookup:lookup+(shopLive()&&user&&member&&api?.statistics?'<section class="card"><button class="ghost" style="width:100%" data-act="order-stats">订货统计</button><p class="muted">按周、按月查看商品数量和每天的订货规律</p></section>':''),revisions,feedback:feedbackHtml(),
+  lookup:lookup+(shopLive()&&user&&member&&api?.statistics?'<section class="card"><button class="ghost" style="width:100%" data-act="order-stats">订货统计</button><p class="muted">查看商品月历、订货排行和时段对比</p></section>':''),revisions,feedback:feedbackHtml(),
   phone:phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':'',
   account,home,history:historyTools,backups,health:toolsHealth(),
   reset:!completed&&restart?toolSection('restart','作废与重新填写',restart):'',
