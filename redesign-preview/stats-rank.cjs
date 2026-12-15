@@ -6,7 +6,7 @@ const title=p=>`<span class="rk-title">${esc(Names.large(p))}${Names.small(p)?`<
 const daysBetween=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000;
 const pct=x=>(x>0&&x<.001?'<0.1':x<1&&x>.999?'>99.9':String(+((x*100).toFixed(1))))+'%';
 const quantity=(n,unit)=>String(n/1000)+unit;
-const help=(label,description)=>`<button type="button" class="rk-info" data-help="${esc(description)}" data-label="${esc(label)}" aria-label="${esc(label)}说明">ⓘ</button>`;
+const {help}=require('./stats-controls.cjs');
 const empty=text=>`<p class="rk-empty">${esc(text)}</p>`;
 const options=[
  ['days','订货天数','按商品统计不同订货日。同日有多张定稿单或不同单位，也只算一天。'],
@@ -144,27 +144,27 @@ const css=`
 .ranks .rk-config,.ranks .rk-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .ranks .rk-config{margin:10px 0 0}
 .ranks select{flex:1;min-width:0;min-height:44px}
-.ranks .rk-info{background:transparent;border:0;color:#a72031;font-size:21px;min-width:44px;min-height:44px;padding:0}
-.ranks .rk-note,.ranks .rk-empty,.ranks small{font-size:13px;line-height:1.55;color:#63636c;font-weight:400}
+.ranks .rk-note,.ranks .rk-empty,.ranks small{font-size:13px;line-height:1.55;color:var(--muted,#534e48);font-weight:400}
 .ranks .rk-note{margin:8px 0 12px}
 .ranks .rk-empty{padding:22px 16px;text-align:center;background:white;border-radius:16px}
 .ranks .rk-pair,.ranks .rk-group{margin-bottom:10px;background:#fff;border-radius:16px;overflow:hidden}
-.ranks .rk-entry,.ranks .rk-pair{width:100%;text-align:left;border:none;color:#212126;font-size:16px;overflow-wrap:anywhere;padding:14px;background:white;display:block;line-height:1.35}
+.ranks .rk-entry,.ranks .rk-pair{width:100%;text-align:left;border:none;color:var(--ink,#1c1917);font-size:16px;overflow-wrap:anywhere;padding:14px;background:white;display:block;line-height:1.35}
 .ranks .rk-entry{display:flex;gap:10px;border-radius:0;padding-left:10px}
-.ranks .rk-entry+.rk-entry{border-top:1px solid #eeeef2}
-.ranks .rk-entry:active,.ranks .rk-pair:active{background:#fff0f1}
-.ranks .rk-index{min-width:2em;text-align:center;font-weight:600;font-size:14px;color:#706e79}
+.ranks .rk-group,.ranks .rk-pair,.ranks .rk-empty{border:1px solid var(--line,#e4ddd8)}
+.ranks .rk-entry+.rk-entry{border-top:1px solid var(--line,#e4ddd8)}
+.ranks .rk-entry:active,.ranks .rk-pair:active{background:var(--tint)}
+.ranks .rk-index{display:grid;place-items:center;align-self:flex-start;flex:none;min-width:28px;min-height:28px;padding:2px;border-radius:9px;background:var(--band,#f7f4f2);font-weight:750;font-size:14px;color:var(--muted,#534e48)}
 .ranks .rk-cell{min-width:0;flex:1}
 .ranks .rk-title{font-weight:600;min-width:0}
 .ranks small{display:block}
 .ranks .rk-head strong{max-width:46%;color:#404049;text-align:right}
-.ranks .rk-entry strong,.ranks .rk-head .rk-up{color:#ac2032}
-.ranks .rk-head .rk-down{color:#087e78}
+.ranks .rk-entry strong,.ranks .rk-head .rk-up{color:var(--red,#bb1827)}
+.ranks .rk-head .rk-down{color:var(--chart)}
 .ranks .rk-line{font-size:13px;align-items:center;gap:9px;display:flex;margin:10px 0;color:#54545c}
 .ranks .rk-line b{width:34%;text-align:right;color:#25252e}
 .ranks .rk-track{display:block;flex:1;overflow:hidden;background:#ededf2;height:6px;border-radius:5px;margin:9px 0}
 .ranks .rk-line .rk-track{margin:0;height:9px}
-.ranks .rk-track i{display:block;height:100%;background:#bd2334;border-radius:5px}
-.ranks .rk-base .rk-track i{background:#087e78}
+.ranks .rk-track i{display:block;height:100%;background:var(--red,#bb1827);border-radius:5px}
+.ranks .rk-base .rk-track i{background:var(--chart)}
 `;
 module.exports={render,css};

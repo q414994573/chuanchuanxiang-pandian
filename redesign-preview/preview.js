@@ -3004,7 +3004,9 @@ document.body.addEventListener('click',async e=>{
    return;
   }
   if(act==='hold-speech-toggle'){
-   productSpeech.setHold(!productSpeech.holdEnabled());const card=document.querySelector('[data-feedback]');if(card)card.outerHTML=feedbackHtml();return;
+   productSpeech.setHold(!productSpeech.holdEnabled());
+   interactionFeedback.play(e);
+   const card=document.querySelector('[data-feedback]');if(card)card.outerHTML=feedbackHtml();return;
   }
   if(act==='defer'&&productSpeech.holdEnabled?.()){
    deferActive(selected=>{

@@ -1,7 +1,16 @@
 'use strict';
 const Flow=require('./count-flow.cjs'),Period=require('./period.cjs');
 const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const help=(label,text)=>`<button type="button" class="info" aria-label="${E(label)}的说明" data-label="${E(label)}" data-help="${E(text)}">ⓘ</button>`;
+const paths={
+ back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',close:'M6 6l12 12M6 18L18 6',
+ refresh:'M20 5v5h-5M20 10a8 8 0 1 0-.6 6',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+ calendar:'M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM3 10h18M8 3v4M16 3v4M8 15h2M14 15h2',
+ info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5M12 8v.2',
+ down:'M6 9l6 6 6-6'
+};
+const icon=key=>`<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${paths[key]}"/></svg>`;
+const help=(label,text)=>`<button type="button" class="info" aria-label="${E(label)}的说明" data-label="${E(label)}" data-help="${E(text)}">${icon('info')}</button>`;
 const select=(key,options,val,title)=>`<select name="${key}" id="${key}" aria-label="${E(title)}">${options.map(([v,t,disabled])=>`<option value="${E(v)}" ${v===val?'selected':''} ${disabled?'disabled':''}>${E(t)}</option>`).join('')}</select>`;
 const statuses=[['','全部状态'],['ordered','有过订货'],['zero','盘过未订'],['outside','未覆盖'],['absent','目录未见']];
 const modes=[['week','按周'],['month','按月'],['lastWeek','上周'],['lastMonth','上月'],['7','近 7 天'],['28','近 28 天'],['90','近 90 天'],['year','本年'],['custom','自定义日期']];
@@ -29,7 +38,7 @@ function form(f,units){
 }
 function chips(f){
  const tags=[];
- const add=(k,v,t)=>tags.push(`<button data-remove="${k}" data-value="${E(v)}">${E(t)} ×</button>`);
+ const add=(k,v,t)=>tags.push(`<button data-remove="${k}" data-value="${E(v)}" aria-label="移除${E(t)}">${E(t)}${icon('close')}</button>`);
  for(const [key,options] of [['cats',categories],['weekdays',weekdays]])for(const [v,t] of options)if(f[key].includes(v))add(key,v,t);
  for(const [key,[,,options]] of Object.entries(choices))if(f[key])add(key,'',options.find(([v])=>v===f[key])[1]);
  for(const [k,t] of ranges)if(f[k+'Min']||f[k+'Max'])add(k,'',t+' '+(f[k+'Min']||'0')+' – '+(f[k+'Max']||'不限'));
@@ -37,4 +46,4 @@ function chips(f){
  return tags.join('');
 }
 const dateField=(name,v,now,label)=>`<input type="date" name="${name}" aria-label="${label}" min="${Period.start}" max="${now}" value="${E(v)}">`;
-module.exports={E,help,select,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories};
+module.exports={E,icon,help,select,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories};
