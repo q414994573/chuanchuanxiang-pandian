@@ -40,6 +40,14 @@ function fixture(){
  order('2027-05-01','A',7,1);
  window.testStats={calls:[],taps:0,badDate:'',hold:false,release:null};
  const t=window.testStats;
+ t.replaceItemTotals=()=>{
+  for(const o of orders){
+   if(o.date.startsWith('2027-04')){
+    o.quantities['kr:1']=0;
+    o.quantities['cn:14']*=2;
+   }
+  }
+ };
  const api={async statistics(start,end){
   t.calls.push([start,end]);
   if(t.hold){t.hold=false;await new Promise(resolve=>{t.release=resolve;});}
@@ -73,6 +81,11 @@ async function exercise(browser,width){
   const nameContains=name=>rows.filter({hasText:name});
   const choosePeriod=async value=>{await el('select#period').selectOption(value);await ready();};
   await ready();
+  assert.equal(await el('.brand').innerText(),'川川香');
+  assert.equal(await el('header').evaluate(x=>getComputedStyle(x).backgroundColor),'rgb(187, 24, 39)');
+  await el('input[name=anchor]').fill('2027-03-09');
+  await ready();
+  assert.match(await el('.periodbar').innerText(),/2027.03.01.*2027.03.31/);
   await go('month').tap();
   await go('now').tap();
   await ready();
@@ -183,6 +196,42 @@ async function exercise(browser,width){
   await ready();
   assert.match(await nameContains('粉条').innerText(),/7\s*包/);
   assert.match(await el('.periodbar').innerText(),/2027.05.01/);
+  await go('close').tap();
+  await dialog.waitFor({state:'detached'});
+  // Standby has an embedded emblem. Opening a dialog must not request
+  // the primary logo or lose the standby indicator.
+  await page.clock.setFixedTime(new Date('2027-04-21T12:00:00Z'));
+  await page.evaluate(()=>{
+   const banner=document.createElement('div');
+   banner.className='banner';
+   banner.textContent='川川香 · 备用';
+   const img=document.createElement('img');
+   img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="23" height="23"/>');
+   banner.append(img);document.body.prepend(banner);
+   window.showStats();
+  });
+  await ready();
+  assert.match(await el('.brand').innerText(),/川川香 · 备用/);
+  assert(await el('.brand img').evaluate(async img=>{
+   await img.decode();
+   return img.src===document.querySelector('.banner img').src&&img.getBoundingClientRect().width===23;
+  }));
+  await go('filters').tap();
+  await go('cancel').tap();
+  assert(await go('filters').evaluate(b=>b.getRootNode().activeElement===b));
+  await search.fill('粉条');
+  await go('clearSearch').tap();
+  assert.equal(await rows.count(),4);
+  assert.match(await rows.first().innerText(),/生菜/);
+  await nameContains('粉条').tap();
+  await el('[data-day="2027-04-06"]').first().tap();
+  await page.evaluate(()=>window.testStats.replaceItemTotals());
+  await go('refresh').tap();
+  assert.match(await el('.sd-hero').innerText(),/粉条/);
+  assert.match(await el('.sd-total').innerText(),/^36\s*包/);
+  assert.match(await el('#stats-source').innerText(),/6\s*包/);
+  await go('list').tap();
+  assert.match(await rows.first().innerText(),/粉条/);
   await go('close').tap();
   await dialog.waitFor({state:'detached'});
   await page.evaluate(()=>{window.testStats.hold=true;window.testStats.release=null;window.showStats();});

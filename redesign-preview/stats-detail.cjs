@@ -9,7 +9,7 @@ const label=d=>d.slice(5).replace('-','/')+' 周'+letters[weekday(d)];
 const num=(x,n=2)=>x>0&&x<10**-n?'<'+(10**-n).toFixed(n):String(+x.toFixed(n));
 const pct=(n,total)=>total?(n<total&&n/total>.999?'>99.9':num(100*n/total,1))+'%':'—';
 const qty=n=>String(n/1000);
-const help=(title,text)=>`<button class="sd-help" aria-label="${esc(title)}说明" data-label="${esc(title)}" data-help="${esc(text)}">ⓘ</button>`;
+const {help,icon}=require('./stats-controls.cjs');
 function metric(title,value,text){
  return `<div><span>${title}${help(title,text)}</span><b>${esc(value)}</b></div>`;
 }
@@ -54,8 +54,8 @@ function calendar(r,data,units,days,{month,day,today,unit}){
  const sources=selected?r.sources?.get(selected)||[]:[];
  return `<div class="sd-card sd-cal" id="stats-calendar">
  <div class="sd-month"><strong>${first.slice(0,4)} 年 ${+first.slice(5,7)} 月</strong>${help('订货月历','红色为今天，浅绿色为选中日期。点日期可核对当日定稿单。0 表示实际盘到但未订，横线表示未纳入盘货，空表示没有定稿，缺表示目录未见。灰色日期超出范围或已筛除。翻月不会改变上方总量。')}
- <button aria-label="上个月" data-month="${prev}" ${first<=from?'disabled':''}>‹</button>
- <button aria-label="下个月" data-month="${next}" ${next>end?'disabled':''}>›</button></div>
+ <button aria-label="上个月" data-month="${prev}" ${first<=from?'disabled':''}>${icon('back')}</button>
+ <button aria-label="下个月" data-month="${next}" ${next>end?'disabled':''}>${icon('next')}</button></div>
  <div class="sd-grid">${Array.from('一二三四五六日',x=>'<small>'+x+'</small>').join('')}${cells.join('')}</div>
  <p>${max?'线越长，订量越大（'+esc(units[0].unit)+'）。':units.length?'多种单位分开看。':''}点日期查来源。</p>
  <p>0 未订 · — 未覆盖 · 空 无定稿 · 缺 目录无此项${unit?' · 另 其他单位':''}</p>
@@ -78,7 +78,7 @@ function trend(values,high,days,unit){
  <small>${qty(high)}${esc(unit)}</small>
  <svg viewBox="0 0 300 90" width="100%" role="img" aria-label="每日订货数量，具体数值见每日明细">
  <path d="M0 8H300M0 46H300M0 84H300" stroke="#e2e5e7" stroke-dasharray="3 3"/>
- <path d="${path}" stroke="#087e78" stroke-width="1.9" fill="none" stroke-linejoin="round"/><g fill="#087e78">${points}</g></svg>
+ <path d="${path}" stroke="var(--chart)" stroke-width="1.9" fill="none" stroke-linejoin="round"/><g fill="var(--chart)">${points}</g></svg>
  <div class="sd-line"><small>${days[0]}</small><small>${days.at(-1)}</small></div>`;
 }
 // Calendar buckets are independent of isolated missing days. Never fill a
@@ -127,7 +127,7 @@ function unitView(r,data,u,days,filtered,index){
  for(const d of days)if(status(r,data,d)==='未订')values.set(d,0);
  const peaks=x=>days.filter(d=>byDay.get(d)===x).map(d=>days[0].slice(0,4)===days.at(-1).slice(0,4)?d.slice(5).replace('-','/'):d).join('、');
  const period=data.days.length;
- return `<section class="sd-card"><div class="line"><h2>合计 ${qty(sum)}${esc(unit)}</h2><button class="sd-open" data-ledger="${index}">查看明细 ›</button></div>
+ return `<section class="sd-card"><div class="line"><h2>合计 ${qty(sum)}${esc(unit)}</h2><button class="sd-open" data-ledger="${index}">查看明细${icon('next')}</button></div>
  <p>按 ${n} 个订货日统计，同日同单位合计。</p>
  <div class="sd-metrics">
  ${metric('订货日均',num(avg/1000,3)+unit,`订过该单位的 ${n} 天共订了 ${qty(sum)}${unit}，除以 ${n} 得到 ${num(avg/1000,3)}${unit}，未订的日期不参加计算。`)}
@@ -171,56 +171,55 @@ function detail(r,data,opts={}){
 
 const css=`
 .detail{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.detail .sd-card{border-radius:19px;background:#fff;padding:15px;margin:12px 0;color:#1c1c1e}
+.detail .sd-card{border:1px solid var(--line,#e4ddd8);border-radius:16px;background:var(--paper,#fff);padding:14px;margin:10px 0}
 .detail .sd-line,.detail .sd-month,.detail .sd-origin,.detail .sd-hero{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
 .detail .sd-line{font-size:14px}
 .detail .sd-line span,.detail .sd-month strong{flex:1}
 .detail .sd-line span{text-align:right}
 .detail .sd-hero{gap:12px;margin-bottom:10px}
 .detail .sd-hero strong{display:block;font-size:21px;letter-spacing:-.4px}
-.detail .sd-total{color:#bd2334;font-size:24px;font-weight:750}
-.detail .sd-ring{display:grid;place-items:center;flex:0 0 80px;height:80px;background:conic-gradient(#087e78 var(--filled),#e5efee 0);border-radius:50%}
+.detail .sd-total{color:var(--red,#bb1827);font-size:24px;font-weight:750}
+.detail .sd-ring{display:grid;place-items:center;flex:0 0 80px;height:80px;background:conic-gradient(var(--chart) var(--filled),#e5efee 0);border-radius:50%}
 .detail .sd-ring span{width:64px;height:64px;display:grid;place-items:center;background:white;border-radius:50%;font-size:15px;font-weight:720;color:#075e5b}
-.detail .sd-help{display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:34px;margin:0;padding:0;vertical-align:middle;font-size:18px;color:#08716b;background:transparent;border:0}
-.detail .sd-help:active,.detail .sd-month button:active,.detail .sd-ledger button:active{background:#f2f2f7}
-.detail .sd-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #eeeef0;margin-top:8px;padding-top:7px;gap:5px 2px}
-.detail .sd-metrics span{display:flex;align-items:center;font-size:13px;color:#54555c}
+.detail .sd-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line,#e4ddd8);margin-top:8px;padding-top:7px;gap:5px 2px}
+.detail .sd-metrics span{display:flex;align-items:center;font-size:13px;color:var(--muted,#534e48);min-height:44px;line-height:1.25}
+.detail .sd-metrics .info{margin-inline:-4px;flex-shrink:0}
 .detail .sd-metrics b{display:block;font-size:16px}
 .detail .sd-cal{padding:9px 10px 12px}
-.detail .sd-month{font-size:19px;padding-left:5px}
-.detail .sd-month button:not(.sd-help){background:none;border:0;min-width:44px;padding:0;color:#bd2334;font:400 32px/1 system-ui}
+.detail .sd-month{font-size:18px;padding-left:5px;gap:0}
+.detail .sd-month button[data-month]{background:none;border:0;min-width:44px;padding:0;color:var(--red,#bb1827);display:grid;place-items:center}
 .detail .sd-grid,.detail .sd-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .detail .sd-grid small{padding:7px 0}
-.detail .sd-cell{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;background:none;border:0;border-top:1px solid #efeff2;border-radius:0;color:#202126;padding:5px 1px 6px;gap:1px;line-height:1.2}
-.detail .sd-cell[aria-pressed=true]{color:#202126;background:#e4f5f2;border-radius:10px;border-color:transparent}
-.detail .sd-cell:disabled,.detail .sd-month button:disabled{color:#bdbdc4;opacity:1}
+.detail .sd-cell{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;background:none;border:0;border-top:1px solid #efeff2;border-radius:0;color:var(--ink,#1c1917);padding:5px 1px 6px;gap:1px;line-height:1.2}
+.detail .sd-cell[aria-pressed=true]{color:var(--ink,#1c1917);background:#e4f5f2;border-radius:10px;border-color:transparent}
+.detail .sd-cell:disabled,.detail .sd-month button:disabled{color:#a6a099;opacity:1}
 .detail .sd-cell b{width:28px;height:28px;font-weight:500;font-size:16px;line-height:28px;border-radius:50%}
-.detail .sd-cell[aria-pressed=true] b{color:#fff;background:#087e78}
-.detail .sd-cell[aria-current=date] b{color:#fff;background:#bd2334}
+.detail .sd-cell[aria-pressed=true] b{color:#fff;background:var(--chart)}
+.detail .sd-cell[aria-current=date] b{color:#fff;background:var(--red,#bb1827)}
 .detail .sd-cell span{font-weight:500;font-size:12px;min-height:15px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.detail .sd-cell i{height:3px;border-radius:4px;background:#087e78}
-.detail #stats-source{scroll-margin-top:90px;padding:10px 12px;background:#f3f7f7;border-radius:12px}
+.detail .sd-cell i{height:3px;border-radius:4px;background:var(--chart)}
+.detail #stats-source{padding:10px 12px;background:#f3f7f7;border-radius:12px}
 .detail #stats-source strong{color:#086c68}
 .detail .sd-origin{font-size:13px;border-top:1px solid #dfe6e6;margin-top:7px;padding-top:7px}
 .detail .sd-origin span{color:#515b63;flex:1}
-.detail p,.detail small{font-size:13px;color:#62646a;line-height:1.5}
+.detail p,.detail small{font-size:13px;color:var(--muted,#534e48);line-height:1.5}
 .detail p{margin:8px 1px}
 .detail h2,.detail h3{font-size:19px;margin:0}
 .detail h3{font-size:17px;margin:16px 0 4px}
-.detail svg{display:block;width:100%;height:auto}
+.detail svg[role=img]{display:block;width:100%;height:auto}
 .detail .sd-week{margin:12px 0}
 .detail .sd-week .bar{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;font-size:13px;color:#54555c}
-.detail .sd-week .bar b{font-size:12px;color:#1c1c1e;max-width:100%}
+.detail .sd-week .bar b{font-size:12px;color:var(--ink,#1c1917);max-width:100%}
 .detail .sd-week .bar i{display:flex;align-items:flex-end;height:78px;width:45%;background:#f3f4f6;border-radius:4px}
-.detail .sd-week em,.detail .sd-ledger em{display:block;width:100%;height:100%;border-radius:4px;background:#087e78}
+.detail .sd-week em,.detail .sd-ledger em{display:block;width:100%;height:100%;border-radius:4px;background:var(--chart)}
 .detail .sd-weekrow{display:grid;grid-template-columns:1fr 2fr 1.5fr 2fr;gap:4px;text-align:right;font-size:13px;margin:8px 0}
 .detail .sd-weekrow>:first-child{text-align:left}
-.detail details{margin-top:10px;border-top:1px solid #eeeef0}
-.detail summary{cursor:pointer;padding:12px 0 4px;min-height:44px;color:#086961;font-size:14px;font-weight:600}
+.detail details{margin-top:10px;border-top:1px solid var(--line,#e4ddd8)}
+.detail summary{cursor:pointer;padding:12px 0 4px;min-height:44px;color:var(--red,#bb1827);font-size:14px;font-weight:600}
 .detail .sd-ledger .bar{width:100%;display:grid;grid-template-columns:6em 1fr 5.5em;align-items:center;text-align:left;gap:8px;background:none;border:0;padding:4px 0;font-size:14px;font-weight:400}
 .detail .sd-ledger .bar i{height:7px;background:#f2f2f7;border-radius:4px}
 .detail .sd-ledger .bar b{text-align:right}
 .detail .sd-buckets .bar{grid-template-columns:7.5em 1fr 5em;font-size:13px}
-@media(max-width:360px){.detail .sd-metrics span{font-size:12px}.detail .sd-help{min-width:28px}.detail .sd-cal{padding-inline:6px}.detail .sd-card:not(.sd-cal){padding:12px}}
+@media(max-width:360px){.detail .sd-metrics span{font-size:12px}.detail .sd-metrics .info{margin-inline:-4px;min-width:36px;width:36px}.detail .sd-cal{padding-inline:6px}.detail .sd-card:not(.sd-cal){padding:12px}}
 `;
 module.exports={detail,css};

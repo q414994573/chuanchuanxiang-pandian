@@ -3,7 +3,7 @@ const Data=require('./stats-data.cjs'),Period=require('./period.cjs'),Names=requ
 const {today,shift,range,report,fetchRange}=Data;
 const {windowFor,datesOK}=require('./stats-period.cjs');
 const {filterRows,metrics}=require('./stats-filters.cjs');
-const {E,help,select,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories}=require('./stats-controls.cjs');
+const {E,icon,help,select,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories}=require('./stats-controls.cjs');
 const Detail=require('./stats-detail.cjs'),Rank=require('./stats-rank.cjs');
 const css=require('./stats-styles.cjs')+Detail.css+Rank.css;
 const dayText=d=>d.replaceAll('-','.');
@@ -14,29 +14,39 @@ const filterIcon='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" str
 function open({api,products,valid,feedback}){
  document.querySelector('#ccx-order-stats')?.close();
  const box=document.createElement('dialog');box.id='ccx-order-stats';box.setAttribute('aria-label','订货统计');
- box.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#f5f5f7;overflow:auto;overscroll-behavior:contain';
+ box.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:var(--bg,#f3f0ee);overflow:auto;overscroll-behavior:contain';
  const host=document.createElement('div');box.append(host);
  const ui=host.attachShadow({mode:'open'});
  document.body.append(box);
+ // The backup site embeds the emblem. Reuse its own image and site label.
+ const banner=document.querySelector('body > .banner');
+ const emblem=banner?.querySelector('img');
+ const brand=banner?.textContent.includes('备用')?'川川香 · 备用':banner?.textContent.includes('预览')?'川川香 · 预览':'川川香';
  const get=s=>ui.querySelector(s),active=()=>box.open&&valid();
  let spec={mode:'month',anchor:today()},tab='products',rank='days',f=defaults();
  let data,prior,w,raw,previous,selected=null,month='',day='',seq=0,scroll=0,focusBefore,layer,ready=false;
  const filteredWeek=()=>new Set(f.weekdays);
  const units=()=>[...new Set([...data.items.flatMap(r=>[...r.units.keys()]),...(f.unit?[f.unit]:[])])].sort();
  const categoryName=()=>!f.cats.length?'全部分类':f.cats.length>1?'分类 × '+f.cats.length:categories.find(([k])=>k===f.cats[0])?.[1];
- const header=()=>`<header><div class="inner">${selected===null?'<b>订货统计</b>':'<button data-go="list">‹ 返回</button><b>商品详情</b>'}<button data-go="refresh">刷新</button><button data-go="close">关闭</button></div></header>`;
+ const header=()=>`<header><div class="inner">${selected===null?`<button data-go="refresh">${icon('refresh')}刷新</button>`:`<button data-go="list">${icon('back')}返回</button>`}<div class="brand">${brand}</div><button data-go="close">关闭${icon('close')}</button></div></header>`;
+ const heading=()=>`<div class="heading"><h1>订货统计</h1><div class="nav" role="group" aria-label="统计视图">${[['products','商品'],['rank','排行'],['compare','对比']].map(([k,t])=>`<button data-tab="${k}" aria-pressed="${k===tab}">${t}</button>`).join('')}</div></div>`;
  const frame=body=>{
   layer=null;
   ui.innerHTML=`<style>${css}</style><div id="base">${header()}<main>${body}</main></div><div id="shade"></div><div id="explain"></div>`;
+  if(emblem)get('.brand').append(emblem.cloneNode(false));
   box.style.overflow='auto';
  };
  function periodBar(){
   const {mode,anchor}=spec,now=today();
   const opts=modes.map(([k,t])=>[k,k===mode&&['week','month'].includes(k)?'更多时段':t,k==='lastWeek'?range(now,'week').start<=Period.start:k==='lastMonth'?range(now,'month').start<=Period.start:false]);
-  const week=mode==='week';
-  return `<div class="control"><button data-go="week" aria-pressed="${week}">按周</button><button data-go="month" aria-pressed="${mode==='month'}">按月</button>${select('period',opts,mode,'统计时段')}<button data-go="now">${week?'本周':mode==='month'?'本月':'今天'}</button></div>
-  ${week||mode==='month'?`<div class="control"><button data-go="prev" ${w.period.start<=Period.start?'disabled':''}>上${week?'周':'月'}</button>${dateField('anchor',anchor,now,'选择期间内任意一天')}<button data-go="next" ${w.period.next>now?'disabled':''}>下${week?'周':'月'}</button></div>`:''}
-  <div class="line periodbar"><div>${span(w)}${w.clipped?'<br>已从正式起点截取':''}</div>${mode==='custom'?'<button class="plain" data-go="custom">更改</button>':''}${help('统计范围','按韩国营业日，从 2026 年 12 月 13 日起。自然周从周一开始，当前周、月和本年只统计到今天。近 7、28、90 天包含今天。切换时段会重置对比期。')}</div>`;
+  const week=mode==='week',regular=week||mode==='month',unit=week?'周':'月';
+  const label=`${icon('calendar')}<span>${span(w)}</span>`;
+  const picker=regular?`<button data-go="prev" aria-label="上${unit}" ${w.period.start<=Period.start?'disabled':''}>${icon('back')}</button>
+    <label class="anchor">${label}${dateField('anchor',anchor,now,'选择期间内任意一天')}</label>
+    <button data-go="next" aria-label="下${unit}" ${w.period.next>now?'disabled':''}>${icon('next')}</button>`:
+    mode==='custom'?`<button class="plain" data-go="custom">${label} 更改</button>`:label;
+  return `<div class="control periods"><button data-go="week" aria-pressed="${week}">按周</button><button data-go="month" aria-pressed="${mode==='month'}">按月</button>${select('period',opts,mode,'统计时段')}<button class="plain" data-go="now">${regular?'本'+unit:'今天'}</button></div>
+  <div class="periodbar">${picker}</div>${w.clipped?'<small class="cutoff">从正式统计起点开始计算</small>':''}`;
  }
  function priorBar(){
   if(!compareNeeded(tab,rank,f))return '';
@@ -56,26 +66,26 @@ function open({api,products,valid,feedback}){
    const level=({low:'低频',medium:'中频',high:'高频'})[m.activity];
    const rate=m.rate==null?'':`<i class="freq" style="--rate:${m.rate}%"></i>${m.rate>0&&m.rate<0.1?'&lt;0.1':m.rate>99.9&&m.rate<100?'&gt;99.9':+m.rate.toFixed(1)}%`;
    return `<button class="row" data-index="${i}"><span><b>${E(Names.large(r.p))}</b>${name?'<small>'+E(name)+'</small>':''}<small>${m.rate==null?'没有可算的订货率':('订 '+m.days+' 天 / 覆盖 '+r.coverage.size+' 天')}</small></span>
-     <span class="right"><strong class="${quantity?'':'muted'}">${quantity||({absent:'目录未见',outside:'未覆盖',zero:'未订'})[m.status]} ›</strong><small>${rate}</small>${level?'<small>'+level+'</small>':''}</span></button>`;
+     <span class="right"><strong class="${quantity?'':'muted'}">${quantity||({absent:'目录未见',outside:'未覆盖',zero:'未订'})[m.status]}</strong><small>${rate}</small>${level?'<small>'+level+'</small>':''}</span>${icon('next')}</button>`;
   }).join('')+'</div>':'<p class="empty">没有符合这些条件的商品。可移除部分筛选条件。</p>';
  }
  function show(){
   if(!ready)return;
   if(selected!==null){
-   frame(`<div class="periodbar">${span(w)}${f.weekdays.length?' · '+f.weekdays.map(n=>'周'+'日一二三四五六'[n]).join('、'):''}</div><div class="detail"></div>`);
+   frame(`<div class="heading detail-heading"><h1>商品详情</h1><div class="periodbar">${span(w)}${f.weekdays.length?' · '+f.weekdays.map(n=>'周'+'日一二三四五六'[n]).join('、'):''}</div><button class="info" data-go="refresh" aria-label="刷新商品详情">${icon('refresh')}</button></div><div class="detail"></div>`);
    showItem();return;
   }
   const tags=chips(f);
   const noPrior=compareNeeded(tab,rank,f)&&!prior?.count;
   const incomplete=f.trend&&noPrior;
-  const rangeNote=f.weekdays.length?'按已选星期':'全部星期';
-  frame(`<div class="nav">${[['products','商品'],['rank','排行'],['compare','对比']].map(([k,t])=>`<button data-tab="${k}" class="${k===tab?'active':''}" aria-pressed="${k===tab}">${t}</button>`).join('')}</div>
+  const rangeNote=f.weekdays.length&&f.weekdays.length<7?'所选星期':'全部星期';
+  frame(`${heading()}<section class="range-card" aria-label="统计时段">
    ${periodBar()}${priorBar()}
-   <div class="summary">${data.count} 张定稿单 · ${data.ordered.size} 个定稿日<small>全店 · ${rangeNote} · 只计最终定稿</small></div>
-   <input type="search" aria-label="搜索统计商品" placeholder="搜中文或韩文商品名" value="${E(f.query)}">
-   <div class="control"><button data-go="cats">${categoryName()} ▾</button>${select('status',statuses,f.status,'订货状态')}<button class="filter" data-go="filters">${filterIcon}筛选</button></div>
+   <div class="summary"><div><b>${data.count}</b> 张定稿单　<b>${data.ordered.size}</b> 个定稿日</div><small><span>全店</span>${rangeNote}</small>${help('统计范围','全店只计最终定稿，同一天多张单只算一个定稿日。这里的数字仅随时段和星期改变。按韩国营业日，从 2026 年 12 月 13 日起。自然周从周一开始，当前周、月和本年只统计到今天。近 7、28、90 天包含今天。切换时段会重置对比期。')}</div></section>
+   <div class="find">${icon('search')}<input type="search" aria-label="搜索统计商品" placeholder="搜索中文或韩文商品名" value="${E(f.query)}"><button data-go="clearSearch" aria-label="清空搜索" ${f.query?'':'hidden'}>${icon('close')}</button></div>
+   <div class="control filters"><button data-go="cats" class="categories" aria-haspopup="dialog" aria-pressed="${!!f.cats.length}">${categoryName()}${icon('down')}</button>${select('status',statuses,f.status,'订货状态')}<button class="filter" data-go="filters" aria-haspopup="dialog">${filterIcon}筛选</button></div>
    ${tags?'<div class="tagbox">'+tags+'</div>':''}
-   <div class="line results"><b id="total"></b>${help('筛选和统计','上方定稿单数量只受时段和星期影响。符合条件的商品数会随搜索和筛选改变。盘过未订指本期盘到过但一次也没订。未覆盖指当时目录中有，盘货范围却从未包括它。目录未见指所选定稿的目录中没有这个商品。按商品计算频率，盘到至少 5 天后才分组。高频 ≥70%，中频 30% 至不足 70%，低频不足 30%。点击商品看订单来源。')}<button class="plain" data-go="reset">重置</button>${tab==='products'?select('sort',sorts,f.sort,'商品排序'):''}</div>
+   <div class="line results"><b aria-live="polite" id="total"></b>${help('筛选和统计','上方定稿单数量只受时段和星期影响。符合条件的商品数会随搜索和筛选改变。盘过未订指本期盘到过但一次也没订。未覆盖指当时目录中有，盘货范围却从未包括它。目录未见指所选定稿的目录中没有这个商品。按商品计算频率，盘到至少 5 天后才分组。高频 ≥70%，中频 30% 至不足 70%，低频不足 30%。点击商品看订单来源。')}<button class="plain" data-go="reset">重置</button>${tab==='products'?select('sort',sorts,f.sort,'商品排序'):''}</div>
    ${data.count?'':'<p class="empty">这段时间和所选星期还没有定稿订单。</p>'}
    ${incomplete?'<p class="alert">所选上期没有可比资料，移除变化筛选或更改对比。</p>':''}
    <div id="rows" class="${tab==='products'?'':'ranks'}"></div>`);
@@ -87,6 +97,12 @@ function open({api,products,valid,feedback}){
  // Records live only inside the open dialog. Never display stale or partial reads.
  async function load(reload=false){
   const ticket=++seq,alive=()=>ticket===seq&&active();
+  // A newly finalized order can change the order of the rows. Restore a
+  // refreshed detail by product ID, never by its previous list position.
+  const resumeItem=reload&&selected!==null?{
+   id:data.items[selected].p.id,from:w.from,to:w.to,y:box.scrollTop,
+   expanded:Array.from(ui.querySelectorAll('.detail details'),el=>el.open)
+  }:null;
   ready=false;selected=null;box.scrollTop=0;
   try{
    const now=today();
@@ -99,7 +115,7 @@ function open({api,products,valid,feedback}){
    w=next;
    const need=compareNeeded(tab,rank,f)&&w.prior;
    if(!raw||(need&&!previous)){
-    frame(periodBar()+'<p role="status" class="empty">正在核对定稿单…</p>');
+    frame('<h1>订货统计</h1><section class="range-card">'+periodBar()+'</section><p role="status" class="empty">正在核对定稿单…</p>');
     if(!raw){
      const records=await fetchRange(api,w.from,w.to,alive);
      if(!alive())return;
@@ -114,11 +130,19 @@ function open({api,products,valid,feedback}){
    if(!alive())return;
    data=report(raw,products,w.from,w.to,filteredWeek());
    prior=need?report(previous,products,w.prior.from,w.prior.to,filteredWeek()):null;
+   if(resumeItem&&data.count&&resumeItem.from===w.from&&resumeItem.to===w.to){
+    const index=data.items.findIndex(item=>item.p.id===resumeItem.id);
+    if(index>=0)selected=index;
+   }
    ready=true;show();
+   if(selected!==null){
+    ui.querySelectorAll('.detail details').forEach((el,i)=>{el.open=!!resumeItem.expanded[i];});
+    box.scrollTop=resumeItem.y;
+   }
   }catch(e){
    if(!alive())return;
    ready=false;raw=previous=data=prior=null;
-   frame(`<p class="empty">无法核实完整订单，暂不显示合计。请联网后点刷新。</p><button class="plain" data-go="home">回到本月</button>`);
+   frame(`<h1>订货统计</h1><p role="alert" class="empty">无法核实完整订单，暂不显示合计。请联网后点刷新。</p><button class="plain" data-go="home">回到本月</button>`);
   }
  }
  function dismiss(){
@@ -129,9 +153,11 @@ function open({api,products,valid,feedback}){
   focusBefore?.focus({preventScroll:true});
  }
  function closeSheet(){
+  const source=layer;
   get('#shade').replaceChildren();get('#base').inert=false;
   layer=null;box.style.overflow='auto';
   if(get('#period'))get('#period').value=spec.mode;
+  (get('[data-go="'+source+'"]')||get('#period'))?.focus({preventScroll:true});
  }
  function sheet(key,title,body,button,secondary=''){
   layer=key;box.style.overflow='hidden';get('#base').inert=true;
@@ -192,13 +218,18 @@ function open({api,products,valid,feedback}){
  ui.addEventListener('click',e=>{
   e.stopPropagation();
   if(!active()){box.close();return;}
-  if(e.target.matches('summary'))feedback?.(e);
-  if(e.target.id==='shade'){closeSheet();return;}
-  if(e.target.id==='explain'){dismiss();return;}
-  const b=e.target.closest('button');
-  if(!b){if(e.target.matches('input[type=search],input[type=checkbox]'))feedback?.(e);return;}
-  if(b.disabled)return;
+  // Delegate all current and future controls, including nested icons. Native
+  // date/select pickers give feedback on commit in the change listener.
+  const b=e.target.closest('button,summary,input:not([type=date]),#shade,#explain');
+  if(!b||b.disabled)return;
+  if(b.id==='shade'||b.id==='explain'){
+   if(e.target!==b)return;
+   feedback?.(e);
+   if(b.id==='shade')closeSheet();else dismiss();
+   return;
+  }
   feedback?.(e);
+  if(b.tagName!=='BUTTON')return;
   const v=b.dataset,go=v.go;
   if(go==='close'){box.close();return;}
   if(go==='refresh'){load(true);return;}
@@ -219,6 +250,12 @@ function open({api,products,valid,feedback}){
   if(go==='auto'||go==='yoy'){spec={...spec,yoy:go==='yoy',compareFrom:null,compareTo:null};load(true);return;}
   if(!ready)return;
   if(v.tab){tab=v.tab;load();return;}
+  if(go==='clearSearch'){
+   const input=get('input[type=search]');
+   input.value=f.query='';b.hidden=true;
+   if(data.count)drawRows();
+   input.focus({preventScroll:true});return;
+  }
   if(go==='filters'||go==='cats'){
    const content=go==='cats'?`<div class="checks cats">${categories.map(([k,t])=>`<label><input name="cats" value="${k}" type="checkbox" ${f.cats.includes(k)?'checked':''}><span>${t}</span></label>`).join('')}</div><p class="note">可多选。全部不选时显示所有分类。</p>`:form(f,units());
    sheet(go,go==='cats'?'商品分类':'组合筛选',content+'<div class="alert" role="alert"></div>','应用筛选','<button data-go="clear">清空条件</button>');submitFilter();return;
@@ -254,7 +291,7 @@ function open({api,products,valid,feedback}){
  });
  ui.addEventListener('input',e=>{
   if(!active())return;
-  if(e.target.type==='search'&&ready){f.query=e.target.value;if(data.count)drawRows();}
+  if(e.target.type==='search'&&ready){f.query=e.target.value;get('[data-go=clearSearch]').hidden=!f.query;if(data.count)drawRows();}
   if(layer==='filters'||layer==='cats')submitFilter();
  });
  ui.addEventListener('change',e=>{

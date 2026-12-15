@@ -78,6 +78,16 @@ test('ordinary keypad clicks request feedback once and preserve their original a
  assert.equal(spy.calls.length,1);assert.deepEqual(Array.from(h.run('typed')),['7']);
 });
 
+test('both speech switches use the same single feedback request as the other settings',async()=>{
+ const spy=feedbackSpy(),h=ready('owner',spy.module);
+ for(const act of ['speech-toggle','hold-speech-toggle']){
+  const tap=event(target(act));
+  await h.handlers.click(tap);
+  assert.equal(spy.calls.length,1,act);
+  assert.equal(spy.calls.pop(),tap);
+ }
+});
+
 test('busy, disabled, and release-locked actions request no feedback and make no edit',async()=>{
  for(const blocked of ['busy','disabled','releaseLocked']){
   const spy=feedbackSpy(),h=ready('owner',spy.module),button=target('key',{key:'7'});

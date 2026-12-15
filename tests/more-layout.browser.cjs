@@ -217,31 +217,98 @@ const errors=[];
     console.log(engine,width,'explicit recovery, cancellation and renewed review OK');
    }
    {
+    // A full prior month and enough days for the calendar and ledger, even
+    // when this check runs on the first day of a new month in Korea.
+    await page.clock.setFixedTime(new Date('2027-04-21T03:00:00Z'));
     await page.evaluate(()=>{window.__ccx.statsFixture();window.__ccx.statsAudio(true);});
     await tap('[data-tab=more]');
     await page.waitForFunction(()=>window.statsContext?.state==='running');
     const before=await snapshot();
-    const soundTap=async(locator,expected=1)=>{
+    const soundTap=async(locator,expected=1,activate=el=>el.tap())=>{
      await page.waitForTimeout(85);
      const n=await page.evaluate(()=>window.statsTones);
-     await locator.tap();
+     await activate(locator);
      assert.equal(await page.evaluate(()=>window.statsTones),n+expected,String(locator));
     };
     await soundTap(page.locator('[data-act=order-stats]'));
     const stats=page.locator('#ccx-order-stats');
     await stats.locator('.summary').waitFor();
-    const checkFullScreen=async()=>assert(await stats.evaluate(el=>{
-     const r=el.getBoundingClientRect(),style=getComputedStyle(el);
-     return r.x===0&&r.y===0&&Math.abs(r.width-innerWidth)<=1&&Math.abs(r.height-innerHeight)<=1&&style.borderRadius==='0px';
-    }),'statistics must fill the entire viewport');
+    const checkFullScreen=async()=>{
+     assert(await stats.evaluate(el=>{
+      const r=el.getBoundingClientRect(),style=getComputedStyle(el);
+      return r.x===0&&r.y===0&&Math.abs(r.width-innerWidth)<=1&&Math.abs(r.height-innerHeight)<=1&&style.borderRadius==='0px';
+     }),'statistics must fill the entire viewport');
+     assert(await stats.locator('header .brand').evaluate(async brand=>{
+      const banner=document.querySelector('body > .banner'),image=brand.querySelector('img');
+      await image.decode();
+      return brand.textContent===banner.textContent&&image.src===banner.querySelector('img').src&&image.naturalWidth>0;
+     }),'statistics must show the main app name and loaded emblem');
+    };
     await checkFullScreen();
     assert.match(await stats.locator('.summary').innerText(),/2 张定稿单.*1 个定稿日/);
+    const press=selector=>soundTap(stats.locator(selector).first());
+    if(width===393){
+     // A future control must inherit the one-tap sound without a separate
+     // audio call in its handler. Tap a descendant to exercise delegation.
+     await stats.locator('main').evaluate(main=>{
+      const button=document.createElement('button');
+      button.dataset.go='fixture';
+      button.innerHTML='<span>新功能</span>';
+      main.prepend(button);
+     });
+     await press('[data-go=fixture] span');
+     await stats.locator('[data-go=fixture]').evaluate(el=>el.remove());
+     await press('[data-go=prev]');
+     await press('[data-go=next]');
+     // Exercise the mounted app's own sound settings, not a dialog-only spy.
+     // ArrowDown commits a trusted change. Playwright selectOption does not.
+     await soundTap(stats.locator('#status'),1,el=>el.press('ArrowDown'));
+     assert.equal(await stats.locator('#status').inputValue(),'ordered');
+     await press('[data-go=filters]');
+     await press('#shade [data-help]');
+     await press('[data-go=dismiss]');
+     await press('input[name=weekdays]');
+     await press('[data-go=clear]');
+     await press('input[name=cats][value=kr]');
+     await press('input[name=rateMin]');
+     await press('[data-go=apply]');
+     await press('[data-remove=cats]');
+     await press('[data-go=cats]');
+     await press('[data-go=cancel]');
+     await press('[data-go=cats]');
+     await soundTap(stats.locator('#shade'),1,el=>el.tap({position:{x:12,y:12}}));
+     await press('.summary [data-help]');
+     await soundTap(stats.locator('#explain'),1,el=>el.tap({position:{x:12,y:12}}));
+     await press('[data-go=reset]');
+     await press('[data-tab=rank]');
+     await press('.rk-entry');
+     await press('[data-go=list]');
+     await press('[data-tab=compare]');
+     await press('[data-go=compareDates]');
+     await press('[data-go=auto]');
+     await press('.rk-pair');
+     await press('[data-go=list]');
+     await press('[data-tab=products]');
+     await press('input[type=search]');
+     await stats.locator('input[type=search]').fill('测试');
+     await press('[data-go=clearSearch]');
+     assert.equal(await stats.locator('input[type=search]').inputValue(),'');
+    }
     await stats.locator('input[type=search]').fill('生菜');
     await soundTap(stats.locator('.row strong').first());
     await checkFullScreen();
     assert.match(await stats.locator('section h2').innerText(),/3통/);
     assert.equal(await stats.locator('section .bar').count()>=8,true);
     assert(await stats.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(width===393){
+     await press('.detail-heading [data-go=refresh] svg');
+     await press('.detail [data-help] svg');
+     await press('[data-go=dismiss]');
+     await press('#stats-calendar button[data-day] b');
+     await press('[data-ledger]');
+     await press('details.sd-ledger .bar');
+     await press('details.sd-ledger summary');
+    }
     await soundTap(stats.locator('[data-go=list]'));
     await soundTap(stats.locator('[data-go=week]'));
     await stats.locator('.summary').waitFor();
@@ -255,9 +322,17 @@ const errors=[];
     assert.equal(await stats.locator('.row').count(),0);
     await soundTap(stats.locator('[data-go=close]'));
     assert.equal(await snapshot(),before);
-    await page.evaluate(()=>{window.__ccx.statsAudio(false);window.failStats=false;});
+    await page.evaluate(()=>{window.failStats=false;});
+    const soundSwitch=page.locator('[data-act=feedback-toggle][data-kind=sound]');
+    await soundTap(soundSwitch,0);
+    assert.equal(await soundSwitch.getAttribute('aria-pressed'),'false');
     await soundTap(page.locator('[data-act=order-stats]'),0);
     await soundTap(stats.locator('[data-go=week]'),0);
+    if(width===393){
+     for(const selector of ['[data-go=filters]','#shade [data-help]','[data-go=dismiss]','[data-go=cancel]']){
+      await soundTap(stats.locator(selector).first(),0);
+     }
+    }
     await soundTap(stats.locator('[data-go=close]'),0);
     assert.equal(await snapshot(),before);
     console.log('PASS statistics sound on/off',width);
