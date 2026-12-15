@@ -1,0 +1,204 @@
+'use strict';
+// Run the actual statistics dialog against a closed, deterministic data source.
+// There are no Firebase bindings or production credentials in this bundle.
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {buildSync}=require('esbuild');
+const playwright=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
+const engine=process.env.CCX_BROWSER_ENGINE||'chromium';
+const js=buildSync({
+ entryPoints:[path.resolve(__dirname,'../redesign-preview/order-stats.cjs')],
+ globalName:'Stats',format:'iife',bundle:true,write:false
+}).outputFiles[0].text;
+
+function fixture(){
+ const products=[
+  {id:'cn:14',cat:'cn',name:'粉条',unit:'包'},
+  {id:'cn:5',cat:'cn',name:'辣椒段',unit:'包'},
+  {id:'kr:1',cat:'kr',name:'生菜',unit:'棵',alias:'상추'},
+  {id:'other:18',cat:'other',name:'模拟饮料饮品长名称（饮料饮料饮料）',unit:'瓶'}
+ ];
+ const orders=[];
+ function order(date,suffix,cnQty,krQty,rev=1){
+  const scope=cnQty===null?['kr']:['kr','cn'];
+  const quantities={'cn:14':(cnQty||0)*1000,'cn:5':0,'kr:1':krQty*1000,'other:18':0};
+  const units=Object.fromEntries(products.map(p=>[p.id,p.unit]));
+  const snapshot=JSON.stringify({catalog:products,scope,date});
+  orders.push({id:date+suffix,date,orderStage:'finalized',revision:rev,quantities,units,snapshot});
+ }
+ order('2027-01-22','A',2,2);
+ order('2027-02-02','A',2,1);
+ order('2027-03-09','A',6,1);
+ order('2027-04-06','A',2,1,2);
+ order('2027-04-06','B',1,0);
+ order('2027-04-08','A',5,2);
+ order('2027-04-13','A',0,2);
+ order('2027-04-15','A',6,1);
+ order('2027-04-20','A',4,2);
+ order('2027-04-21','A',null,1);
+ order('2027-04-22','A',3,1);
+ order('2027-05-01','A',7,1);
+ window.testStats={calls:[],taps:0,badDate:'',hold:false,release:null};
+ const t=window.testStats;
+ const api={async statistics(start,end){
+  t.calls.push([start,end]);
+  if(t.hold){t.hold=false;await new Promise(resolve=>{t.release=resolve;});}
+  if(t.badDate&&start<=t.badDate&&t.badDate<=end)throw Error('offline chunk');
+  return orders.filter(o=>o.date>=start&&o.date<=end);
+ }};
+ window.showStats=()=>window.Stats.open({api,products,valid:()=>true,feedback:()=>t.taps++});
+ window.showStats();
+}
+
+async function exercise(browser,width){
+ const ctx=await browser.newContext({viewport:{width,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+ const errors=[];
+ try{
+  const page=await ctx.newPage();
+  page.setDefaultTimeout(7000);
+  page.on('pageerror',err=>errors.push(err.message));
+  await ctx.route('**/*',route=>{errors.push('Unexpected network request');return route.abort();});
+  await page.clock.setFixedTime(new Date('2027-04-21T12:00:00Z'));
+  await page.setContent('<!doctype html><html lang="zh-CN"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body></body></html>');
+  await page.addScriptTag({content:js});
+  await page.evaluate(fixture);
+  const dialog=page.locator('#ccx-order-stats');
+  const el=selector=>dialog.locator(selector);
+  const go=action=>el('[data-go="'+action+'"]');
+  const rows=el('.row[data-index]');
+  const search=el('input[type=search]');
+  const tab=name=>el('[data-tab="'+name+'"]');
+  const ready=()=>el('.summary').waitFor();
+  const noOverflow=async label=>assert(await dialog.evaluate(x=>x.scrollWidth<=x.clientWidth+1),width+'px '+label+' overflows');
+  const nameContains=name=>rows.filter({hasText:name});
+  const choosePeriod=async value=>{await el('select#period').selectOption(value);await ready();};
+  await ready();
+  await go('month').tap();
+  await go('now').tap();
+  await ready();
+  await noOverflow('catalog');
+  await el('select#status').selectOption('outside');
+  assert.match(await rows.innerText(),/模拟饮料/);
+  await el('select#status').selectOption('zero');
+  assert.match(await rows.innerText(),/辣椒段/);
+  await el('select#status').selectOption('ordered');
+  assert.equal(await rows.count(),2);
+  await el('select#sort').selectOption('rateDesc');
+  assert.match(await rows.first().innerText(),/生菜/);
+  await search.fill('중국당면');
+  assert.match(await rows.innerText(),/18\s*包/);
+  await go('filters').tap();
+  await noOverflow('filters');
+  await el('input[name=cats][value=cn]').check();
+  await el('input[name=weekdays][value="2"]').check();
+  await el('input[name=rateMin]').fill('60');
+  await el('input[name=rateMax]').fill('50');
+  await go('apply').tap();
+  assert.match(await el('#shade [role=alert]').innerText(),/最小值/);
+  await el('input[name=rateMax]').fill('70');
+  await el('#shade [data-help]').first().tap();
+  await go('dismiss').tap();
+  assert.equal(await el('input[name=rateMin]').inputValue(),'60');
+  await go('apply').tap();
+  await ready();
+  assert.match(await rows.innerText(),/7\s*包/);
+  await rows.tap();
+  await noOverflow('item');
+  assert.match(await el('.sd-total').innerText(),/^7\s*包/);
+  assert.match(await el('.sd-ring').innerText(),/66\.7%/);
+  const help=el('.detail [data-help]').first();
+  const taps=await page.evaluate(()=>window.testStats.taps);
+  await help.tap();
+  await go('dismiss').waitFor();
+  assert.equal(await page.evaluate(()=>window.testStats.taps),taps+1);
+  await noOverflow('explanation');
+  await go('dismiss').tap();
+  await el('#stats-calendar [data-day="2027-04-06"]').tap();
+  assert.equal(await el('#stats-source .sd-origin').count(),2);
+  assert.match(await el('#stats-source').innerText(),/2027-04-06A/);
+  assert.match(await el('#stats-source').innerText(),/3\s*包/);
+  await go('list').tap();
+  assert.equal(await search.inputValue(),'중국당면');
+  assert.match(await rows.innerText(),/7\s*包/);
+  await el('[data-remove=weekdays]').tap();
+  assert.equal(await rows.count(),0,'80% is outside the 60–70% window');
+  await el('[data-remove=rate]').tap();
+  assert.match(await rows.innerText(),/18\s*包/);
+  await go('reset').tap();
+  await ready();
+  await search.fill('');
+  await el('select#period').selectOption('custom');
+  await el('#shade [name=from]').fill('2027-04-13');
+  await el('#shade [name=to]').fill('2027-04-06');
+  await go('apply').tap();
+  assert.match(await el('#shade [role=alert]').innerText(),/日期/);
+  await el('#shade [name=to]').fill('2027-04-20');
+  await go('apply').tap();
+  await ready();
+  assert.match(await nameContains('粉条').locator('strong').innerText(),/^10\s*包/);
+  await choosePeriod('90');
+  await nameContains('粉条').tap();
+  assert.match(await el('.sd-total').innerText(),/^28\s*包/);
+  await el('#stats-calendar [data-month="2027-03-01"]').tap();
+  await el('#stats-calendar [data-day="2027-03-09"]').tap();
+  assert.match(await el('#stats-source').innerText(),/6\s*包/);
+  assert.match(await el('.sd-total').innerText(),/^28\s*包/);
+  await go('list').tap();
+  await choosePeriod('month');
+  await tab('rank').tap();
+  await el('select[data-key=rank]').selectOption('rate');
+  await noOverflow('rank');
+  assert.match(await el('.ranks .rk-entry').filter({hasText:'粉条'}).innerText(),/80%/);
+  await tab('compare').tap();
+  const pair=el('.ranks .rk-pair').filter({hasText:'粉条'});
+  await pair.waitFor();
+  assert.match(await pair.innerText(),/\+200%/);
+  await noOverflow('compare');
+  await tab('products').tap();
+  await page.evaluate(()=>window.testStats.badDate='2027-03-09');
+  await el('select#period').selectOption('90');
+  await dialog.getByText(/无法核实完整订单/).waitFor();
+  assert.equal(await rows.count(),0,'a partial data set cannot be shown');
+  await page.evaluate(()=>window.testStats.badDate='');
+  await go('refresh').tap();
+  await ready();
+  assert.match(await nameContains('粉条').innerText(),/28\s*包/);
+  // An older request finishing after a period switch must not replace the latest result.
+  await page.evaluate(()=>{window.testStats.hold=true;});
+  await el('select#period').selectOption('lastMonth');
+  await page.waitForFunction(()=>!!window.testStats.release);
+  await choosePeriod('month');
+  assert.match(await nameContains('粉条').innerText(),/18\s*包/);
+  await page.evaluate(()=>window.testStats.release());
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+  assert.match(await nameContains('粉条').innerText(),/18\s*包/);
+  // Leave the sheet open past Korean midnight. Period labels and records must advance together.
+  await page.clock.setFixedTime(new Date('2027-04-21T15:01:00Z'));
+  await tab('compare').tap();
+  await ready();
+  assert.match(await pair.innerText(),/21包/);
+  assert.equal((await page.evaluate(()=>window.testStats.calls)).some(([a,b])=>a==='2027-03-01'&&b==='2027-03-22'),true);
+  await page.clock.setFixedTime(new Date('2027-04-30T15:01:00Z'));
+  await tab('products').tap();
+  await ready();
+  assert.match(await nameContains('粉条').innerText(),/7\s*包/);
+  assert.match(await el('.periodbar').innerText(),/2027.05.01/);
+  await go('close').tap();
+  await dialog.waitFor({state:'detached'});
+  await page.evaluate(()=>{window.testStats.hold=true;window.testStats.release=null;window.showStats();});
+  await page.waitForFunction(()=>!!window.testStats.release);
+  await go('close').tap();
+  await dialog.waitFor({state:'detached'});
+  await page.evaluate(()=>window.testStats.release());
+  assert.equal(await dialog.count(),0);
+  const calls=await page.evaluate(()=>window.testStats.calls);
+  assert(calls.every(([a,b])=>a<=b&&Date.parse(b)-Date.parse(a)<=30*86400000));
+  assert.deepEqual(errors,[]);
+  console.log('PASS isolated statistics controls',engine,width);
+ }finally{await ctx.close();}
+}
+(async()=>{
+ const browser=await playwright[engine].launch({headless:true});
+ try{for(const width of [320,390,430])await exercise(browser,width);}
+ finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});
