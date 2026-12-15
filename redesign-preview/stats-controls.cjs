@@ -43,7 +43,7 @@ function chips(f){
  for(const [key,[,,options]] of Object.entries(choices))if(f[key])add(key,'',options.find(([v])=>v===f[key])[1]);
  for(const [k,t] of ranges)if(f[k+'Min']||f[k+'Max'])add(k,'',t+' '+(f[k+'Min']||'0')+' – '+(f[k+'Max']||'不限'));
  if(f.unit)add('unit','',f.unit);
- return tags.join('');
+ return tags;
 }
 const dateField=(name,v,now,label)=>`<input type="date" name="${name}" aria-label="${label}" min="${Period.start}" max="${now}" value="${E(v)}">`;
 module.exports={E,icon,help,select,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories};
