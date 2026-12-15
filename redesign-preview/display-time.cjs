@@ -51,6 +51,18 @@ function historyHtml(catalog,versions,owner){
  const rows=Array.isArray(versions)?versions.map(({updatedAt,...v})=>({
   ...v,updatedByName:(v.updatedByName||'授权用户')+' · '+show(updatedAt)
  })):versions;
- return require('../cloud/core.cjs').historyHtml(catalog,rows,owner);
+ const render=part=>require('../cloud/core.cjs').historyHtml(catalog,part,owner);
+ if(!rows?.length)return render(rows);
+ // The shared renderer compares adjacent entries. Break at missing versions
+ // so a partial result can never imply a single edit across a gap.
+ let start=0,html='';
+ for(let i=1;i<rows.length;i++){
+  const next=rows[i-1],prior=rows[i];
+  if(Number.isSafeInteger(next.revision)&&prior.revision===next.revision-1&&
+     (!next.id||!prior.id||next.id===prior.id))continue;
+  html+=render(rows.slice(start,i))+'<p class="trace-note">中间版本不完整，未比较两版差异。</p>';
+  start=i;
+ }
+ return html+render(rows.slice(start));
 }
 module.exports={millis,minute,show,update,saved,historyHtml};

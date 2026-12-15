@@ -27,10 +27,14 @@ const spec=String.raw`
 (async()=>{
  const browser=await playwright[report.engine].launch({headless:true});report.browserVersion=browser.version();
  try{for(const [role,width] of [['owner',393],['editor',440]]){
- const cx=await browser.newContext({viewport:{width,height:width===393?660:956},isMobile:true,hasTouch:true}),page=await cx.newPage();
+ const cx=await browser.newContext({serviceWorkers:'block',viewport:{width,height:width===393?660:956},isMobile:true,hasTouch:true}),page=await cx.newPage();
  page.on('pageerror',e=>report.errors.push(e.message));page.setDefaultTimeout(7000);
- const root='https://ccx.invalid/ordering/',button=page.locator('[data-act=copy]'),notice=page.locator('.order-export-note');
- await page.route('**/*',r=>new URL(r.request().url()).pathname==='/ordering/'?r.fulfill({contentType:'text/html',body:html}):r.abort());
+ const root='http://127.0.0.1:18083/ordering/',button=page.locator('[data-act=copy]'),notice=page.locator('.order-export-note');
+ // No network, even at the loopback fixture URL. Serve the in-memory shell only.
+ await cx.route('**/*',r=>{
+  const u=new URL(r.request().url());
+  return u.origin+u.pathname===root?r.fulfill({contentType:'text/html',body:html}):r.abort();
+ });
  async function open(url,day,today){
   await page.goto(url);await page.evaluate(([r,d,t])=>window.__ccx.shopSetup(r,d,t),[role,day,today]);
   await page.waitForFunction(d=>window.__ccx.date()===d,day==='sun'?'2026-12-06':'2026-12-07');await page.locator('[data-act=ordercat][data-cat=drinks]').click();
@@ -39,17 +43,27 @@ const spec=String.raw`
   await page.goto(root);await page.evaluate(r=>window.__ccx.editHistorySetup(r),role);
   const row=id=>page.locator('.order[data-id="'+id+'"]');
   const product=row('kr:7'),summary=product.locator('summary');
-  assert.match(await summary.innerText(),/于姐 · 2.* → 3/);
-  await summary.click();const lines=await product.locator('li').allInnerTexts();
+  assert.match(await summary.innerText(),/^2.* → 3/);
+  assert.doesNotMatch(await summary.innerText(),/于姐|老板娘/); // No per-product trace in this legacy snapshot.
+  assert.ok((await summary.boundingBox()).height>=44);
+  await summary.click();
+  assert.match(await summary.innerText(),/定稿后变更 2 次/);
+  assert.doesNotMatch(await summary.innerText(),/→/);
+  assert.equal(await page.locator('.amend-editor').count(),0);
+  const lines=await product.locator('li').allInnerTexts();
   assert.equal(lines.length,2);assert.match(lines[0],/22:15.*于姐/s);assert.match(lines[1],/21:05.*老板娘/s);
   await summary.click();
-  assert.match(await row('kr:8').innerText(),/老板娘.*本次不订/s);
+  const canceledRow=row('kr:8');
+  assert.match(await canceledRow.locator('summary').innerText(),/→ 不订/);
+  await canceledRow.locator('summary').click();
+  assert.match(await canceledRow.locator('li').innerText(),/操作人未记录.*不订.*老板娘提交改单/s);
+  await canceledRow.locator('summary').click();
   assert.equal(await row('kr:9').locator('details').count(),0);
   const supplier=await page.evaluate(()=>window.__ccx.block('kr'));
   assert.ok(!supplier.includes('老板娘')&&!supplier.includes('于姐')&&!supplier.includes('→'));
   const canceled=await row('kr:8').locator('[data-act=amend-name]').innerText();assert.ok(!supplier.includes(canceled.trim().split('\n')[0]));
   await product.locator('[data-act=amend-open]').click();await page.locator('[data-act=amend-key][data-key="4"]').click();
-  await page.locator('[data-act=amend-close]').click();assert.match(await summary.innerText(),/于姐 · 2.* → 3/);
+  await page.locator('[data-act=amend-close]').click();assert.match(await summary.innerText(),/^2.* → 3/);
   assert.equal(await product.locator('li').count(),2);
   await page.locator('[data-act=amend-discard]').click();
   await page.locator('[data-act=ordercat][data-cat=cn]').click();assert.match(await row('cn:45').locator('summary').innerText(),/1봉 → 1박스/);
