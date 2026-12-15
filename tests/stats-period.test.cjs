@@ -15,3 +15,15 @@ test('calendar progress, complete month, first period and leap year',()=>{
  assert.throws(()=>w('custom','2027-02-28',{from:'2027-02-01',to:'2027-03-01'}));
  assert.throws(()=>w('lastMonth','2026-12-15'));
 });
+test('comparison labels match the selected reference period, including a later custom range',()=>{
+ const day='2028-02-29';
+ assert.equal(w('month',day).priorLabel,'上期');
+ for(const [mode,opts] of [['year',{}],['month',{yoy:true}]]){
+  const {prior,priorLabel}=w(mode,day,opts);
+  assert.equal(priorLabel,'去年同期');
+  assert.equal(prior.to,'2027-02-28');
+ }
+ const manual=w('month',day,{anchor:'2027-12-01',compareFrom:'2028-01-01',compareTo:'2028-01-31',yoy:true});
+ assert.deepEqual(manual.prior,{from:'2028-01-01',to:'2028-01-31'});
+ assert.equal(manual.priorLabel,'对比期');
+});

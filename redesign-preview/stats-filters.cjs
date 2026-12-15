@@ -37,10 +37,16 @@ function coefficient(u){
  return Math.sqrt(ss/u.byDay.size)*100/mean;
 }
 
+// Product cards, rankings and the calendar share this precedence. The caller
+// checks for a finalized order in the period/day before looking at the item.
+function productStatus(r,day){
+ const has=set=>day?set?.has(day):set?.size;
+ return has(r?.dates)?'ordered':has(r?.coverage)?'zero':has(r?.present)?'outside':'absent';
+}
 function metrics(r,previous,unit=''){
  const days=r.dates.size,base=r.coverage.size;
  const rate=base?days*100/base:null;
- const status=days?'ordered':base?'zero':r.present?.size?'outside':'absent';
+ const status=productStatus(r);
  const activity=base<5?'insufficient':rate>=70?'high':rate<30?'low':'medium';
  let first,last;
  for(const d of r.dates){
@@ -96,4 +102,4 @@ function filterRows(data,prior,f={}){
  });
  return rows.map(({r,i})=>({r,i}));
 }
-module.exports={filterRows,metrics};
+module.exports={filterRows,metrics,productStatus};

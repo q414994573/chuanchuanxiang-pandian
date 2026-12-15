@@ -69,6 +69,23 @@ for(const scope of scopes)test('trace filters '+scope.join('+')+' · 432 combina
  assert.equal(n,432);
  assert.equal(JSON.stringify(d),before);
 });
+test('trace searches support Korean initials, translations, custom aliases and multiple products within the saved scope',()=>{
+ const {d}=fixture(['kr','cn']);
+ const aliasesOf=p=>['cn:14','other:18'].includes(p.id)?['外婆面']:[];
+ const before=JSON.stringify(d);
+ const run=(query,opts={})=>filterTrace(d,Core,{query,aliasesOf,...opts});
+ const ids=(...args)=>run(...args).rows.map(r=>r.p.id);
+ assert.deepEqual(ids('중국당면'),['cn:14']);
+ assert.deepEqual(ids('ㅈㄱㄷㅁ'),['cn:14']);
+ assert.deepEqual(ids('外婆面'),['cn:14']);
+ assert.deepEqual(ids('外婆面',{aliasesOf:undefined}),[]);
+ assert.deepEqual(ids('大葱粉条'),['kr:7','cn:14']);
+ assert.deepEqual(ids('大葱粉条',{category:'kr'}),['kr:7']);
+ assert.equal(run('중국당면').names.get('cn:14'),'粉条 · 중국당면');
+ assert.equal(run('새우살').names.get('cn:20'),'炒饭虾仁 · 虾仁');
+ assert.deepEqual(ids('새우살'),['cn:20']);
+ assert.equal(JSON.stringify(d),before);
+});
 test('old order signer needs evidence at the beginning of the chain',()=>{
  const version=(revision,orderStage,updatedByName)=>({revision,orderStage,updatedByName});
  const edit=version(3,'finalized','丙'),first=version(2,'finalized','乙'),pending=version(1,'pending','甲');

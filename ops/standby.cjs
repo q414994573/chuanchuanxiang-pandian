@@ -33,7 +33,8 @@ function build(out){
     }
    };
   })();`);
-  const html=recover(tmp).replace(/<p>若本站无法连接[^<]+<\/p><a id="ccx-independent"[^>]+>[^<]+<\/a>/,'').replace('<div id="app">','<details style="margin:8px 16px"><summary>备用站登录与草稿说明</summary>请用本人账号单独登录。核对日期和云端进度后再盘货。未同步输入保留在原入口，请勿清除数据。</details><div id="app">').replace('<div class="banner">川川香','<div class="banner">川川香 · 备用').replace('href="./"','href="https://q414994573.github.io/chuanchuanxiang-pandian/ordering/"').replace(/<link rel="manifest"[^>]*>/,'');
+  const html=recover(tmp).replace(/<p>若本站无法连接[^<]+<\/p><a id="ccx-independent"[^>]+>[^<]+<\/a>/,'').replace('这里是主站应急入口，沿用本机资料。若一直未能打开，请检查网络后重试。','这里是独立备用站。请联网后重试，或返回主站核对原有草稿。')
+   .replace('<div id="app">','<details style="margin:8px 16px"><summary>备用站登录与草稿说明</summary>请用本人账号单独登录。核对日期和云端进度后再盘货。未同步输入保留在原入口，请勿清除数据。</details><div id="app">').replace('<div class="banner">川川香','<div class="banner">川川香 · 备用').replace('href="./"','href="https://q414994573.github.io/chuanchuanxiang-pandian/ordering/"').replace(/<link rel="manifest"[^>]*>/,'');
   if(!html.includes('川川香 · 备用')||!html.includes(bridge+'/validate-count')||html.includes(validate))throw Error('Standby wiring changed');
   fs.mkdirSync(out);
   function put(f,data){const name=path.join(out,f);fs.mkdirSync(path.dirname(name),{recursive:true});fs.writeFileSync(name,data);}

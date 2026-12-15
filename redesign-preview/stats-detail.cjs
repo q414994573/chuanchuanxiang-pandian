@@ -9,7 +9,8 @@ const label=d=>d.slice(5).replace('-','/')+' 周'+letters[weekday(d)];
 const num=(x,n=2)=>x>0&&x<10**-n?'<'+(10**-n).toFixed(n):String(+x.toFixed(n));
 const pct=(n,total)=>total?(n<total&&n/total>.999?'>99.9':num(100*n/total,1))+'%':'—';
 const qty=n=>String(n/1000);
-const {help,icon}=require('./stats-controls.cjs');
+const {help,icon,statusLabels}=require('./stats-controls.cjs');
+const {productStatus}=require('./stats-filters.cjs');
 function metric(title,value,text){
  return `<div><span>${title}${help(title,text)}</span><b>${esc(value)}</b></div>`;
 }
@@ -23,12 +24,24 @@ function interval(dates){
  ${metric('间隔波动',gaps.length>=5?pct(sd,avg):'—',gaps.length>=5?`这 ${gaps.length} 个间隔的总体标准差为 ${num(sd)} 天，除以平均间隔得到 ${pct(sd,avg)}。比例越小，订货间隔越一致。`:`只有 ${gaps.length} 个间隔，至少需要 5 个才能比较波动。`)}
  </div>`;
 }
-function status(r,data,d){
- if(!data.ordered.has(d))return '无定稿';
- if(r.present&&!r.present.has(d))return '目录无此项';
- if(!r.coverage.has(d))return '未覆盖';
- if(r.dates.has(d)||r.sources?.get(d)?.some(s=>s.n>0))return '其他单位';
- return '未订';
+// Used only when this unit has no daily quantity. An order in a different
+// unit is neither a zero nor a missing observation.
+const dailyLabels={...statusLabels,empty:'无定稿',ordered:'其他单位'};
+function dailyStatus(r,data,d){
+ return data.ordered.has(d)?productStatus(r,d):'empty';
+}
+function sourceRows(sources,unit){
+ const render=s=>`<div class="sd-origin"><span>单号 ${esc(s.id)} · 第 ${esc(s.revision)} 版</span><b>${s.n?qty(s.n)+esc(s.unit):statusLabels.zero}</b></div>`;
+ if(!unit)return sources.map(render).join('');
+ const included=[],other=[],zero=[];
+ for(const s of sources){
+  if(!s.n)zero.push(s);
+  else if(s.unit===unit)included.push(s);
+  else other.push(s);
+ }
+ const group=(rows,title)=>rows.length?`<div class="sd-sources"><p>${title}</p>${rows.map(render).join('')}</div>`:'';
+ return group(included,'计入当天合计')+group(other,'其他单位 · 未计入合计')+
+  (other.length||included.length?group(zero,'未订的定稿单'):zero.map(render).join(''));
 }
 function calendar(r,data,units,days,{month,day,today,unit}){
  const from=data.days[0],end=data.days.at(-1),allowed=new Set(days);
@@ -41,12 +54,12 @@ function calendar(r,data,units,days,{month,day,today,unit}){
  const selected=inMonth.includes(day)?day:inMonth.filter(has).at(-1)||inMonth.at(-1);
  const max=units.length===1?Math.max(0,...units[0].byDay.values()):0;
  const amounts=d=>units.filter(u=>u.byDay.has(d)).map(u=>({value:u.byDay.get(d),unit:u.unit}));
- const full=d=>amounts(d).map(a=>qty(a.value)+a.unit).join(' · ')||status(r,data,d);
- const symbols={'无定稿':'空','未覆盖':'—','目录无此项':'缺','其他单位':'另','未订':'0'};
+ const full=d=>amounts(d).map(a=>qty(a.value)+a.unit).join(' · ')||dailyLabels[dailyStatus(r,data,d)];
+ const symbols={empty:'空',outside:'—',absent:'缺',ordered:'另',zero:'0'};
  const cells=Array((weekday(first)+6)%7).fill('<span></span>');
  for(let i=dayNumber(first);i<dayNumber(next);i++){
   const d=date(i),active=allowed.has(d),a=amounts(d),n=a[0]?.value;
-  const text=!active?'':!n?symbols[status(r,data,d)]:a.length>1?'多种':qty(n)+(units.length>1?a[0].unit:'');
+  const text=!active?'':!n?symbols[dailyStatus(r,data,d)]:a.length>1?'多种':qty(n)+(units.length>1?a[0].unit:'');
   const width=n?(max?Math.max(9,n/max*100):100):0;
   const desc=active?full(d):d>today?'未来日期':d<from||d>end?'统计期外':'已筛除';
   cells.push(`<button class="sd-cell" ${active?'data-day="'+d+'"':'disabled'} aria-label="${d} ${esc(desc)}" ${d===today?'aria-current="date"':''} aria-pressed="${d===selected}"><b>${+d.slice(8)}</b><span>${esc(text)}</span><i style="width:${width}%"></i></button>`);
@@ -58,9 +71,9 @@ function calendar(r,data,units,days,{month,day,today,unit}){
  <button aria-label="下个月" data-month="${next}" ${next>end?'disabled':''}>${icon('next')}</button></div>
  <div class="sd-grid">${Array.from('一二三四五六日',x=>'<small>'+x+'</small>').join('')}${cells.join('')}</div>
  <p>${max?'线越长，订量越大（'+esc(units[0].unit)+'）。':units.length?'多种单位分开看。':''}点日期查来源。</p>
- <p>0 未订 · — 未覆盖 · 空 无定稿 · 缺 目录无此项${unit?' · 另 其他单位':''}</p>
+ <p>0 盘过未订 · — 未覆盖 · 空 无定稿 · 缺 目录未见${unit?' · 另 其他单位':''}</p>
  <div id="stats-source">${selected?`<div class="sd-line"><b>${label(selected)}</b><strong>${esc(full(selected))}</strong></div>
- ${sources.map(s=>`<div class="sd-origin"><span>单号 ${esc(s.id)} · 第 ${esc(s.revision)} 版</span><b>${s.n?qty(s.n)+esc(s.unit):'未订'}</b></div>`).join('')}`:'本月没有符合筛选条件的日期'}</div>
+ ${sourceRows(sources,unit)}`:'本月没有符合筛选条件的日期'}</div>
  </div>`;
 }
 function trend(values,high,days,unit){
@@ -108,7 +121,7 @@ function weekdaysView(u,r,days){
  const max=Math.max(...week.map(w=>w.sum),1);
  return `<h3>星期分布${help('星期分布',`柱高表示按星期合计的订购数量（${u.unit}）。订货率以订过该单位的天数除以商品实际纳入盘货的天数。没有覆盖时显示横线。`)}</h3>
  <div class="sd-week">${week.map(w=>`<div class="bar"><b>${w.covered?qty(w.sum):'—'}</b><i><em style="height:${100*w.sum/max}%"></em></i>周${w.name}</div>`).join('')}</div>
- <details><summary>各星期的订货率与平均数量</summary>
+ <details><summary>各星期的订货率与平均数量（${esc(u.unit)}）</summary>
  <div class="sd-weekrow"><span>星期</span><span>订货 / 覆盖</span><span>订货率</span><span>每覆盖日</span></div>
  ${week.map(w=>`<div class="sd-weekrow"><b>周${w.name}</b><span>${w.n} / ${w.covered}</span><span>${esc(pct(w.n,w.covered))}</span><span>${w.covered?esc(num(w.sum/1000/w.covered,3)+u.unit):'—'}</span></div>`).join('')}</details>`;
 }
@@ -124,7 +137,7 @@ function unitView(r,data,u,days,filtered,index){
  const modes=[...counts].filter(([,times])=>times===most).map(([x])=>qty(x)+unit);
  const sd=Math.sqrt(sorted.reduce((s,x)=>s+(x-avg)**2,0)/n);
  const values=new Map(byDay);
- for(const d of days)if(status(r,data,d)==='未订')values.set(d,0);
+ for(const d of days)if(dailyStatus(r,data,d)==='zero')values.set(d,0);
  const peaks=x=>days.filter(d=>byDay.get(d)===x).map(d=>days[0].slice(0,4)===days.at(-1).slice(0,4)?d.slice(5).replace('-','/'):d).join('、');
  const period=data.days.length;
  return `<section class="sd-card"><div class="line"><h2>合计 ${qty(sum)}${esc(unit)}</h2><button class="sd-open" data-ledger="${index}">查看明细${icon('next')}</button></div>
@@ -144,7 +157,7 @@ function unitView(r,data,u,days,filtered,index){
  ${trend(values,high,data.days,unit)}
  ${weekdaysView(u,r,days)}
  <details class="sd-ledger"><summary>每日明细 · 点日期查来源</summary>
- ${days.slice().reverse().map(d=>`<button class="bar" data-day="${d}"><span>${label(d)}</span><i><em style="width:${100*(byDay.get(d)||0)/high}%"></em></i><b>${byDay.has(d)?qty(byDay.get(d))+esc(unit):status(r,data,d)}</b></button>`).join('')}</details></section>`;
+ ${days.slice().reverse().map(d=>`<button class="bar" data-day="${d}"><span>${label(d)}</span><i><em style="width:${100*(byDay.get(d)||0)/high}%"></em></i><b>${byDay.has(d)?qty(byDay.get(d))+esc(unit):dailyLabels[dailyStatus(r,data,d)]}</b></button>`).join('')}</details></section>`;
 }
 function detail(r,data,opts={}){
  const {unit,weekdays}=opts;
@@ -158,11 +171,11 @@ function detail(r,data,opts={}){
  return `<div class="sd-card">
  <div class="sd-hero">
  <div><strong>${esc(Names.large(r.p))}</strong><small>${esc(Names.small(r.p))}</small>
- <div class="sd-total">${units.map(u=>qty(u.sum)+esc(u.unit)).join(' · ')||(total?(r.dates.size?'仅订其他单位':'未订'):r.present.size?'未覆盖':'目录未见')}</div></div>
+ <div class="sd-total">${units.map(u=>qty(u.sum)+esc(u.unit)).join(' · ')||(data.count===0?'无定稿':dailyLabels[productStatus(r)])}</div></div>
  <div class="sd-ring" style="--filled:${total?n/total*100:0}%"><span>${esc(rate)}</span></div>
  </div>
  <div class="sd-line">订货率${help('订货率',info)}<span>订了 ${n} 天 / 覆盖 ${total} 天</span></div>
- ${unit&&r.units.size>1?'<p>频率和间隔按商品统计，包含全部单位。</p>':''}
+ ${unit?'<p>只合计「'+esc(unit)+'」。订货天数、频率和间隔包含全部单位。</p>':''}
  ${interval(dates)}
  </div>
  ${calendar(r,data,units,days,opts)}
@@ -200,6 +213,8 @@ const css=`
 .detail .sd-cell i{height:3px;border-radius:4px;background:var(--chart)}
 .detail #stats-source{padding:10px 12px;background:#f3f7f7;border-radius:12px}
 .detail #stats-source strong{color:#086c68}
+.detail .sd-sources p{font-weight:650;margin:10px 0 0}
+.detail .sd-sources+.sd-sources{margin-top:12px}
 .detail .sd-origin{font-size:13px;border-top:1px solid #dfe6e6;margin-top:7px;padding-top:7px}
 .detail .sd-origin span{color:#515b63;flex:1}
 .detail p,.detail small{font-size:13px;color:var(--muted,#534e48);line-height:1.5}

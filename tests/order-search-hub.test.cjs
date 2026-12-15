@@ -107,9 +107,9 @@ for(const role of ['owner','editor']){
  });
 }
 
-test('search landing page labels cold-start recommendations honestly and ranks recorded items afterward',()=>{
- const h=setup();h.run(`orderCat='drinks'`);let html=h.run('orderSearchHome()');assert.match(html,/本次订货推荐/);assert.match(html,/暂无商品热搜记录/);assert.doesNotMatch(html,/>1<\/span>/);
- h.run(`searchActivity.record('腐竹',['cn:33'])`);html=h.run('orderSearchHome()');assert.match(html,/本机热搜/);assert.match(html,/本机近30天/);assert.match(html,/data-id="cn:33"/);assert.doesNotMatch(html,/本次订货推荐/);
+test('search landing page shows ordered items without ranks until local searches are recorded',()=>{
+ const h=setup();h.run(`orderCat='drinks'`);let html=h.run('orderSearchHome()');assert.match(html,/<h2 id="hot-title">本单已订<\/h2>/);assert.match(html,/当前分类优先/);assert.doesNotMatch(html,/推荐|热搜榜|hot-rank/);assert.match(html,/暂无商品热搜记录/);assert.doesNotMatch(html,/>1<\/span>/);
+ h.run(`searchActivity.record('腐竹',['cn:33'])`);html=h.run('orderSearchHome()');assert.match(html,/本机热搜/);assert.match(html,/本机近30天/);assert.match(html,/data-id="cn:33"/);assert.match(html,/川川香热搜榜/);assert.doesNotMatch(html,/推荐|本单已订/);
 });
 test('no order quantities and no search events produce a truthful empty hot section',()=>{
  const h=setup();h.run(`order.quantities=Object.fromEntries(catalog().map(p=>[p.id,0]))`);const html=h.run('orderSearchHome()');

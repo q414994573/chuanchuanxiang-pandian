@@ -96,15 +96,15 @@ async function assertCardValues(page,id){
    const context=await browser.newContext({viewport:{width,height:932},isMobile:true,hasTouch:true,deviceScaleFactor:1}),page=await context.newPage();await routeFixture(page);
    try{
     await page.goto('https://ccx.invalid/ordering/');const prefix=`${width}px ${role} ${mode}`;
-    await runCase(prefix+' dedicated entry, honest cold recommendations, current values and back to deep order',async()=>{
+    await runCase(prefix+' dedicated entry, initial ordered items, current values and back to deep order',async()=>{
      await setup(page,role,mode);await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await settle(page);
      const before=await page.evaluate(()=>window.__ccx.values());await page.evaluate(()=>scrollTo(0,1200));await settle(page);const origin=await page.evaluate(()=>scrollY);
      await open(page);assert.equal(await page.locator('.order-search-page').count(),1);assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('order-search')),true);
      assert.equal(await page.locator('.banner').isVisible(),false);assert.equal(await page.locator('.tabs').isVisible(),false);assert.equal(await page.locator('.dock').count(),0);
-     assert.match(await page.locator('.search-hot').innerText(),/川川香热搜榜/);assert.match(await page.locator('.search-hot').innerText(),/推荐/);assert.match(await page.locator('.search-history').innerText(),/搜索历史/);
-     assert.equal(await page.locator('[data-act="history-find"]').count(),0);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().ranked),[],'recommendations do not fabricate popularity');
-     const recommended=await page.locator('[data-act="hot-find"]').evaluateAll(els=>els.map(el=>el.dataset.id));assert.ok(recommended.length>0&&recommended.length<=12);
-     const cards=[];for(const id of recommended)cards.push(await assertCardValues(page,id));
+     const cold=await page.locator('.search-hot').innerText();assert.match(cold,/本单已订/);assert.match(cold,/当前分类优先/);assert.match(cold,/暂无商品热搜记录/);assert.doesNotMatch(cold,/推荐|川川香热搜榜/);assert.match(await page.locator('.search-history').innerText(),/搜索历史/);
+     assert.equal(await page.locator('[data-act="history-find"]').count(),0);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().ranked),[],'ordered items do not fabricate popularity');
+     const ordered=await page.locator('[data-act="hot-find"]').evaluateAll(els=>els.map(el=>el.dataset.id));assert.ok(ordered.length>0&&ordered.length<=8);
+     const cards=[];for(const id of ordered)cards.push(await assertCardValues(page,id));
      const g=await assertNoOverflow(page,width);assert.equal(g.focus,'find');assert.ok(g.find.top>=0&&g.find.bottom<g.height);assert.ok(g.bar.bottom<140,'dedicated header leaves room for search content');
      await page.screenshot({path:path.join(outputDir,`${width}-${role}-${mode}-hub-cold.png`)});
      await back(page);assert.equal(await page.locator('.order-search-page').count(),0);assert.equal(await page.locator('.tabs').isVisible(),true);assert.equal(await page.evaluate(()=>window.__ccx.state().orderCat),'cn');
@@ -178,7 +178,7 @@ async function assertCardValues(page,id){
    try{await page.goto('https://ccx.invalid/ordering/');await setup(page,'owner','finalized');const before=await page.evaluate(()=>window.__ccx.values());await open(page);await submit(page,'腐竹');await submit(page,'<img src=x onerror=alert(1)>不存在商品');await clear(page);
     assert.ok(await page.locator('[data-act="history-find"]').count()>=1);assert.equal(await page.locator('#rows img').count(),0,'history is escaped text');
     const activity=await page.evaluate(()=>window.__ccx.activity());await page.locator('[data-act="clear-history"]').click();await page.locator('[data-sheet=cancel]').click();await settle(page);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().history),activity.history);
-    await page.locator('[data-act="clear-history"]').click();await page.locator('[data-sheet=danger]').click();await settle(page);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().history),[]);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().ranked),[]);assert.equal(await page.locator('[data-act="history-find"]').count(),0);assert.match(await page.locator('.search-hot').innerText(),/推荐/);
+    await page.locator('[data-act="clear-history"]').click();await page.locator('[data-sheet=danger]').click();await settle(page);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().history),[]);assert.deepEqual(await page.evaluate(()=>window.__ccx.activity().ranked),[]);assert.equal(await page.locator('[data-act="history-find"]').count(),0);assert.match(await page.locator('.search-hot').innerText(),/本单已订/);
     await fill(page,'不存在商品');assert.equal(await page.locator('#rows .search-hit').count(),0);assert.match(await page.locator('#rows').innerText(),/没有匹配|未找到|没有找到/);await fill(page,'虾'.repeat(5000));assert.equal(await page.locator('#rows .search-hit').count(),0);await assertNoOverflow(page,320);await back(page);assert.deepEqual(await page.evaluate(()=>window.__ccx.values()),before);return {cancelRespected:true,historyAndHeatCleared:true,escapedText:true,longQuerySafe:true};
    }finally{await context.close();}
   });

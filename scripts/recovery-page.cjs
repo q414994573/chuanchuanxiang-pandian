@@ -9,7 +9,8 @@ module.exports=function recovery(dir){
  if(/<\/style/i.test(css))throw Error('Unexpected style terminator');
  html=html.replace(/<link rel="preload" as="script"[^>]+>/,'').replace(/<link rel="stylesheet"[^>]+>/,()=>'<style>'+css+'</style>')
   .replace('src="./assets/emblem-small.png"','src="'+png('ordering/assets/emblem-small.png')+'"')
-  .replace('href="./rescue.html"','href="./"').replace('打开备用入口','返回常用入口');
+  .replace('<a href="./rescue.html">打开主站应急入口</a>','<a href="./">返回主站常用入口</a>')
+  .replace('若一直停在这里，请联网后打开主站应急入口。沿用本机资料，请勿清除草稿。','这里是主站应急入口，沿用本机资料。若一直未能打开，请检查网络后重试。');
  const data={};
  for(const ref of ['./firebase-config.json','../current-order.json','../redesign-preview/aliases.json']){
   const body=read(path.join('ordering',ref));JSON.parse(body);data[ref]=body;

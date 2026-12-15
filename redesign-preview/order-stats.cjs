@@ -3,7 +3,7 @@ const Data=require('./stats-data.cjs'),Period=require('./period.cjs'),Names=requ
 const {today,shift,range,report,fetchRange}=Data;
 const {windowFor,datesOK}=require('./stats-period.cjs');
 const {filterRows,metrics}=require('./stats-filters.cjs');
-const {E,icon,help,select,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories}=require('./stats-controls.cjs');
+const {E,icon,help,select,statusLabels,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories}=require('./stats-controls.cjs');
 const Detail=require('./stats-detail.cjs'),Rank=require('./stats-rank.cjs');
 const css=require('./stats-styles.cjs')+Detail.css+Rank.css;
 const dayText=d=>d.replaceAll('-','.');
@@ -50,15 +50,16 @@ function open({api,products,valid,feedback}){
  }
  function priorBar(){
   if(!compareNeeded(tab,rank,f))return '';
-  return `<div class="line cmp"><span>${w.prior?'上期　'+span(w.prior):'上期早于统计起点'}${!prior?.count?' · 无可比定稿':''}</span><button class="plain" data-go="compareDates">更改对比</button></div>`;
+  const period=w.prior?'<span>'+span(w.prior)+'</span>'+(prior?.count?'':' · 无定稿'):'早于统计起点';
+  return `<div class="line cmp"><div><b>${w.priorLabel}</b> ${period}</div><button class="plain" data-go="compareDates">更改对比</button></div>`;
  }
  function drawRows(){
   const list=get('#rows');
   if(!list)return;
   const rows=filterRows(data,prior,f);
-  get('#total').textContent=rows.length+' 样';
+  get('#total').textContent=(tab==='rank'?'筛选 ':'')+rows.length+' 样';
   if(tab!=='products'){
-   list.innerHTML=Rank.render({tab,rank,rows,prior:prior?.count?prior:null,unit:f.unit});return;
+   list.innerHTML=Rank.render({tab,rank,rows,prior:prior?.count?prior:null,priorLabel:w.priorLabel,unit:f.unit});return;
   }
   list.innerHTML=rows.length?'<div class="items">'+rows.map(({r,i})=>{
    const m=metrics(r),name=Names.small(r.p);
@@ -66,7 +67,7 @@ function open({api,products,valid,feedback}){
    const level=({low:'低频',medium:'中频',high:'高频'})[m.activity];
    const rate=m.rate==null?'':`<i class="freq" style="--rate:${m.rate}%"></i>${m.rate>0&&m.rate<0.1?'&lt;0.1':m.rate>99.9&&m.rate<100?'&gt;99.9':+m.rate.toFixed(1)}%`;
    return `<button class="row" data-index="${i}"><span><b>${E(Names.large(r.p))}</b>${name?'<small>'+E(name)+'</small>':''}<small>${m.rate==null?'没有可算的订货率':('订 '+m.days+' 天 / 覆盖 '+r.coverage.size+' 天')}</small></span>
-     <span class="right"><strong class="${quantity?'':'muted'}">${quantity||({absent:'目录未见',outside:'未覆盖',zero:'未订'})[m.status]}</strong><small>${rate}</small>${level?'<small>'+level+'</small>':''}</span>${icon('next')}</button>`;
+     <span class="right"><strong class="${quantity?'':'muted'}">${quantity||statusLabels[m.status]}</strong><small>${rate}</small>${level?'<small>'+level+'</small>':''}</span>${icon('next')}</button>`;
   }).join('')+'</div>':'<p class="empty">没有符合这些条件的商品。可移除部分筛选条件。</p>';
  }
  // One badge entry per removable condition. Draft choices live in the
@@ -93,7 +94,8 @@ function open({api,products,valid,feedback}){
    ${count?'<div class="tagbox">'+tags.join('')+'</div>':''}
    <div class="line results"><b aria-live="polite" id="total"></b>${help('筛选和统计','上方定稿单数量只受时段和星期影响。符合条件的商品数会随搜索和筛选改变。盘过未订指本期盘到过但一次也没订。未覆盖指当时目录中有，盘货范围却从未包括它。目录未见指所选定稿的目录中没有这个商品。按商品计算频率，盘到至少 5 天后才分组。高频 ≥70%，中频 30% 至不足 70%，低频不足 30%。点击商品看订单来源。')}<button class="plain" data-go="reset">重置</button>${tab==='products'?select('sort',sorts,f.sort,'商品排序'):''}</div>
    ${data.count?'':'<p class="empty">这段时间和所选星期还没有定稿订单。</p>'}
-   ${incomplete?'<p class="alert">所选上期没有可比资料，移除变化筛选或更改对比。</p>':''}
+   ${f.unit&&data.count?'<p class="note">数量只看「'+E(f.unit)+'」，天数、频率和间隔按商品全部单位计算。</p>':''}
+   ${incomplete?'<p class="alert">'+w.priorLabel+'没有可比资料，移除变化筛选或更改对比。</p>':''}
    <div id="rows" class="${tab==='products'?'':'ranks'}"></div>`);
   syncActions(count);
   if(data.count)drawRows();else get('#total').textContent='无定稿';

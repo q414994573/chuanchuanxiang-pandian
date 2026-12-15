@@ -117,12 +117,15 @@ const spec=String.raw`
    const ids=await page.evaluate(role=>window.__ccx.scopedSetup(role),role);
    const act=x=>page.locator('[data-act="'+x+'"]').click(),read=()=>page.evaluate(()=>window.__ccx.scopedState());
    const open=i=>page.locator('[data-act=open][data-field=qty][data-id="'+ids[i]+'"]').click(),key=k=>page.locator('[data-act=key][data-key="'+k+'"]').click();
-   assert.equal(ids.length,5);await open(0);assert.equal(await page.locator('.pad').getByText('本次不订',{exact:true}).count(),0);
+   const label=async i=>(await page.locator('[data-act=open][data-field=qty][data-id="'+ids[i]+'"]').innerText()).trim();
+   assert.equal(ids.length,5);assert.equal(await label(0),'未盘');await open(0);assert.equal(await page.locator('.pad').getByText('本次不订',{exact:true}).count(),0);
    await open(1);assert.deepEqual((await read()).states[0],['pending','',false]);
    await act('prev');assert.deepEqual((await read()).states[1],['pending','',false]);
    await act('close');assert.equal((await read()).missing.length,5);
    await open(0);await act('next');assert.deepEqual((await read()).states[0],['skip','',false]);assert.equal((await read()).active,ids[1]);
+   assert.equal(await label(0),'不订');
    await act('defer');assert.deepEqual((await read()).states[1],['pending','',true]);assert.equal((await read()).active,ids[2]);
+   assert.equal(await label(1),'待定');
    for(const k of ['1','.','0','5'])await key(k);await act('next');assert.deepEqual((await read()).states[2],['order','1.05',false]);
    await act('defer');await act('next');let s=await read();assert.equal(s.active,null);assert.equal(s.all,false);assert.deepEqual(s.missing,[ids[1],ids[3]]);
    await act('scope-filter');assert.equal(await page.locator('#rows .line').count(),2);
@@ -193,7 +196,7 @@ const spec=String.raw`
    await page.locator('[data-tab=count]').click();
    assert.equal(await page.locator('.count-columns').getByText('订货',{exact:true}).count(),1);
    assert.equal(await page.locator('#rows .search-cell > small').count(),0);
-   assert.ok(await page.locator('#rows').getByText('未订',{exact:true}).count()>0);
+   assert.ok(await page.locator('#rows').getByText('不订',{exact:true}).count()>0);
    assert.ok(await page.locator('#rows [aria-label*="订货数量"]').count()>0);
    assert.equal(actual,'12/7 천천향 주문\n'+chosen.map(i=>expected.names[i]+' '+(i===third?'3':'2')+expected.units[i]).join('\n'));
   });

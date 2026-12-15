@@ -54,7 +54,7 @@ test('amendment tap reads the exact two saved revisions after newer changes',asy
   const old=C.clone(mon.order), next=C.clone(mon.order);
   old.revision=3;next.revision=4;next.mutationId='save-four';
   const ids=Object.keys(next.units).slice(0,6);
-  ids.forEach((id,i)=>{old.quantities[id]=1000;next.quantities[id]=2000+i;});
+  ids.forEach((id,i)=>{old.quantities[id]=i===0?0:1000;next.quantities[id]=i===1?0:2000+i;});
   api.readRevision=async(id,mutation)=>{if(id!==mon.order.id||mutation!==next.mutationId)throw Error('wrong save');return next};
   api.previousRevision=async(id,n)=>{if(id!==mon.order.id||n!==4)throw Error('wrong predecessor');return old};
  `);
@@ -62,6 +62,7 @@ test('amendment tap reads the exact two saved revisions after newer changes',asy
  assert.match(result,/改单记录（只读）.*\n第 3 版 → 第 4 版 · 测试提交 · 共 6 项/);
  const details=result.split('\n').slice(3);
  assert.equal(details.length,6);for(const line of details)assert.equal(line.split(' → ').length-1,1);
+ assert.match(result,/不订 → 2/);assert.match(result,/ → 不订/);
  assert.equal(h.run("order.mutationId"),'approved-07');
  h.run("order.revision=5");
  const older=await h.run("readNotifiedRevision(mon.order.id+'/amend-save-four')");

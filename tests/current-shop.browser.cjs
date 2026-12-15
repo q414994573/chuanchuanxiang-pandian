@@ -19,6 +19,7 @@ prelude=prelude.replace(' state(){return {screen,',`
    quantities:{...second.quantities,'kr:7':3000}};
   order=third;peerLatest.mutationId=third.mutationId;history=[third,second,original];beginOrderSession(order);render();
  },
+ feedback(on){for(const channel of ['sound','vibration'])interactionFeedback.set(channel,on);},
  blockReads(){window.tapReads=0;const stop=()=>{window.tapReads++;throw Error('Unexpected network from user gesture');};peerApi.read=api.read=fetch=stop;},
  holdReturn(){peerApi.read=()=>new Promise(r=>window.completeReturn=()=>r(mon.head));},
  date(){return order?.date;},
@@ -118,14 +119,14 @@ const spec=String.raw`
   assert.equal(await page.evaluate(()=>window.__ccx.copied.at(-1)),'12/7 천천향 주문\n코카콜라 5박스');
   await page.locator('[data-tab=count]').click();await page.locator('[data-act=jumpcat][data-cat=drinks]').click();
   const zero=page.locator('[data-act=amend-open][data-id="other:19"]'),one=page.locator('[data-act=amend-open][data-id="other:20"]');
-  assert.equal((await zero.innerText()).trim(),'未订');assert.equal((await one.innerText()).trim(),'5박스');
-  assert.match(await zero.getAttribute('aria-label'),/未订/);assert.ok((await zero.boundingBox()).height>=44);
+  assert.equal((await zero.innerText()).trim(),'不订');assert.equal((await one.innerText()).trim(),'5박스');
+  assert.match(await zero.getAttribute('aria-label'),/不订/);assert.ok((await zero.boundingBox()).height>=44);
   const dim=zero.locator('.final-quantity-status');
   assert.ok(await dim.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=15&&parseFloat(getComputedStyle(el).fontSize)<parseFloat(getComputedStyle(el.parentElement).fontSize)));
   await zero.click();await page.locator('[data-amend-qty="other:19"]').waitFor({state:'visible'});
   assert.equal(await page.locator('[data-amend-qty="other:19"]').inputValue(),'');
   await page.locator('[data-act=amend-close]').click();
-  assert.equal((await zero.innerText()).trim(),'未订');
+  assert.equal((await zero.innerText()).trim(),'不订');
  });
  await runCase(role+' on Monday a Sunday order is view-only until the desktop icon restores the current order',async()=>{
   await open(root,'sun','2026-12-07');assert.ok(await button.isDisabled());assert.match(await notice.innerText(),/周一.*周日/);
@@ -142,6 +143,36 @@ const spec=String.raw`
   assert.equal(await region.locator('textarea:visible').count(),0);assert.equal(await region.locator('button[data-act=export-share]:enabled').count(),0);
   await cx.setOffline(false);await page.waitForFunction(()=>navigator.onLine&&!document.querySelector('[data-act=copy]').disabled);
   await button.click();assert.equal(await page.evaluate(()=>window.__ccx.copied.length),1);
+ });
+ await runCase(role+' opening and closing a change has one feedback event per tap, or none when muted',async()=>{
+  // Observe calls in the isolated fixture. The native audio path is covered by feedback.browser.cjs.
+  await page.addInitScript(()=>{
+   window.signals={tones:0,vibrations:0};
+   Object.defineProperty(navigator,'vibrate',{configurable:true,value:ms=>{if(ms>0)window.signals.vibrations++;return true;}});
+   window.AudioContext=class {
+    constructor(){this.state='running';this.currentTime=0;}
+    createOscillator(){return {frequency:{setValueAtTime(){}},connect(){},disconnect(){},
+     start(){window.signals.tones++;},stop(){this.onended?.();}};}
+    createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){},disconnect(){}};}
+    close(){this.state='closed';}
+   };
+  });
+  await page.goto(root);await page.evaluate(r=>window.__ccx.editHistorySetup(r),role);
+  const orderText=()=>page.evaluate(()=>JSON.stringify(window.__ccx.state().order));
+  const before=await orderText(),details=page.locator('.order[data-id="kr:7"] .product-edits');
+  let times=0;
+  for(const enabled of [true,false]){
+   await page.evaluate(on=>window.__ccx.feedback(on),enabled);
+   for(const open of [true,false]){
+    await page.waitForTimeout(70);
+    await details.locator('summary').tap();
+    assert.equal(await details.evaluate(el=>el.open),open);
+    if(enabled)times++;
+    assert.deepEqual(await page.evaluate(()=>window.signals),{tones:times,vibrations:times});
+    assert.equal(await page.locator('.amend-editor').count(),0);
+    assert.equal(await orderText(),before);
+   }
+  }
  });
  await cx.close();}
  }finally{await browser.close();}

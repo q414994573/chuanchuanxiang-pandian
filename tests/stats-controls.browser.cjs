@@ -40,6 +40,18 @@ function fixture(){
  order('2027-05-01','A',7,1);
  window.testStats={calls:[],taps:0,badDate:'',hold:false,release:null};
  const t=window.testStats;
+ t.mixedUnits=()=>{
+  orders.length=0;
+  for(const [day,part,n,unit] of [
+   ['03-08','A',1,'包'],['03-08','B',1,'箱'],
+   ['04-06','A',2,'包'],['04-06','B',4,'箱'],['04-06','C',0,'包'],
+   ['04-08','A',3,'箱'],['04-13','A',0,'包']
+  ]){
+   order('2027-'+day,part,n,0);
+   orders.at(-1).units['cn:14']=unit;
+  }
+  products.push({id:'cn:new',name:'目录外商品',cat:'cn',unit:'箱'});
+ };
  t.replaceItemTotals=()=>{
   for(const o of orders){
    if(o.date.startsWith('2027-04')){
@@ -325,6 +337,77 @@ async function exercise(browser,width){
   await dialog.waitFor({state:'detached'});
   await page.evaluate(()=>window.testStats.release());
   assert.equal(await dialog.count(),0);
+  // An item can have more than one ranking entry but only one comparison card.
+  await page.evaluate(()=>{window.testStats.mixedUnits();window.showStats();});
+  await ready();
+  assert.equal(await rows.count(),5);
+  assert.match(await nameContains('目录外商品').innerText(),/目录未见/);
+  await tab('compare').tap();
+  await pair.waitFor();
+  assert.equal(await el('.rk-pair').count(),5);
+  assert.equal(await pair.locator('.rk-unit').count(),2);
+  assert.match(await pair.innerText(),/\+100%/);
+  assert.match(await pair.innerText(),/\+600%/);
+  assert.match(await el('.rk-pair').filter({hasText:'目录外商品'}).innerText(),/目录未见/);
+  assert.match(await el('.rk-pair').filter({hasText:'模拟饮料'}).innerText(),/未覆盖/);
+  assert.match(await el('.rk-pair').filter({hasText:'辣椒段'}).innerText(),/盘过未订/);
+  await noOverflow('grouped comparison');
+  const beforePair=await page.evaluate(()=>window.testStats.taps);
+  await pair.locator('.rk-unit strong').last().tap();
+  assert.equal(await page.evaluate(()=>window.testStats.taps),beforePair+1);
+  assert.match(await el('.sd-hero').innerText(),/粉条/);
+  await go('list').tap();
+  await tab('rank').tap();
+  await el('select[data-key=rank]').selectOption('growth');
+  assert.equal(await el('#total').innerText(),'筛选 5 样');
+  assert.equal(await el('.rk-count').innerText(),'上榜 1 样 · 2 项');
+  assert.match(await el('.rk-note').first().innerText(),/不同单位分项排名/);
+  assert.equal(await el('.rk-entry').count(),2);
+  await tab('products').tap();
+  await go('filters').tap();
+  await el('#shade [name=unit]').selectOption('包');
+  await go('apply').tap();
+  await checkFilters(1);
+  await nameContains('粉条').tap();
+  assert.equal(await el('.sd-total').innerText(),'2包');
+  assert.match(await el('.sd-ring').innerText(),/66\.7%/); // Two order days for this product, not just one for 包.
+  const calendar=el('#stats-calendar');
+  await calendar.locator('[data-day="2027-04-06"]').tap();
+  const sources=el('#stats-source');
+  assert.equal(await sources.locator('strong').innerText(),'2包');
+  const included=sources.locator('.sd-sources').filter({hasText:'计入当天合计'});
+  const excluded=sources.locator('.sd-sources').filter({hasText:'其他单位'});
+  assert.match(await included.innerText(),/2027-04-06A[\s\S]*2包/);
+  assert.doesNotMatch(await included.innerText(),/箱/);
+  assert.match(await excluded.innerText(),/未计入合计[\s\S]*2027-04-06B[\s\S]*4箱/);
+  assert.match(await sources.locator('.sd-sources').filter({hasText:'未订的定稿单'}).innerText(),/2027-04-06C[\s\S]*盘过未订/);
+  await noOverflow('sources by unit');
+  for(const [day,state] of [['08','其他单位'],['13','盘过未订'],['14','无定稿']]){
+   await calendar.locator('[data-day="2027-04-'+day+'"]').tap();
+   assert.equal(await sources.locator('strong').innerText(),state);
+   assert.equal(await included.count(),0);
+  }
+  await go('list').tap();
+  await go('reset').tap();
+  await tab('compare').tap();
+  assert.equal(await el('.cmp b').innerText(),'上期');
+  await el('[name=anchor]').fill('2027-03-08');
+  await ready();
+  await go('compareDates').tap();
+  await el('#shade [name=from]').fill('2027-04-01');
+  await el('#shade [name=to]').fill('2027-04-21');
+  await go('apply').tap();
+  await pair.waitFor();
+  assert.equal(await el('.cmp b').innerText(),'对比期');
+  assert.match(await pair.innerText(),/对比期/);
+  assert.doesNotMatch(await pair.innerText(),/上期/);
+  await go('compareDates').tap();
+  await go('yoy').tap();
+  await ready();
+  assert.match(await el('.cmp').innerText(),/去年同期\s*早于统计起点/);
+  await noOverflow('comparison labels');
+  await go('close').tap();
+  await dialog.waitFor({state:'detached'});
   const calls=await page.evaluate(()=>window.testStats.calls);
   assert(calls.every(([a,b])=>a<=b&&Date.parse(b)-Date.parse(a)<=30*86400000));
   assert.deepEqual(errors,[]);
