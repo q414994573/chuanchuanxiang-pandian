@@ -88,6 +88,9 @@ const scenarios=[
      await page.goto('https://ccx.invalid/redesign-preview/?test=1&sample=order');
      await page.locator('.order .num').first().click();
      await page.waitForFunction(()=>{
+      // The pad mounts before keyboard-fit applies compact layout on the
+      // next animation frame. Both conditions must hold in the same frame.
+      if(!document.body.classList.contains('compact-keyboard'))return false;
       const top=document.querySelector('.bar').getBoundingClientRect().bottom;
       const pad=document.querySelector('.pad');if(!pad)return false;
       const rows=[...document.querySelectorAll('#rows .order')].filter(row=>{
