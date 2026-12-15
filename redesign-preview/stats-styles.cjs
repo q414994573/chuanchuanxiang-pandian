@@ -61,16 +61,19 @@ main{padding-top:10px;padding-bottom:calc(36px + env(safe-area-inset-bottom))}
 .find input{padding:0 44px 0 38px;color:var(--ink,#1c1917);appearance:none}
 .find input::-webkit-search-cancel-button{display:none}
 .find button{position:absolute;right:0;top:0;border:none;background:transparent;width:44px;color:var(--muted,#534e48)}
-.filters{margin:8px 0}.filters .filter{gap:5px;color:var(--red,#bb1827);flex:.75;font-weight:800}
+.filters{display:grid;grid-template-columns:1fr 1fr .85fr;margin:8px 0}
+.filters .filter{gap:4px;font-size:15px;font-weight:650}
+.filter-count{display:inline-grid;place-items:center;flex:none;min-width:19px;height:19px;padding:0 4px;border-radius:10px;background:var(--red,#bb1827);color:white;font-size:12px;font-weight:750;line-height:1}
 .categories,.filters select{font-size:15px;font-weight:650}
-.categories .icon{width:16px;color:var(--muted,#534e48)}
+.categories .icon{width:16px}
 .filters select{padding-inline:8px 24px;text-align:center}.filter svg{flex:none;width:17px}
-#status:has(option:checked:not([value=""])){border-color:var(--red,#bb1827);color:var(--red,#bb1827)}
+#status:has(option:checked:not([value=""])){background-color:var(--tint);border-color:var(--red,#bb1827);color:var(--red,#bb1827)}
 .tagbox{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0}
 .tagbox button{background:var(--tint);border:0;color:var(--red,#bb1827);font-size:14px;min-height:44px}
 .tagbox .icon{width:16px;height:16px}
 .results{gap:0;justify-content:flex-start}.results .plain,.results b{flex:none;white-space:nowrap}.results b{font-size:16px}
 .results .plain{padding:4px 6px;font-size:15px;margin-left:auto}
+.results .plain:disabled{color:#a09994;opacity:1}
 .results #sort{width:auto;max-width:53%;font-size:15px;margin-left:5px;font-weight:650}
 #rows{margin-top:8px}.items{padding:0}
 .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,37%) 16px;gap:5px;width:100%;padding:13px 9px 13px 13px;align-items:center;text-align:left;border:0;border-radius:0;font-weight:400;overflow-wrap:anywhere}
@@ -101,7 +104,7 @@ main{padding-top:10px;padding-bottom:calc(36px + env(safe-area-inset-bottom))}
 .alert{color:var(--red,#bb1827);padding:5px 0}.alert:empty{display:none}
 @media(max-width:375px){
  .control{gap:4px}.periods{padding-inline:5px}.periods #period,.filters select{padding-left:5px;padding-right:20px;background-position:right 4px center}
- .filters .filter{gap:3px}.control button,.control select,.periods #period,.categories{font-size:14px}
+ .filters .filter{gap:3px;font-size:14px}.control button,.control select,.periods #period,.categories{font-size:14px}
  .range-card .periodbar{font-size:14px;padding-inline:1px}
  .summary{padding-inline:8px 0;font-size:13px}.summary small{font-size:12px;line-height:1.3;text-align:center}.summary small span{display:block}.summary small span:after{content:none}.summary b{font-size:17px}
  .subhead{font-size:14px}.detail-heading .periodbar{font-size:13px}.row .freq{max-width:34%}
@@ -110,7 +113,7 @@ main{padding-top:10px;padding-bottom:calc(36px + env(safe-area-inset-bottom))}
 }
 @media(max-width:340px){
  h1{font-size:18px}.detail-heading .periodbar{font-size:12px}.nav button{font-size:15px}.anchor{gap:3px}.anchor .icon{display:none}
- .filters .filter svg{display:none}.summary small{line-height:1.3;text-align:center}
+ .filters .filter{gap:2px}.filters .filter svg{width:15px}.summary small{line-height:1.3;text-align:center}
  .summary b{font-size:16px}.periods #period{flex:1.8}
  .subhead .info{width:38px;min-width:38px}.periods .plain{flex:.9}
 }

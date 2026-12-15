@@ -79,6 +79,21 @@ async function exercise(browser,width){
   const ready=()=>el('.summary').waitFor();
   const noOverflow=async label=>assert(await dialog.evaluate(x=>x.scrollWidth<=x.clientWidth+1),width+'px '+label+' overflows');
   const nameContains=name=>rows.filter({hasText:name});
+  const checkFilters=async(count,reset=count>0)=>{
+   const state=await go('filters').evaluate(button=>{
+    const root=button.getRootNode();
+    const paint=el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor];
+    const clear=root.querySelector('[data-go=reset]');
+    return {pressed:button.getAttribute('aria-pressed'),colors:paint(button),
+     badge:button.querySelector('.filter-count')?.textContent||'',
+     tags:root.querySelectorAll('[data-remove]').length,reset:!clear.disabled,
+     resetColor:paint(clear)[0],fits:button.scrollWidth<=button.clientWidth+1};
+   });
+   assert.deepEqual(state,{pressed:String(count>0),
+    colors:count?['rgb(187, 24, 39)','rgb(253, 236, 239)']:['rgb(28, 25, 23)','rgb(255, 255, 255)'],
+    badge:count>1?String(count):'',tags:count,reset,
+    resetColor:reset?'rgb(187, 24, 39)':'rgb(160, 153, 148)',fits:true});
+  };
   const choosePeriod=async value=>{await el('select#period').selectOption(value);await ready();};
   await ready();
   assert.equal(await el('.brand').innerText(),'川川香');
@@ -90,7 +105,53 @@ async function exercise(browser,width){
   await go('now').tap();
   await ready();
   await noOverflow('catalog');
+  await checkFilters(0);
+  await search.fill('粉条');
+  await checkFilters(0,true);
+  await go('clearSearch').tap();
+  await checkFilters(0);
+  await el('#sort').selectOption('catalog');
+  await checkFilters(0,true);
+  await go('reset').tap();
+  await checkFilters(0);
+  await go('filters').tap();
+  await el('[name=daysMax]').fill('0');
+  await checkFilters(0); // A sheet draft cannot change applied indicators.
+  await go('apply').tap();
+  await checkFilters(1);
+  assert.equal(await rows.count(),2);
+  await go('filters').tap();
+  await go('clear').tap();
+  await go('cancel').tap();
+  await checkFilters(1);
+  assert.equal(await rows.count(),2);
+  await go('filters').tap();
+  await go('clear').tap();
+  await go('apply').tap();
+  await checkFilters(0);
+  assert.equal(await rows.count(),4);
+  await go('cats').tap();
+  await el('[name=cats][value=cn]').check();
+  await go('apply').tap();
+  await checkFilters(1);
+  assert.equal(await go('cats').getAttribute('aria-pressed'),'true');
+  await el('[data-remove=cats]').tap();
+  await checkFilters(0);
+  assert.equal(await go('cats').getAttribute('aria-pressed'),'false');
+  // No finalized order on this weekday. Search and reset must still work.
+  await go('filters').tap();
+  await el('[name=weekdays][value="6"]').check();
+  await go('apply').tap();
+  await checkFilters(1);
+  assert.equal(await rows.count(),0);
+  await search.fill('生菜');
+  await el('[data-remove=weekdays]').tap();
+  await checkFilters(0,true);
+  await go('reset').tap();
+  await checkFilters(0);
   await el('select#status').selectOption('outside');
+  await checkFilters(0,true);
+  assert.equal(await el('#status').evaluate(x=>getComputedStyle(x).backgroundColor),'rgb(253, 236, 239)');
   assert.match(await rows.innerText(),/模拟饮料/);
   await el('select#status').selectOption('zero');
   assert.match(await rows.innerText(),/辣椒段/);
@@ -108,6 +169,7 @@ async function exercise(browser,width){
   await el('input[name=rateMax]').fill('50');
   await go('apply').tap();
   assert.match(await el('#shade [role=alert]').innerText(),/最小值/);
+  await checkFilters(0,true);
   await el('input[name=rateMax]').fill('70');
   await el('#shade [data-help]').first().tap();
   await go('dismiss').tap();
@@ -115,6 +177,7 @@ async function exercise(browser,width){
   await go('apply').tap();
   await ready();
   assert.match(await rows.innerText(),/7\s*包/);
+  await checkFilters(3); // Category, weekday and one two-sided interval.
   await rows.tap();
   await noOverflow('item');
   assert.match(await el('.sd-total').innerText(),/^7\s*包/);
@@ -134,11 +197,33 @@ async function exercise(browser,width){
   assert.equal(await search.inputValue(),'중국당면');
   assert.match(await rows.innerText(),/7\s*包/);
   await el('[data-remove=weekdays]').tap();
+  await checkFilters(2);
   assert.equal(await rows.count(),0,'80% is outside the 60–70% window');
   await el('[data-remove=rate]').tap();
+  await checkFilters(1);
   assert.match(await rows.innerText(),/18\s*包/);
   await go('reset').tap();
   await ready();
+  await checkFilters(0);
+  // Maximum two-digit badge on the narrowest phones.
+  await go('filters').tap();
+  await el('#shade').evaluate(sheet=>{
+   for(const box of sheet.querySelectorAll('input[type=checkbox]'))box.checked=true;
+   for(const select of sheet.querySelectorAll('select'))select.selectedIndex=1;
+   for(const input of sheet.querySelectorAll('input[type=number]'))input.value='0';
+   sheet.querySelector('input').dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await go('apply').tap();
+  await ready();
+  await checkFilters(19);
+  await noOverflow('maximum filter count');
+  await tab('rank').tap();
+  await checkFilters(19);
+  await tab('compare').tap();
+  await checkFilters(19);
+  await go('reset').tap();
+  await checkFilters(0);
+  await tab('products').tap();
   await search.fill('');
   await el('select#period').selectOption('custom');
   await el('#shade [name=from]').fill('2027-04-13');
