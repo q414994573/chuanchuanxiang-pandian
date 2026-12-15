@@ -7,6 +7,14 @@ const {label,filterTrace,firstSigner,ownerOf}=require('./trace-filter.cjs');
 const {textQuantity}=require('../cloud/core.cjs');
 const Time=require('./display-time.cjs');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventStep=8;
+function resultText(value){
+ const text=String(value??'');
+ return text.startsWith('待定')&&text.length>2?'待定（原为'+text.slice(2)+'）':text||'未记录';
+}
+function itemName(p){
+ return [p.name,p.alias].find(n=>/[一-龥]/.test(n))||p.name;
+}
 function unpack(o){
  const d=JSON.parse(o.snapshot||o.body);
  if(o.quantities)for(const p of d.catalog){
@@ -19,22 +27,25 @@ function unpack(o){
  }
  return d;
 }
-module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=false,opened=null,subscribe,canRestore=()=>false,restore}){
+module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=false,aliasesOf,archived=false,opened=null,subscribe,canRestore=()=>false,restore}){
  // Reuse the app's device preferences and gesture guard. Never play on a redraw.
  if(trigger)feedback?.(trigger);
  const modal=document.createElement('dialog');
  modal.className='ccx-trace';modal.setAttribute('aria-label','盘货轨迹');
  modal.innerHTML=`<header><button data-tr="back">‹ 返回</button><b>盘货轨迹</b><button data-tr="latest">当前单</button></header>
  <main><section class="tr-filter"><div><input aria-label="订单日期" type="date"><select aria-label="选择盘货"></select></div>
+ <p class="tr-kicker" id="tr-which" hidden></p>
  <div class="tr-fields"><input type="search" placeholder="搜商品名或别名，如 大葱" aria-label="搜索商品">
- <div><select aria-label="操作人"></select><select aria-label="订货状态"><option>全部状态</option><option>已订</option><option>不订</option><option>待定</option><option>未盘</option><option>有变动</option></select></div></div>
+ <p id="tr-scope"></p><div><select aria-label="操作人" aria-describedby="tr-scope"></select><select aria-label="订货状态" aria-describedby="tr-scope"><option>全部状态</option><option>已订</option><option>不订</option><option>待定</option><option>未盘</option><option>有变动</option></select></div></div>
  <nav>${['商品','时间轴','交接记录','核查清单','订单版本'].map((x,i)=>`<button data-tr="tab" data-i="${i}">${x}</button>`).join('')}</nav><div class="tr-categories" role="group" aria-label="商品分类" hidden></div></section>
  <article aria-live="polite"></article></main>`;
  const $=s=>modal.querySelector(s),[date,search]=modal.querySelectorAll('input'),[picker,person,status]=modal.querySelectorAll('select'),out=$('article');
  let retryLatest=false,docs=[],d,tab=0,expanded='',request=0,historyId='',cursor,rows,scroll=0;
  const orders=new WeakMap(),signers=new Map(),checking=new Set();
  const bar=$('.tr-categories');
- let category='';
+ let category='',shownCount=eventStep;
+ // Keep the date picker and cross-order product history in the current environment.
+ const inMode=o=>typeof o?.id==='string'&&o.id.startsWith('test-')===test;
  const pages=new Map(),views=new WeakMap(),pending=new WeakSet(),failed=new WeakSet();
  const visible=()=>views.get(d)||d;
  function readPage(key){
@@ -108,11 +119,16 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
    versions=list;versionId=meta.id;
    const signer=firstSigner(list);if(signer)signers.set(meta.id,signer);
    const labeled=list.map((v,i)=>{
-    const prev=list[i+1],final=v.orderStage==='finalized';
-    const action=final?(prev?.orderStage==='finalized'?'定稿后修改':v.revision===1?'首次定稿':prev?'确认定稿':'已定稿'):prev?.orderStage==='finalized'?'重新修改':'保存订单';
-    return {...v,updatedByName:(v.updatedByName||'授权用户')+' · '+action};
+    const before=list[i+1],final=v.orderStage==='finalized';
+    const prev=Number.isSafeInteger(v.revision)&&before?.revision===v.revision-1&&
+     (!v.id||!before.id||v.id===before.id)?before:null;
+    let action=final?'已定稿':'未定稿';
+    if(final&&v.revision===1)action='首次定稿';
+    else if(prev?.orderStage==='finalized')action=final?'定稿后修改':'重新盘货';
+    else if(prev?.orderStage==='pending')action=final?'确认定稿':'保存订单';
+    return {...v,updatedByName:(v.updatedByName||'提交人未记录')+' · '+action};
    });
-   out.innerHTML='<p>共 '+list.length+' 个版本 · 最新在前 · 韩国时间 · '+stamp()+'</p>'+Time.historyHtml(d.catalog,labeled,canRestore(versionId)).replaceAll('data-cloud="restore"','data-tr="restore"');
+   out.innerHTML='<p>已读取 '+list.length+' 个版本 · 最新在前 · 韩国时间 · '+stamp()+'</p>'+Time.historyHtml(d.catalog,labeled,canRestore(versionId)).replaceAll('data-cloud="restore"','data-tr="restore"');
   }catch{
    if(token===request&&tab===4&&orderMeta()?.id===meta.id)out.innerHTML='<p>暂时读不到订单版本，请检查网络。</p><button data-tr="versions">重试</button>';
   }
@@ -140,19 +156,46 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
   person.value=previous;
  }
  function select(){
-  d=docs[picker.selectedIndex];expanded='';category='';$('main').scrollTop=0;search.value='';status.selectedIndex=0;
+  d=docs[picker.selectedIndex];expanded='';shownCount=eventStep;category='';$('main').scrollTop=0;search.value='';status.selectedIndex=0;
   people();
   draw();
  }
+ function pickTitle(x,i){
+  const state=x.status==='reviewed'?'已定稿':archived&&x===record?.draft?'已保留草稿':'盘货中';
+  if(docs.length<2)return state;
+  const meta=orders.get(x)||(x===record?.draft?record:null);
+  const time=Time.minute(meta?.createdAt,x.date);
+  const tag=time?time+' 创建':x===record?.draft&&!archived?'当前单':'尾号 '+String(meta?.id||x.id).slice(-6);
+  return state+' · 第'+(i+1)+'单 · '+tag;
+ }
  function set(list){
-  docs=list;picker.innerHTML=list.map((x,i)=>option((x.status==='reviewed'?'已定稿':archived&&x===record?.draft?'已保留草稿':'盘货中')+(list.length>1?' · 第'+(i+1)+'单':''),i)).join('');
+  docs=list;picker.innerHTML=list.map((x,i)=>option(pickTitle(x,i),i)).join('');
   select();
+ }
+ function operation(e,latest=false){
+  const mark=latest?'<em>最新</em>':'';
+  const delta=e.id?'<div class="tr-delta">'+esc(resultText(e.a))+' → <b>'+esc(resultText(e.b))+'</b>'+mark+'</div>':'';
+  return '<div class="tr-event"><div class="tr-meta"><time>'+esc(time(e.t))+'</time> '+esc(e.n||'操作人未记录')+' · '+esc(e.k)+'</div>'+delta+'</div>';
+ }
+ function details(p,list){
+  const name=esc(itemName(p)),start=Math.max(0,list.length-shownCount);
+  const earlier=start?'<button data-tr="earlier">查看更早的 '+Math.min(eventStep,start)+' 条操作</button>':'';
+  const items=list.slice(start).map((e,i)=>'<li>'+operation(e,i+start===list.length-1)+'</li>').join('');
+  return '<div class="tr-details" id="tr-detail">'+earlier+
+   (items?'<ol aria-label="'+name+'的本单操作，按保存顺序排列">'+items+'</ol>':'<p>没有已保存的逐项记录</p>')+
+   '<button data-tr="history" data-id="'+esc(p.id)+'">查看'+name+'的历次定稿单 <span aria-hidden="true">›</span></button></div>';
  }
  function draw(){
   if(historyId)return;
   modal.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
   $('.tr-fields').hidden=tab===4;
   status.disabled=tab===2;
+  const which=$('#tr-which');
+  which.hidden=!d||docs.length<2;
+  if(!which.hidden)which.textContent=pickTitle(d,picker.selectedIndex);
+  const changed=status.value==='有变动';
+  $('#tr-scope').textContent=tab===2?'交接双方 · 整单未完成项':
+   tab===1?'当时操作人 · '+(changed?'当次有变动':'操作后的状态'):'最后操作人 · '+(changed?'本单曾有变动':'当前状态');
   if(!d||tab===4)drawCategories([]);
   if(!d){if(!picker.options.length&&out.querySelector('[data-tr=retry]'))return;out.textContent='这一天没有可查看的盘货记录';return;}
   if(tab===4)return showVersions();
@@ -166,32 +209,37 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
    return;
   }
   const {categories,selected,rows:filtered,timeline,names,total,final}=filterTrace(visible(),Core,{
-   tab,category,query:search.value,user:person.value,userName:person.selectedOptions[0]?.text,
+   tab,category,aliasesOf,query:search.value,user:person.value,userName:person.selectedOptions[0]?.text,
    status:status.selectedIndex>0?status.value:''
   });
   drawCategories(categories,selected);
-  const event=e=>`<div class="tr-event"><b>${esc(e.n)} · ${esc(e.k)}</b><small>${esc(time(e.t))}</small>${e.id?`<p>${esc(e.a)} → ${esc(e.b)}</p>`:''}</div>`;
-  const hand=e=>`<section><b>${esc(e.from)} → ${esc(e.n)}</b><small>${esc(time(e.t))}</small><p>首次操作前还剩 ${e.left.length} 项（整单，含待定）</p>${e.left.map(id=>esc(names.get(id)||id)).join('、')}</section>`;
+  const hand=e=>`<section><div class="tr-kicker">整单交接 · ${esc(time(e.t))}</div><b>${esc(e.from)} → ${esc(e.n)}</b><p>接手前还剩 ${e.left.length} 项（整单，含待定）</p>${e.left.map(id=>esc(names.get(id)||id)).join('、')}</section>`;
   const signer=d.status!=='reviewed'?(archived&&d===record?.draft?'已保留草稿':'盘货中'):
-   final?.n?'定稿人 '+esc(final.n)+' '+esc(time(final.t)):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
+   final?.n?'最近整单定稿人 '+esc(final.n)+' '+esc(time(final.t)):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
   const count=tab===2?'交接 '+timeline.length+' 次':tab===1?'当时操作 · '+filtered.length+' 样 · '+timeline.filter(e=>e.id).length+' 条商品记录':(person.value?'最后操作 · ':'')+'匹配 '+filtered.length+' 样';
   const missingTrail=Period.legacy(d.date)&&!events(visible()).some(e=>e.id);
-  const summary=(missingTrail?'<p class="trace-note">这份旧单没有保存逐项盘货轨迹。已保存的定稿和改单记录可在「订单版本」查看。</p>':'')+`<p>${count} · 整单 ${total} 样 · ${signer} · 韩国时间 · ${stamp()}</p>${Period.legacy(d.date)?'<p>旧单存档 · 不纳入正式统计</p>':''}${visible().trace?.partial?'<p>部分早期记录未保留</p>':''}`;
+  const summary=(missingTrail?'<p class="trace-note">这份旧单没有保存逐项盘货轨迹。已保存的定稿和改单记录可在「订单版本」查看。</p>':'')+
+   `<p>${count} · 整单 ${total} 样<br>${signer}<br>韩国时间 · ${stamp()}${tab===1?' · 最新在前':''}</p>${Period.legacy(d.date)?'<p>旧单存档 · 不纳入正式统计</p>':''}${visible().trace?.partial?'<p>部分早期记录未保留</p>':''}`;
   let html='';
   if(tab===1||tab===2){
-   html=timeline.map(e=>e.left?hand(e):`<section>${esc(names.get(e.id))}${event(e)}</section>`).join('');
+   html=timeline.map(e=>e.left?hand(e):`<section>${e.id?'<strong>'+esc(names.get(e.id))+'</strong>':'<div class="tr-kicker">整单操作</div>'}${operation(e)}</section>`).join('');
   }else for(const {p,list,value:v,flags,current,owner:last} of filtered){
+   const open=expanded===p.id;
    const shown=current==='未盘'&&v!=='未盘'?'未盘 · 待核对':current==='待定'?'待定':v;
-   html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${expanded===p.id}"><strong>${esc(label(p))}</strong><b>${esc(shown)}</b>${missingTrail?'':`<span>${last?esc(last.n)+' · '+esc(last.k)+' · '+esc(time(last.t)):'操作人未记录'}</span><small>${list.length} 条 ${expanded===p.id?'⌃':'⌄'}</small>`}</button>
-    ${tab===3?'<p>'+flags.join(' · ')+'</p>':''}
-    ${expanded===p.id?(list.map(event).join('')||'<p>没有已保存的逐项记录</p>')+`<button data-tr="history" data-id="${esc(p.id)}">商品历史 ›</button>`:''}</section>`;
+   const brief=last?[last.n||'操作人未记录',last.k,time(last.t)].join(' · '):missingTrail?'旧单 · 无逐项记录':current==='未盘'&&!list.length?'尚未盘点':'操作人未记录';
+   const summaryText=open?itemName(p)+' · 本单'+(visible().trace?.partial?'已保留':'全部')+' '+list.length+' 条操作':brief;
+   html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${open}" ${open?'aria-controls="tr-detail"':''}>
+    <strong>${esc(label(p))}</strong><b>${esc(shown)}</b>
+    <span>${esc(summaryText)}</span><small>${open?'收起':list.length?list.length+' 条':'展开'} <i aria-hidden="true"></i></small></button>
+    ${tab===3?'<p class="tr-flags">核查 · '+flags.join(' · ')+'</p>':''}
+    ${open?details(p,list):''}</section>`;
   }
   out.innerHTML=summary+(html||(missingTrail?'':'<p>没有符合条件的记录</p>'))+'<p>只显示已保存的操作。换人操作按保存顺序判断。</p>';
  }
  async function load(latest){
   // The date input still shows the previous order while current is offline.
   retryLatest=latest;
-  const token=++request;d=null;drawCategories([]);picker.innerHTML='';out.textContent='读取中…';
+  const token=++request;d=null;drawCategories([]);picker.innerHTML='';$('#tr-which').hidden=true;out.textContent='读取中…';
   try{
    const current=latest&&peerApi?.read?await peerApi.read():record;
    if(token===request&&latest&&!current?.draft){out.textContent='';set([]);return;}
@@ -199,21 +247,23 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
    if(latest&&current?.draft){archived=false;record=current;date.value=current.draft.date;set([current.draft]);return;}
    const data=await api.onDate(date.value);
    if(token!==request)return;
-   const list=data.map(fromOrder);
-   if(record?.draft?.date===date.value)set([record.draft,...list.filter(x=>x.id!==record.draft.id)]);
+   const list=data.filter(inMode).map(fromOrder);
+   if(record?.draft?.date===date.value&&(!record.orderId||inMode({id:record.orderId})))set([record.draft,...list.filter(x=>x.id!==record.draft.id)]);
    else set(list);
   }catch{if(token===request)out.innerHTML='<p>暂时读不到盘货，请检查网络。</p><button data-tr="retry">重试</button>';}
  }
  async function history(id,more=false){
   if(!more){scroll=$('main').scrollTop;cursor=null;rows=new Map();historyId=id;$('.tr-filter').hidden=true;$('main').scrollTop=0;}
   const token=++request;
-  const title=`<section><b>${esc(label(d.catalog.find(p=>p.id===id)))}</b><p>商品历史 · 已定稿订单</p></section>`;
-  out.innerHTML=title+'读取中…';
+  const title=`<section><b>${esc(label(d.catalog.find(p=>p.id===id)))}</b><p>商品历史 · 已定稿订单 · 韩国时间</p></section>`;
+  const existing=title+[...rows.values()].join('');
+  out.innerHTML=existing+'读取中…';
   try{
    const page=await api.listPage(cursor);
    if(token!==request)return;
+   const pageRows=new Map();
    for(const o of page.records){
-    if(o.orderStage!=='finalized')continue;
+    if(!inMode(o)||o.orderStage!=='finalized')continue;
     const raw=unpack(o);
     if(Period.official(d.date)&&!Period.official(o.date||raw.date))continue;
     const x=await expand(raw,readPage);
@@ -222,11 +272,15 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
     if(!p||!Core.inScope(x,p))continue;
     const v=state(x,id),last=ownerOf(x,id,events(x).filter(e=>e.id===id),v);
     const day=o.date||x.date;
-    rows.set(o.id,`<section><b>${esc(day)} · ${esc(v)}</b><p>整单 · ${esc(Time.update({...o,date:day}))}</p><p>最后操作 · ${last?esc(last.n)+' · '+esc(Time.show(last.t,day)):'未记录'}</p></section>`);
+    const version=Number.isSafeInteger(o.revision)?' · 第 '+o.revision+' 版':'';
+    pageRows.set(o.id,`<section><b>${esc(day)} · ${esc(resultText(v))}</b><p>单号 …${esc(o.id.slice(-6))}${version}</p><p>整单 · ${esc(Time.update({...o,date:day}))}</p><p>最后操作 · ${last?esc(last.n)+' · '+esc(Time.show(last.t,day)):'未记录'}</p></section>`);
    }
+   for(const [key,html] of pageRows)rows.set(key,html);
    cursor=page.cursor;
-   out.innerHTML=title+([...rows.values()].join('')||'暂无记录')+(page.hasMore?'<button data-tr="more">加载更早订单</button>':'');
-  }catch{if(token===request)out.innerHTML=title+'读取失败 <button data-tr="more">重试</button>';}
+   const empty=!pageRows.size&&page.hasMore?'<p>本页未找到该商品，可继续查看更早订单。</p>':
+    !rows.size?'<p>暂无该商品的定稿记录</p>':'';
+   out.innerHTML=title+[...rows.values()].join('')+empty+(page.hasMore?'<button data-tr="more">加载更早订单</button>':'');
+  }catch{if(token===request)out.innerHTML=existing+'读取失败 <button data-tr="more">重试</button>';}
  }
  function back(){
   if(!historyId){modal.close();return;}
@@ -255,7 +309,21 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
    try{restore(versionId,v);modal.close();}catch(err){out.textContent=Sheet.message(err);}
    return;
   }
-  if(tr==='item')expanded=expanded===id?'':id;
+  if(tr==='item'||tr==='earlier'){
+   const y=b.getBoundingClientRect().top;
+   if(tr==='item'){expanded=expanded===id?'':id;shownCount=eventStep;}
+   else shownCount+=eventStep;
+   draw();
+   const active=$('.tr-row[aria-expanded=true]');
+   const target=tr==='earlier'?($('[data-tr=earlier]')||active):Array.from(out.querySelectorAll('.tr-row')).find(row=>row.dataset.id===id);
+   // Rebuilding replaces the button. Anchor it so another card collapsing above cannot shift the tap target.
+   if(target){
+    target.focus({preventScroll:true});
+    $('main').scrollTop+=target.getBoundingClientRect().top-y;
+    if(tr==='item'&&expanded&&target.getBoundingClientRect().bottom>innerHeight-150)target.scrollIntoView({block:'start'});
+   }
+   return;
+  }
   if(tr==='cat'){category=b.dataset.cat;expanded='';$('main').scrollTop=0;}
   if(tr==='tab'){tab=Number(i);expanded='';$('main').scrollTop=0;}
   draw();
@@ -283,7 +351,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,archived=
   if(!(next.revision>record.revision))return;
   const versionsChanged=next.stage==='finalized'||next.stage!==record.stage;
   docs[picker.selectedIndex]=d=next.draft;record=next;
-  picker.selectedOptions[0].textContent=(d.status==='reviewed'?'已定稿':'盘货中')+(docs.length>1?' · 第'+(picker.selectedIndex+1)+'单':'');
+  picker.selectedOptions[0].textContent=pickTitle(d,picker.selectedIndex);
   people(person.value);
   if(!historyId&&(tab!==4||versionsChanged))draw();
  });

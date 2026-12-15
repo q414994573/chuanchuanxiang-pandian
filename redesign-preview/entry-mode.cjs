@@ -11,4 +11,4 @@ function legacyDrafts(storage,source){
  }
  return rows.sort((a,b)=>String(b.draft.savedAt||'').localeCompare(String(a.draft.savedAt||'')));
 }
-module.exports={stats:require('./order-stats.cjs'),more:require('./more-page.cjs'),labels:require('./product-labels.cjs'),review:require('./quantity-review.cjs'),sheet:require('./action-sheet.cjs'),history:require('./order-history.cjs'),input:require('./order-entry.cjs'),settings,orders,legacyDrafts,storageCleanup:require('./storage-cleanup.cjs')};
+module.exports={edits:require('./product-edits-view.cjs'),stats:require('./order-stats.cjs'),more:require('./more-page.cjs'),labels:require('./product-labels.cjs'),review:require('./quantity-review.cjs'),sheet:require('./action-sheet.cjs'),history:require('./order-history.cjs'),input:require('./order-entry.cjs'),settings,orders,legacyDrafts,storageCleanup:require('./storage-cleanup.cjs')};

@@ -1893,39 +1893,10 @@ async function shareOrCopy(text,recheck){
  recheck?.();await copyOnly(text,recheck);
 }
 function confirmedProductEdits(products){
- const edits=new Map();
- if(order?.orderStage!=='finalized'||history[0]?.revision!==order.revision||
-    history[0]?.mutationId!==order.mutationId)return edits;
- let previous=null,lastRevision=0;
- for(let i=history.length-1;i>=0;i--){
-  const saved=history[i];
-  if(saved.revision!==lastRevision+1)previous=null;
-  lastRevision=saved.revision;
-  if(saved.orderStage!=='finalized')continue;
-  if(previous){
-   for(const c of C.changes(products,previous.quantities,saved.quantities,saved.units,previous.units)){
-    if(!Number.isSafeInteger(c.before)||!Number.isSafeInteger(c.after))continue;
-    const unitOnly=!c.before&&!c.after;
-    const before=unitOnly?(c.beforeUnit||'未选'):amountLabel(c.before,c.beforeUnit);
-    const after=unitOnly?(c.unit||'未选'):amountLabel(c.after,c.unit);
-    const label=(unitOnly?'单位 ':'')+before+' → '+after;
-    if(!edits.has(c.id))edits.set(c.id,[]);
-    const actor=(saved.updatedByName||'店员')+(previous.revision+1===saved.revision?'':'重新定稿');
-    edits.get(c.id).push({actor,at:saved.updatedAt,label,revision:saved.revision});
-   }
-  }
-  previous=saved;
- }
- return edits;
+ return Entry.edits.confirmedProductEdits(order,history,products);
 }
 function productEditHtml(p,entries){
- if(!entries?.length)return '';
- const last=entries.at(-1);
- const lines=entries.slice().reverse().map(entry=>{
-  const when=Time.show(entry.at);
-  return '<li>第 '+entry.revision+' 版 '+E(when)+'<br>'+E(entry.actor+' · '+entry.label)+'</li>';
- }).join('');
- return '<details class="product-edits"><summary aria-label="'+E(p.name+' 修改记录，'+last.actor+' · '+last.label)+'">'+E(last.actor+' · '+last.label)+'</summary><ol aria-label="已保存的修改，韩国时间">'+lines+'</ol></details>';
+ return Entry.edits.productEditHtml(p,entries,order?.date);
 }
 function rowsOf(cat,edits=new Map()){
  const changes=new Map(bossChanges().map(c=>[c.id,c]));
@@ -2305,7 +2276,7 @@ function render(){
 function orderStageLabel(){return order?.orderStage!=='finalized'?'未定稿':amendLocked()?'已确认 · 修改尚未保存':shopLive()?'已定稿':'已定稿 · 可复制或分享';}
 function currentStageText(){
  const shown=shopLive()&&peerLatest&&(order?order.id===peerLatest.orderId&&order.mutationId===peerLatest.mutationId:draft?.id===peerLatest.localId);
- if(order)return sample?'样例 · 不会写入云端':`${shown?'':E(recordDate(order))+' · '}${orderStageLabel()} · ${E(order.updatedByName||'')} · 第 ${order.revision} 版`;
+ if(order)return sample?'样例 · 不会写入云端':`${shown?'':E(recordDate(order))+' · '}${orderStageLabel()} · 第 ${order.revision} 版 · ${order.updatedByName?E(order.updatedByName)+'提交':'提交人未记录'}`;
  return draft?`${shown?'':E(draftDate(draft))+' · '}${draft.status==='reviewed'?'已复核 · 尚未打开对应云端订单':(peerEnabled?(peerApi&&peerViewing&&peerBase?.localId===draft.id&&cloudReady&&!cloudConflict&&!localSaveFailed&&!localConflict&&!peerConflict&&cloudPhase!=='failed'&&!(typeof navigator!=='undefined'&&navigator.onLine===false)?'共同盘货中':'本机盘货 · 尚未确认同步'):'盘货中 · 提交后老板娘才能查看')}`:'';
 }
 function pinnedStatusHtml(head=currentStageText()){
@@ -2462,7 +2433,7 @@ function blockHtml(cat){
   const picking=editId===p.id&&editField==='qty'&&!dead;
   const unit=E((order?order.units[p.id]:draft?.items[p.id]?.unit||p.unit)||'');
   const editor=canAmend()?amendmentEditor(p):order?.orderStage==='finalized'?`<span class="num">${finalQuantityHtml(finalQuantityDisplay(p))}</span>`:historicalShopOrder()?`<span class="num">${E(shown)}${unit}</span>`:dead?`<button class="ghost" type="button" data-act="restore" data-id="${E(p.id)}">恢复</button>`:(picking&&textMode?`<input class="plain on" value="${E(shown)}" enterkeyhint="done" maxlength="40" autocomplete="off" autocapitalize="off">`:`<button class="num${picking?' on':''}" type="button" data-act="edit" data-id="${E(p.id)}">${picking?keypadValueHtml(shown,true,'order',p.id,'qty')+unit:`${E(shown)}${unit}`}</button>`);
-  return `<div class="order ${Flow.stripe(i)} ${c?'yellow':''} ${dead?'dead':''} ${editId===p.id?'on':''}" data-id="${E(p.id)}"><div>${spokenNameHtml(p)} ${tags}<div class="muted">${E(detailLine(p,c&&!edits.has(p.id)?changeNote(c):''))}</div></div>${productEditHtml(p,edits.get(p.id))}<div>${editor}${canAmend()||order?.orderStage==='finalized'&&order.quantities[p.id]===0?'':unitPicker(p,'qty')}</div></div>`;
+  return `<div class="order ${Flow.stripe(i)} ${c?'yellow':''} ${dead?'dead':''} ${editId===p.id?'on':''}" data-id="${E(p.id)}"><div>${spokenNameHtml(p)} ${tags}<div class="muted">${E(detailLine(p,c&&!edits.has(p.id)?changeNote(c):''))}</div></div><div>${editor}${canAmend()||order?.orderStage==='finalized'&&order.quantities[p.id]===0?'':unitPicker(p,'qty')}</div>${productEditHtml(p,edits.get(p.id))}</div>`;
  };
  const body=[...active,...gray].map(row).join('');
  const empty=yellowOnly&&changes.size?'这一块没有她改的。':'本分类暂无订货商品。';
@@ -2973,7 +2944,7 @@ document.body.addEventListener('click',async e=>{
  if((act==='trace-open'||act==='trace-archive')&&user&&member&&peerEnabled&&!sample){
   const opened=order,epoch=sessionEpoch;
   const canRestore=id=>!!(opened&&opened===order&&order.id===id&&epoch===sessionEpoch&&canCount()&&!sample&&!historicalShopOrder()&&order.orderStage!=='finalized'&&!orderFlight&&!orderStageWriting);
-  Shared.trace.open({api,peerApi,subscribe:subscribeTrace,trigger:e,feedback:interactionFeedback.play,opened:act==='trace-open'?opened:null,canRestore,restore:(id,v)=>{
+  Shared.trace.open({api,peerApi,test:MODE.test,subscribe:subscribeTrace,trigger:e,feedback:interactionFeedback.play,opened:act==='trace-open'?opened:null,canRestore,restore:(id,v)=>{
    if(!canRestore(id))throw Error('订单状态已变化，请重新打开订单。');
    restoreVersion(v);
   },record:act==='trace-archive'?peerArchiveDetail:peerLatest||peerBase,Core:Core(),archived:act==='trace-archive'});return;

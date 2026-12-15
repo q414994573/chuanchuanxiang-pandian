@@ -12,6 +12,13 @@ for(const file of ['../count-core.js','../redesign-preview/preview.bundle.js']){
  html=html.replace(tag,'<script defer src="'+ref+'" integrity="'+integrity+'"></script>');
  if(file.endsWith('bundle.js'))html=html.replace(/<link rel="preload" as="script"[^>]+>/,'<link rel="preload" as="script" href="'+ref+'" integrity="'+integrity+'">');
 }
+// A new layout and its JS must travel together, including the first load
+// before the service worker controls the page.
+const sheet='../redesign-preview/preview.css';
+const styles=fs.readFileSync('ordering/'+sheet);
+const ref=/href="\.\.\/redesign-preview\/preview\.css\?v=[^"]+"/;
+if(!styles.length||!ref.test(html))throw Error('Check stylesheet reference');
+html=html.replace(ref,'href="'+sheet+'?v='+hash(styles).slice(0,16)+'"');
 fs.writeFileSync(entry,html);
 const files=['index.html','./assets/emblem-small.png','./assets/overlay-relief-aligned.png','./firebase-config.json','../current-order.json','../redesign-preview/aliases.json',...Array.from(html.matchAll(/(?:src|href)="((?:\.\.?\/)[^"]+\.(?:js|css)(?:\?[^"]+)?)"/g),m=>m[1])];
 const digests=Object.fromEntries(files.map(path=>[path,hash(fs.readFileSync('ordering/'+path.split('?')[0]))]));

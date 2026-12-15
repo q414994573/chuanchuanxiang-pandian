@@ -47,7 +47,7 @@ test('local saves, backup, archives, diagnostics and saved item changes use the 
  assert.match(h.run('countSummary86(draft)'),/12-13 00:07 保存/);
  assert.equal(h.run('peerArchivesHtml()').split('21:15 更新').length,3);
  assert.match(h.run('toolsHealth()'),/最近同步 2026-12-13 00:07</);
- assert.match(h.run(`productEditHtml({name:'示例'},[{actor:'测试',label:'改单',at:'${iso}',revision:2}])`),/2026-12-13 00:07<br>/);
+ assert.match(h.run(`productEditHtml({name:'示例'},[{previousRevision:1,before:'不订',after:'1包',actor:'测试',label:'不订 → 1包',at:'${iso}',revision:2}])`),/12-13 00:07<\/time>/);
 });
 test('a late transaction reply cannot erase the server time or take it from a different save',()=>{
  const {h}=client();
@@ -75,4 +75,13 @@ test('version history preserves editors, changes, timestamps and restore control
   assert.doesNotMatch(html,/\d\d:\d\d:\d\d/);
  }
  assert.equal(original.updatedAt,iso);
+});
+
+test('missing revisions cannot be presented as one edit or break restoration of accessible versions',()=>{
+ const v=n=>({revision:n,updatedByName:'甲',quantities:{x:n*1000},units:{x:'包'}});
+ const html=Time.historyHtml([{id:'x',name:'测试'}],[v(4),v(3),v(1)],true);
+ assert.match(html,/3包 → 4包/);
+ assert.match(html,/版本不完整/);
+ assert.doesNotMatch(html,/1包 → 3包/);
+ assert.equal(html.match(/data-cloud="restore"/g).length,3);
 });
