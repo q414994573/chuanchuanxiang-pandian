@@ -29,7 +29,7 @@ function dialog(t,{onDate,read,record=first,archived=false}={}){
  t.after(()=>{if(prev===undefined)delete global.document;else global.document=prev;});
  let notify;
  open({Core,record,archived,api:{onDate,history:async()=>[]},peerApi:{read},subscribe:fn=>{notify=fn;}});
- return {notify,text:()=>out.innerHTML.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),
+ return {notify,stamp:()=>parts['[data-tr-time]']?.textContent,text:()=>out.innerHTML.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),
   selection:()=>parts['#tr-which'].hidden?'':parts['#tr-which'].textContent,
   date:day=>{date.value=day;return date.onchange();},
   pick:index=>{picker.selectedIndex=index;picker.onchange();},
@@ -98,4 +98,12 @@ test('starting a different order keeps the selection and marks it as superseded'
  await view.latest();
  assert.match(view.text(),/7봉/);
  assert.equal(view.selection(),'');
+});
+test('same save accepts a newer server stamp across midnight and ignores older responses',t=>{
+ const view=dialog(t);
+ view.notify({...first,updatedAt:'2026-12-15T15:07:28Z'});
+ assert.equal(view.stamp(),'12-16 00:07 更新');
+ view.notify(first);
+ view.notify({...first,updatedAt:null});
+ assert.equal(view.stamp(),'12-16 00:07 更新');
 });

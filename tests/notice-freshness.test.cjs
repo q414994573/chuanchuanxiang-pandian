@@ -128,3 +128,43 @@ for(const kind of ['switch','reopen','removed'])test('preserve pending edits whe
  assert.equal(h.run("canAmend()"),false);assert.equal(h.run("heldAmendment()"),true);
  await assert.rejects(h.run("supplierExport('drinks')"));assert.equal(copies.length,0);
 });
+for(const stage of ['draft','finalized'])test('old notification from history cannot revive last order when a new '+stage+' already exists',async()=>{
+ const {h,copies}=await open('owner');h.ctx.nextStage=stage;
+ await h.run('openOrder(sun.order.id)');
+ h.run(`remote=C.clone(mon);remote.head.orderId=remote.head.localId=remote.head.draft.id='count-new';
+ remote.head.stage=nextStage;remote.head.draft.status=nextStage==='draft'?'draft':'reviewed';
+ remote.head.revision++;remote.head.mutationId='newer';
+ receive('count-entry-15/approved-15')`);
+ await settle();await settle();
+ assert.equal(h.run("peerLatest.orderId"),'count-new');
+ assert.equal(h.run("order.id"),'count-entry-14');
+ assert.match(h.run('label.textContent'),/另一张/);
+ await assert.rejects(h.run("supplierExport('drinks')"));
+ assert.deepEqual(copies,[]);
+});
+test('from history a notice for the current order opens its verified new version',async()=>{
+ const {h,copies}=await open('editor');await h.run('openOrder(sun.order.id)');
+ h.run("change();receive('count-entry-15/approved-15')");await settle();await settle();
+ assert.equal(h.run('order.revision'),2);assert.equal(h.run('order.id'),'count-entry-15');
+ await h.run("supplierExport('drinks')");assert.match(copies[0],/7박스/);
+});
+for(const [selector,action] of [['#ccx-order-stats','view'],['.ccx-trace','view'],['#ccx-order-stats','sheet'],['#ccx-order-stats','typing'],['.ccx-trace','other']]){
+ test('fullscreen panel on notice '+selector+' '+action,async()=>{
+  const {h}=await open('editor');h.ctx.panelSelector=selector;h.ctx.action=action;
+  h.run(`screen='more';
+  const origQuery=document.querySelector;
+  const pane={open:true,close(){this.open=false},firstElementChild:{shadowRoot:{
+   querySelector:q=>q==='#shade .sheet'&&action==='sheet',
+   activeElement:action==='typing'?{matches:()=>true}:null
+  }}};
+  document.querySelector=s=>s===panelSelector?pane:origQuery(s);
+  change();receive(action==='other'?'count-entry-14/approved-14':'count-entry-15/amend-second')`);
+  await settle();
+  assert.equal(h.run('pane.open'),action!=='view');
+  if(action==='view'){
+   assert.equal(h.run('screen'),'order');
+   assert.equal(h.run('order.revision'),2);
+  }else if(action==='other')assert.match(h.run('label.textContent'),/另一张/);
+  else assert.match(h.run('label.textContent'),/已保留/);
+ });
+}

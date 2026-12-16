@@ -49,7 +49,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
   if(!next?.draft)return;
   if(!live||next.revision>live.revision)live=next;
   else if(next.revision===live.revision&&next.orderId===live.orderId&&
-      next.mutationId===live.mutationId&&next.updatedAt&&!live.updatedAt)
+      next.mutationId===live.mutationId&&Time.millis(next.updatedAt)>(Time.millis(live.updatedAt)??0))
    live={...live,updatedAt:next.updatedAt};
  }
  function needsHead(order){

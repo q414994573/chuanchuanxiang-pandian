@@ -429,9 +429,12 @@ function peerSubscribe(epoch){
  });
 }
 function noticeEditing(){
+ const stats=document.querySelector('#ccx-order-stats')?.firstElementChild?.shadowRoot;
+ const focused=stats?.activeElement||document.activeElement;
  return !!(keypad||textMode||editId||amendmentCell||amendLocked()||orderDirty||peerDirty()||
    cloudConflict||localSaveFailed||orderLocalFailed||orderFlight||peerFlight||orderStageWriting||busy||
-   orderSearchOpen||setup84||preparedExport||(!document.activeElement?.readOnly&&document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]')));
+   orderSearchOpen||setup84||preparedExport||stats?.querySelector('#shade .sheet')||
+   (!focused?.readOnly&&focused?.matches?.('input,textarea,select,[contenteditable="true"]')));
 }
 // An OS tap can reach an already-visible window before the snapshot listener.
 // Loading a historical revision does not prove that the order for export is fresh.
@@ -471,6 +474,12 @@ async function visitLatestNotice(tag,active){
  if(!valid()||peerLatest?.orderId!==id||!peerViewing||order?.id!==id||order.orderStage!=='finalized'||
     order.mutationId!==peerLatest.mutationId||detailNeedsRetry()||wakeGate())return 'retry';
  if(noticeEditing())return 'editing';
+ // Read-only panels cover the whole page on a phone. Close them only when
+ // the verified order is ready and the operator has no unfinished input.
+ for(const selector of ['#ccx-order-stats','.ccx-trace']){
+  const panel=document.querySelector(selector);
+  if(panel?.open)panel.close();
+ }
  screen='order';yellowOnly=false;query='';moduleScroll.order=0;
  if(!categories84().some(([cat])=>cat===orderCat))orderCat=scopeOf()?.[0]||'kr';
  render();window.scrollTo?.(0,0);
@@ -1375,6 +1384,10 @@ function recheckOnReturn(trailing=false,noticeId=null){
     followCurrentEntry();peerViewing=true;peerBase=null;order=null;preparedExport=null;
    }
    if(peerViewing&&!entryOrderId())peerReceive(head,head.stage==='finalized'&&(!order||order.id!==head.orderId||order.mutationId!==head.mutationId||detailNeedsRetry()));
+   // A reader can be looking at history while another phone starts a new
+   // order. Remember the server head even if this notification must leave
+   // the historical selection intact. Never promote the cached former head.
+   else if(shopLive()&&noticeId)peerReceive(head);
   }catch{
    if(req.epoch===sessionEpoch&&req.client===peerApi&&req===wakeRead){wakeFailed=req;wakeNeeded=true;}
   }finally{
