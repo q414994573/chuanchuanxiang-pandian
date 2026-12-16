@@ -25,7 +25,7 @@ test('shared merge rejects competing units, date changes, and catalog or draft r
  a.date='2026-10-23';b.date='2026-10-24';assert.throws(()=>Shared.merge(base,a,b),/同一格/);
  b.catalog.pop();assert.throws(()=>Shared.merge(base,base,b),/目录/);b.id='count-new';assert.throws(()=>Shared.merge(base,base,b),/更换/);
 });
-for(const id of ['kr:43','cn:9'])test('scope expansion while entering '+id+' preserves work and adds fifteen pending rows',()=>{
+for(const id of ['kr:43','cn:9'])test('scope expansion while entering '+id+' preserves work and adds sixteen pending rows',()=>{
  const base=make();base.scope=['kr','cn'];
  const local=structuredClone(base),expanded=structuredClone(base);
  Core.edit(local,id,'quantity','2');
@@ -34,7 +34,7 @@ for(const id of ['kr:43','cn:9'])test('scope expansion while entering '+id+' pre
   assert.ok(Core.validate(next,source));
   assert.equal(next.items[id].quantity,'2');
   const added=next.catalog.filter(p=>Core.inScope(next,p)&&!Core.inScope(base,p));
-  assert.equal(added.length,15);
+  assert.equal(added.length,16);
   assert.ok(added.every(p=>next.items[p.id].decision==='pending'));
  }
 });

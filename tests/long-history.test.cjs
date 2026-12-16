@@ -7,14 +7,14 @@ const Core=load('count-core.js'),T=load('redesign-preview/trace.cjs');
 const {filterTrace}=load('redesign-preview/trace-filter.cjs');
 const cats=['kr','cn','other','drinks'];
 // Derive the expected list by catalog position, independent of the UI helpers.
-const cat=i=>i<53?'kr':i<129?'cn':i<144?'other':'drinks';
+const cat=i=>i<53?'kr':i<129?'cn':i<145?'other':'drinks';
 const users=['甲','乙','丙'],kinds=['未盘','待定','不订','已订'];
-test('independent replay of 149 products across multiple pages, handoffs and 240 filters',async()=>{
+test('independent replay of 150 products across multiple pages, handoffs and 240 filters',async()=>{
  let d=Core.create(load('current-order.json'),'2026-12-13','count-audit-long-ops');
  d.scope=cats;d.deferred={};d.seen={};
  d.items['cn:45'].unit='봉';d.items['other:11'].unit='세트';
  const journal=[],pages=new Map(),rows=d.catalog.map((p,i)=>({id:p.id,cat:cat(i),actions:[],value:'',status:'未盘',user:''}));
- assert.equal(rows.length,149);
+ assert.equal(rows.length,150);
  const states=['不订','已订','待定','未盘','已订','不订','待定'];
  for(let round=0;round<81;round++){
   const user=users[round%3],next=Core.clone(d);
@@ -57,7 +57,7 @@ test('independent replay of 149 products across multiple pages, handoffs and 240
   }
  }
  console.log('PASS',JSON.stringify({cases,items:rows.length,events:journal.length,changesOfUser:80,segments:pages.size+1}));
- assert.equal(cases,240);assert.equal(journal.length,6066);
+ assert.equal(cases,240);assert.equal(journal.length,6107);
 });
 
 test('quantity without the selected packaging never earns a completed item',()=>{

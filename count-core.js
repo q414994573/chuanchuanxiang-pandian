@@ -14,7 +14,7 @@ function problems(d,p){const r=d.items[p.id],a=[];if(r.stock!==''&&(number(r.sto
 function finish(d,id,skip=false){if(d.status!=='draft')throw Error('请先解锁订单');const p=d.catalog.find(p=>p.id===id),r=d.items[id];if(!p)throw Error('未知商品');const before=clone(r);if(skip){r.decision='skip';r.quantity='';}if(r.decision==='pending')return {before,completed:false,changed:false};r.processed=true;const issues=problems(d,p);if(issues.length){d.items[id]=before;throw Error(issues.join('；'));}d.contentVersion++;d.lastId=id;return {before,completed:true,changed:true};}
 const inScope=(d,p)=>!d.scope||d.scope.includes(["other:18","other:19","other:20","other:21","other:22"].includes(p.id)?"drinks":p.cat);
 const complete=(d,p)=>!inScope(d,p)?d.items[p.id].decision==="pending"&&d.items[p.id].quantity==="":!d.deferred?.[p.id]&&problems(d,p).length===0;
-const catalogSizes=[129,137,138,142,144,146,147,149];
+const catalogSizes=[129,137,138,142,144,146,147,149,150];
 function sourceFor(d,source){
  const count=d?.catalog?.length;
  if(!catalogSizes.includes(count)||source.products.length<count)return source;
@@ -26,6 +26,7 @@ function sourceFor(d,source){
  if(count<146)for(const id of ['cn:94','other:23'])excluded.add(id);
  if(count<147)excluded.add('other:24');
  if(count<149){excluded.add('kr:65');excluded.add('kr:66');}
+ if(count<150)excluded.add('other:25');
  const oldPaste=d.catalog.some(p=>p.id==='kr:59'&&p.name==='고추장(2kg)');
  return {...source,products:source.products.filter(p=>!excluded.has(p.id)).map(p=>{
   if(p.id==='kr:59'&&oldPaste&&p.name==='고추장(1kg)')return {...p,name:'고추장(2kg)'};

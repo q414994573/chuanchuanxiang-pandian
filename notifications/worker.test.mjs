@@ -278,7 +278,7 @@ test('first notice separates drinks from other goods in supplier order',()=>{
     '甲定稿，韩国食品 1 样、中国食品 1 样、其他商品 1 样、饮料 5 样。');
 });
 
-test('149 single items and 360 mixed scope, actor and quantity combinations',async()=>{
+test('150 single items and 360 mixed scope, actor and quantity combinations',async()=>{
   const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
   const keys=['韩国食品','中国食品','其他商品','饮料'];
   const drinkIds=new Set(['other:18','other:19','other:20','other:21','other:22']);
@@ -298,5 +298,125 @@ test('149 single items and 360 mixed scope, actor and quantity combinations',asy
   for(let mask=1;mask<=15;mask++)for(const actor of ['甲','乙','丙'])for(let p=0;p<8;p++){
     run(actor,ids.map((id,i)=>(mask&(1<<group(id)))&&i%8<=p?(i+1)*13:0));
   }
-  assert.equal(n,509);
+  assert.equal(n,510);
+});
+
+function scanFixture(t){
+  const sql=new DatabaseSync(':memory:');
+  sql.exec('PRAGMA foreign_keys=ON;'+readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+  t.after(()=>sql.close());
+  const db={prepare(q){const s=sql.prepare(q);let values=[];return {
+    bind(...args){values=args;return this;},run(){return {meta:s.run(...values)};},
+    all(){return {results:s.all(...values)};},first(){return s.get(...values);}
+  };}};
+  const retries=()=>sql.prepare("SELECT name FROM state WHERE name GLOB 'order-scan:*' ORDER BY name").all().map(r=>r.name);
+  return {db,sql,retries};
+}
+
+test('scheduled scan isolates bad dates, missing timestamps and failed reads; repaired orders survive the overlap exactly once',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-09T10:00:00Z')});
+  const {db,sql,retries}=scanFixture(t), vapid=createECDH('prime256v1'), phone=createECDH('prime256v1');
+  phone.generateKeys();
+  do{vapid.generateKeys();}while(vapid.getPrivateKey().length!==32);
+  const env={DB:db,FIRESTORE_READER:JSON.stringify({client_email:'fixture@example.invalid',
+    private_key:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'})}),
+    VAPID_PUBLIC:vapid.getPublicKey('base64url'),VAPID_PRIVATE:vapid.getPrivateKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid'};
+  for(const uid of ['yu','boss']){
+    const sub={endpoint:'https://fcm.googleapis.com/fcm/send/'+uid,keys:{p256dh:phone.getPublicKey('base64url'),auth:randomBytes(16).toString('base64url')}};
+    sql.prepare('INSERT INTO devices VALUES(?,?,?,?)').run(sub.endpoint,uid,JSON.stringify(sub),new Date().toISOString());
+  }
+  t.mock.timers.tick(1000);
+  const row={date:'2026-12-09',orderStage:'finalized',updatedAt:new Date().toISOString(),updatedBy:'yu',revision:'1',mutationId:'first'};
+  const rows={
+    'count-date':[{...row,date:'invalid'},{...row,orderStage:'pending',revision:'2',mutationId:'pending'},{...row,revision:'3',mutationId:'again'}],
+    'count-time':[{...row,updatedAt:undefined}],
+    'count-read':null,
+    'count-ok':[row]
+  };
+  const asDoc=r=>({fields:Object.fromEntries(Object.entries(r).filter(([,v])=>v!==undefined)
+    .map(([k,v])=>[k,{[k==='revision'?'integerValue':k==='updatedAt'?'timestampValue':'stringValue']:v}]))});
+  const sent=[],reads=[];
+  let discover=Object.keys(rows),offline=false,status=201;
+  t.mock.method(globalThis,'fetch',async input=>{
+    const u=new URL(input);
+    if(u.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture',expires_in:3600});
+    if(u.pathname.endsWith(':runQuery'))return offline?new Response(null,{status:503}):
+      Response.json(discover.map(id=>({document:{name:'fixture/orders/'+id}})));
+    if(u.pathname.endsWith('/revisions')){
+      const id=u.pathname.split('/').at(-2);
+      reads.push(id);
+      return rows[id]?Response.json({documents:rows[id].map(asDoc)}):new Response(null,{status:503});
+    }
+    if(u.pathname.endsWith('/members/boss'))return Response.json({fields:{active:{booleanValue:true},role:{stringValue:'editor'}}});
+    if(u.hostname==='fcm.googleapis.com'){sent.push(u.pathname);return new Response(null,{status});}
+    throw Error('Unmocked request');
+  });
+  const scan=()=>worker.scheduled({},env);
+  const events=()=>sql.prepare('SELECT event FROM deliveries WHERE done=1 ORDER BY event').all().map(r=>r.event);
+  const cursor=()=>sql.prepare("SELECT value FROM state WHERE name='cursor'").get()?.value;
+  await scan();
+  assert.deepEqual(retries(),['order-scan:count-date','order-scan:count-read','order-scan:count-time']);
+  assert.deepEqual(events(),['count-date/again','count-ok/first']);
+  assert.equal(cursor(),row.updatedAt);
+  // Overlapping discovery must neither create duplicate retry keys nor send twice.
+  t.mock.timers.tick(60000);await scan();assert.equal(sent.length,2);assert.equal(retries().length,3);
+  discover=[];
+  t.mock.timers.tick(60000);await scan();
+  t.mock.timers.tick(60000);await scan();
+  assert.equal(sent.length,2);
+  assert.ok(Date.parse(cursor())-Date.parse(row.updatedAt)>120000);
+  rows['count-date'][0]=row;rows['count-time']=[row];rows['count-read']=[row];
+  for(let i=0;i<6;i++){
+    reads.length=0;t.mock.timers.tick(60000);await scan();
+    assert.ok(reads.length<=2,'background retries are bounded per minute');
+  }
+  assert.deepEqual(retries(),[]);
+  assert.deepEqual(events(),['count-date/again','count-date/first','count-ok/first','count-read/first','count-time/first']);
+  assert.deepEqual(sent,Array(5).fill('/fcm/send/boss'));
+  // A failed journal write must leave the cursor intact and other orders eligible.
+  const before=cursor();
+  sql.exec("CREATE TRIGGER no_journal BEFORE INSERT ON state WHEN NEW.name GLOB 'order-scan:*' BEGIN SELECT RAISE(ABORT,'journal offline'); END;");
+  rows['count-read']=null;
+  rows['count-new']=[{...row,updatedAt:new Date().toISOString()}];
+  discover=['count-read','count-new'];status=503;
+  await assert.rejects(scan(),/journal offline/);
+  assert.equal(cursor(),before);assert.equal(sent.length,6);
+  // A failure of the discovery query does not suppress a pending provider retry.
+  t.mock.timers.tick(100000);offline=true;status=201;
+  await assert.rejects(scan(),/Upstream HTTP 503/);
+  assert.equal(cursor(),before);assert.equal(sent.length,7);assert.ok(events().includes('count-new/first'));
+});
+
+test('a permanently broken order ages out without extending its own lifetime',async t=>{
+  const {scanOrders}=await import('./scan-retry.mjs');
+  const {db,retries}=scanFixture(t);
+  const start=Date.parse('2026-12-09T10:00:00Z');
+  const iso=ms=>new Date(start+ms).toISOString(), calls=[];
+  const run=(ms,ids=[])=>scanOrders(db,ids,iso(ms-120000),iso(ms),async(id,lower)=>{calls.push([id,lower]);throw Error('bad order');});
+  await run(0,['count-broken']);
+  await run(50000);
+  assert.equal(calls.length,1);
+  await run(60000);
+  assert.deepEqual(calls[1],['count-broken',iso(-120000)]);
+  await run(86400000);
+  assert.equal(calls.length,2);assert.deepEqual(retries(),[]);
+});
+
+test('coffee keeps the other-goods category and the supplier unit on 150-item orders and amendments',async()=>{
+  const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
+  const ids=catalog.products.map(p=>p.id).sort(), coffee='other:25';
+  const item=catalog.products.find(p=>p.id===coffee);
+  assert.equal(item.name,'커피');assert.equal(item.unit,'박스');
+  const units=Object.fromEntries(ids.map(id=>[id,id===coffee?item.unit:'箱']));
+  const row=(revision,n)=>({revision,orderStage:'finalized',date:'2026-12-17',mutationId:'coffee-'+revision,
+    units,updatedByName:'于姐',quantities:ids.map(id=>id===coffee?n*1000:0).join(',')});
+  const notices=messages('count-coffee',[row(1,1),row(2,2),row(3,0),row(4,3)]);
+  assert.deepEqual(notices.map(n=>n.body),[
+    '于姐定稿，其他商品 1 样。','于姐改了 1 项：咖啡 1박스→2박스。',
+    '于姐改了 1 项：取消咖啡 2박스。','于姐改了 1 项：新增咖啡 3박스。'
+  ]);
+  const oldIds=ids.filter(id=>id!==coffee), legacy=revision=>({...row(revision,0),
+    units:Object.fromEntries(oldIds.map(id=>[id,'箱'])),quantities:oldIds.map(id=>id==='kr:3'?1000*revision:0).join(',')});
+  assert.equal(oldIds.length,149);
+  assert.equal(messages('count-legacy',[legacy(1),legacy(2)])[1].body,'于姐改了 1 项：生菜 1箱→2箱。');
 });

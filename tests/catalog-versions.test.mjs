@@ -14,7 +14,7 @@ const rules=futureMode?generateRules([future.products,...versions]):readFileSync
 const env=await initializeTestEnvironment({projectId:'demo-ccx-catalog-versions',firestore:{rules,...emulatorAddress}});
 try{
 await env.withSecurityRulesDisabled(async c=>{for(const role of ['owner','editor'])await setDoc(doc(c.firestore(),'members',role),{role,name:role,active:true});});
-for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.parse(readFileSync('catalog-v138.json')),JSON.parse(readFileSync('catalog-v142.json')),JSON.parse(readFileSync('catalog-v144.json')),JSON.parse(readFileSync('catalog-v146.json')),JSON.parse(readFileSync('catalog-v147.json')),latest,...(futureMode?[future]:[])])for(const role of ['owner','editor']){
+for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.parse(readFileSync('catalog-v138.json')),JSON.parse(readFileSync('catalog-v142.json')),JSON.parse(readFileSync('catalog-v144.json')),JSON.parse(readFileSync('catalog-v146.json')),JSON.parse(readFileSync('catalog-v147.json')),JSON.parse(readFileSync('catalog-v149.json')),latest,...(futureMode?[future]:[])])for(const role of ['owner','editor']){
  const d=Core.create(source,'2026-10-27',`count-version-${source.products.length}-${role}`);
  for(const p of d.catalog){if(p.id==='cn:45')Core.edit(d,p.id,'unit','봉');if(p.id==='other:11')Core.edit(d,p.id,'unit','세트');Core.finish(d,p.id,true);}d.status='reviewed';
  const api=store(env.authenticatedContext(role).firestore(),role,'orders',role);
@@ -28,6 +28,18 @@ for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.p
   const loaded=await api.read(order.id);assert.equal(loaded.quantities[id],2000);assert.equal(loaded.stockEdits[id],'0');if(source===future)assert.deepEqual(JSON.parse(loaded.snapshot),d);else assert.equal(Core.validate(JSON.parse(loaded.snapshot),latest),true);
  }
  if(source.products.length>=147){const snapshot=JSON.parse(order.snapshot);assert.equal(snapshot.catalog.find(p=>p.id==='cn:87').name,source.products.length>=149?'冻豆角':'豆角');order=await api.save(order.id,order,{...order.quantities,'other:23':2000,'other:24':3000},`rollbag-${d.id}`);const loaded=await api.read(order.id);assert.equal(loaded.quantities['other:23'],2000);assert.equal(loaded.units['other:23'],'박스');assert.equal(loaded.quantities['other:24'],3000);assert.equal(loaded.units['other:24'],'박스');assert.equal(JSON.parse(loaded.snapshot).items['cn:42'].stockUnit,'단');}
+ if(source===latest){
+  order=await api.save(order.id,order,{...order.quantities,'other:25':1000},'coffee-add-'+d.id);
+  assert.equal(order.quantities['other:25'],1000);
+  assert.equal(order.units['other:25'],'박스');
+  assert.equal(order.stockEdits['other:25'],undefined);
+  assert.equal(JSON.parse(order.snapshot).catalog.find(p=>p.id==='other:25').name,'커피');
+  order=await api.save(order.id,order,{...order.quantities,'other:25':2000},'coffee-change-'+d.id);
+  assert.equal((await api.read(order.id)).quantities['other:25'],2000);
+ }else if(source!==future){
+  assert.equal(Object.hasOwn(order.units,'other:25'),false);
+  assert.equal(Object.hasOwn(order.quantities,'other:25'),false);
+ }
  order=await api.finalize(order.id,order,`final-${d.id}`);
  await assert.rejects(api.save(order.id,order,order.quantities,`locked-${d.id}`,{stockEdits:{'kr:7':'9'}}));
  order=await api.finalize(order.id,order,`reopen-${d.id}`,'pending');assert.equal(order.orderStage,'pending');

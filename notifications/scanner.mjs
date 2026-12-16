@@ -53,7 +53,7 @@ function summary(row,previous,again){
   return who+'改了 '+changes.length+' 项：'+changes.slice(0,2).join('、')+(changes.length>2?' 等。':'。');
 }
 
-export function messages(orderId, revisions) {
+export function messages(orderId, revisions, onInvalid) {
   const events = [];
   let previous = null, lastNotified = null;
   let finalizedBefore = false;
@@ -64,6 +64,18 @@ export function messages(orderId, revisions) {
     const edits=before && after ? changedLines(before,after,row.units) : [];
     if (row.orderStage === 'finalized' && (Number(row.revision) === 1 || previous?.orderStage === 'pending' || edits.length)) {
       const date = new Date(row.date+'T12:00:00Z');
+      // The scheduled path can defer this record and still queue independent
+      // revisions. Keep its position in the chain; never diff across a gap.
+      if(onInvalid && (Number.isNaN(date.valueOf()) || date.toISOString().slice(0,10)!==row.date ||
+          typeof row.updatedAt!=='string' || !Number.isFinite(Date.parse(row.updatedAt)) ||
+          typeof row.updatedBy!=='string' || !/^[\w-]{1,128}$/.test(row.updatedBy) ||
+          typeof row.mutationId!=='string' || !/^[\w-]{1,128}$/.test(row.mutationId))) {
+        onInvalid();
+        previous=row;
+        lastNotified=null;
+        finalizedBefore=true;
+        continue;
+      }
       if (Number.isNaN(date.valueOf())) throw Error('Invalid order date');
       const day = '日一二三四五六'[date.getUTCDay()];
       const title = row.date.replace(/^(\d+)-(\d+)-(\d+)$/, (_,y,m,d)=>y+'年'+Number(m)+'月'+Number(d)+'日')+'（星期'+day+'）订单'+(edits.length?'已修改':finalizedBefore?'已重新定稿':'已定稿');

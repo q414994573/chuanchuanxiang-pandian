@@ -78,11 +78,11 @@ test('count, progress dots, review count, draft order and trace agree on an inde
   assert.equal(h.run('confirmedOrderRow(product(rowId))'),s==='已订',id);
   assert.ok(filterTrace(d,Core,{status:s}).rows.some(r=>r.p.id===id),id);
  }
- assert.match(h.run('draftDockContent()'),/已盘 140\/149 · 8 项未盘 · 1 项待定/);
+ assert.match(h.run('draftDockContent()'),/已盘 141\/150 · 8 项未盘 · 1 项待定/);
  assert.match(h.run('countGapButtons()'),/未完成 · 9/);
  assert.equal(h.run('allSeen()'),false);
  assert.deepEqual(Array.from(h.run("['kr','cn','other','drinks'].map(orderedCount)")),[1,0,0,1]);
- assert.equal(filterTrace(d,Core,{status:'不订'}).rows.length,138);
+ assert.equal(filterTrace(d,Core,{status:'不订'}).rows.length,139);
 });
 test('final-order edits never inflate category counts or change the saved result',()=>{
  const {h}=client();

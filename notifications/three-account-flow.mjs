@@ -120,7 +120,9 @@ try{
    if (!again) head = await api.reopen(head);
    else {
     const mutationId=crypto.randomUUID();
-    const changes=['kr:3','kr:4','kr:5','kr:6'].map(id=>({
+    // Exercise the bundled worker's catalogue through both immediate and scan paths.
+    const ids=actor==='fixturea'?['kr:3','kr:4','kr:5','kr:6']:['kr:3','kr:4','other:25','other:3'];
+    const changes=ids.map(id=>({
      id,base:{amount:0,unit:head.draft.items[id].unit},quantity:'1.05',unit:head.draft.items[id].unit
     }));
     head=await api.amend(head.orderId,changes,mutationId);
@@ -135,6 +137,7 @@ try{
     for(const [phone,msg] of queue.splice(0)){
      assert.equal(msg.tag,head.orderId+'/amend-'+mutationId);
      assert.match(msg.body,/改了 4 项.*另有 1 项/);
+     if(ids.includes('other:25'))assert.match(msg.body,/新增咖啡 1\.05박스/);
      const initial=phone.shown.length;
      for(let repeat=0;repeat<2;repeat++){
       let done;phone.hooks.push({data:{json:()=>msg},waitUntil:p=>done=p});await done;

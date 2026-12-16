@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {sharedCountStore} from '../cloud/shared-count.js';
 import {store} from '../cloud/store.js';
 import Core from '../count-core.js';
+import Cloud from '../cloud/core.cjs';
 import T from '../redesign-preview/trace.cjs';
 assert.match(process.env.FIRESTORE_EMULATOR_HOST||'',/^(localhost|127\.0\.0\.1):[0-9]+$/);
 const source=JSON.parse(readFileSync('current-order.json'));
@@ -108,6 +109,35 @@ try{
   assert.deepEqual(adjusted.draft.scope,['kr','drinks']);
   assert.equal(adjusted.draft.items[first.id].quantity,'37');
   console.log('PASS a concurrent edit blocks stale scope decisions and survives a confirmed scope change');
+  // Exercise the reviewed deployment profile too, not just the generated emulator profile.
+  const priorCatalogue=JSON.parse(readFileSync('catalog-v149.json','utf8'));
+  const peer=store(second,'b','orders','乙');
+  for(const catalog of [priorCatalogue,source]){
+   const size=catalog.products.length;
+   const draft=Core.create(catalog,'2026-12-17','count-release-catalogue-'+size);
+   for(const item of draft.catalog){
+    if(item.id==='cn:45')Core.edit(draft,item.id,'unit','봉');
+    if(item.id==='other:11')Core.edit(draft,item.id,'unit','세트');
+    if(item.id==='other:25')Core.edit(draft,item.id,'quantity','1');
+    Core.finish(draft,item.id,item.id!=='other:25');
+   }
+   draft.status='reviewed';
+   const payload=Cloud.submission(draft,Core,source);
+   const opened=await api.create(draft.id,payload,'create-catalogue-'+size);
+   const id=size===150?'other:25':'other:24';
+   const changed=await peer.save(draft.id,opened,{...opened.quantities,[id]:2000},'edit-catalogue-'+size,{stockEdits:{'kr:7':'0'}});
+   await peer.finalize(draft.id,changed,'final-catalogue-'+size);
+   const result=await api.read(draft.id);
+   assert.equal(result.orderStage,'finalized');
+   assert.equal(result.stockEdits['kr:7'],'0');
+   assert.equal(result.quantities[id],2000);
+   assert.equal(result.units[id],'박스');
+   assert.equal(Object.keys(result.quantities).length,size);
+   assert.equal(Object.hasOwn(result.units,'other:25'),size===150);
+   assert.equal(JSON.parse(result.snapshot).catalog.length,size);
+   assert.equal((await api.history(draft.id)).length,3);
+  }
+  console.log('PASS deployment profile preserves the original 149-item order and accepts the 150-item coffee catalogue across accounts');
  }
  console.log('PASS '+expected.length+' item changes, 32 handoffs, finalization across pages, no lost or duplicated events.');
 }finally{await env.cleanup();}

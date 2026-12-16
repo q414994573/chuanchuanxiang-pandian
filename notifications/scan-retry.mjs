@@ -1,0 +1,58 @@
+// Only the scheduled job uses these records. Never store payloads, tokens or
+// subscriptions here. The delivery table still owns idempotency and the 24h TTL.
+const prefix='order-scan:';
+const day=86400000;
+const remove=(db,row)=>db.prepare('DELETE FROM state WHERE name=? AND value=?')
+  .bind(row.name,row.value).run();
+
+// A separate, durable lower bound lets a malformed order leave the shared
+// two-minute overlap without forfeiting that order's later recovery.
+export async function scanOrders(db,ids,since,end,processOrder) {
+  const now=Date.parse(end), jobs=new Map([...ids].map(id=>[id,{since,fresh:true}]));
+  const {results}=await db.prepare(
+    "SELECT name,value FROM state WHERE name GLOB 'order-scan:*' ORDER BY json_extract(value,'$.due'),name LIMIT 2"
+  ).all();
+  for(const row of results) {
+    const {due,until,since:lower,attempt}=JSON.parse(row.value);
+    const id=row.name.slice(prefix.length);
+    if(until<=now || !/^count-[\w-]+$/.test(id)) {
+      await remove(db,row);
+    } else if(due<=now || jobs.has(id)) {
+      const fresh=jobs.has(id);
+      jobs.set(id,{row,since:fresh && since<lower?since:lower,fresh,until,attempt});
+    }
+  }
+
+  let writeFailure;
+  for(const [id,job] of jobs) {
+    let retry=false;
+    // Ignore dates outside the message lifetime, even if an old cursor was restored.
+    const lower=new Date(Math.max(now-day,Date.parse(job.since))).toISOString();
+    try {
+      await processOrder(id,lower,()=>{retry=true;});
+    } catch {
+      retry=true;
+    }
+    try {
+      if(!retry) {
+        if(job.row)await remove(db,job.row);
+        continue;
+      }
+      const attempt=(job.attempt||0)+1;
+      const until=job.fresh?now+day:job.until;
+      const due=Math.min(until,now+60000*2**Math.min(attempt-1,5));
+      // Concurrent runs may observe different windows. Preserve the earliest
+      // outstanding lower bound and never shorten a newer failure's lifetime.
+      await db.prepare(`INSERT INTO state(name,value) VALUES(?,?) ON CONFLICT(name)
+        DO UPDATE SET value=json_set(excluded.value,
+          '$.since',min(json_extract(state.value,'$.since'),json_extract(excluded.value,'$.since')),
+          '$.until',max(json_extract(state.value,'$.until'),json_extract(excluded.value,'$.until')))`)
+        .bind(prefix+id,JSON.stringify({due,until,since:lower,attempt})).run();
+      console.error('Order notification scan deferred',attempt);
+    } catch(error) {
+      // Do not advance the global cursor until all failures are durable.
+      writeFailure=error;
+    }
+  }
+  if(writeFailure)throw writeFailure;
+}
