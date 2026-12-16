@@ -92,19 +92,18 @@
          !registration||boundaryFailed||Notification.permission!=='granted'||
          localStorage.getItem(ownerKey)!==uid||localStorage.getItem(cleanupKey(uid)))return null;
       const record=localStorage.getItem(noticeBoundary);
-      // Existing installations already have an authenticated subscription owner.
-      let since=0;
-      if(record!==null){
-        const bound=JSON.parse(record);
-        if(bound.uid!==uid)return null;
-        since=bound.since;
-        if(since===null){
-          if(!(Number.isFinite(serverUpper)&&serverUpper>0))return null;
-          since=Math.ceil(serverUpper);
-          localStorage.setItem(noticeBoundary,JSON.stringify({uid,since}));
-        }
-        if(!Number.isSafeInteger(since)||since<=0)return null;
+      // Legacy cards have no recipient field. Missing storage on reload can
+      // also mean the owner changed while storage was full. Establish a lower
+      // bound once, never assume ownership of the older notifications.
+      const bound=record===null?{uid,since:null}:JSON.parse(record);
+      if(bound.uid!==uid)return null;
+      let since=bound.since;
+      if(since===null){
+        if(!(Number.isFinite(serverUpper)&&serverUpper>0))return null;
+        since=Math.ceil(serverUpper);
+        localStorage.setItem(noticeBoundary,JSON.stringify({uid,since}));
       }
+      if(!Number.isSafeInteger(since)||since<=0)return null;
       return {registration,generation,since};
     }catch{return null;}
   }

@@ -180,3 +180,31 @@ test('real worker still displays, reports and deduplicates before and after a pa
  assert.equal(stages.filter(k=>k==='received').length,5);
  assert.equal(stages.includes('seen'),false);
 });
+
+test('a late delivery during the delayed scan still gets a single bounded retry',async()=>{
+ const s=sample(),{ctl,fire,timers}=schedule(s);s.list.length=0;
+ ctl.signal('enter');await fire(200);await fire(750);
+ let calls=0;s.list.push({...s.card(s.a),close(){if(++calls===2)s.closed.push(s.a);}});
+ await fire(36000);await fire(0);await fire(750);
+ assert.equal(calls,1);assert.deepEqual(s.closed,[]);
+ await fire(36000);await fire(0);await fire(750);
+ assert.deepEqual(s.closed,[s.a]);assert.equal(timers.size,0);
+});
+test('a changed day, registration or in-place head update stops pending cleanup',async()=>{
+ for(const change of [p=>p.head.revision++,p=>p.day='2026-12-16',p=>p.api={...p.api}]){
+  const s=sample();s.registration.getNotifications=async()=>{change(s.state);return s.list;};
+  await sweep(s.read,'v2');assert.deepEqual(s.closed,[]);
+ }
+});
+test('a long order check decodes the snapshot once and still catches every dirty field',()=>{
+ const src=fs.readFileSync(require.resolve('../redesign-preview/preview.js'),'utf8');
+ const rows=Array.from({length:149},(_,n)=>({id:'p'+n})),items={};
+ for(const {id} of rows)items[id]={stockUnit:'kg'};
+ const order={quantities:{},units:{},stockUnits:{},snapshot:JSON.stringify({items})};let n=0;
+ const ctx={order,catalog:()=>rows,sample:false,baseQty:{},baseUnits:{},stockBase:{},stocks:{},
+  stockBaseUnits:{p9:'kg'},JSON:{parse(t){n++;return JSON.parse(t);}}};
+ const dirty=vm.runInNewContext(src.slice(src.indexOf('function dirtyCount(){'),src.indexOf('let phonePushUrl='))+';dirtyCount',ctx);
+ assert.equal(dirty(),0);assert.equal(n,1);
+ order.stockUnits.p9='g';order.quantities.p8=1;ctx.baseUnits.p7='kg';ctx.stocks.p6=5;
+ assert.equal(dirty(),4);assert.equal(n,2);
+});

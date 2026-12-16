@@ -62,7 +62,7 @@ function sameSession(a,b){
 }
 // Freeze the OS list before reading the server. A new card cannot join this
 // batch, and an unknown/newer mutation never matches the displayed allowlist.
-async function sweep(state,allowedView){
+async function sweep(state,allowedView,attempt){
  const p={...state()};
  if(!p.uid||!p.api||!p.peer||!dateValid(p.day)||!key(p.head)||!dateValid(p.head.date)||!dateValid(p.cutoff)||
     !Number.isFinite(p.until)||!Number.isSafeInteger(p.since)||p.since<0||
@@ -97,6 +97,7 @@ async function sweep(state,allowedView){
    const q=current();
    if(!q||read&&!eligible(q)||parseCard(c.notification)?.receipt!==c.receipt||c.notification.tag!==c.tag)continue;
    // close() has no success result. One broken card cannot stop another one.
+   attempt?.(c.tag);
    await Promise.resolve(c.notification.close()).catch(()=>{});
   }catch{}
  }
@@ -104,9 +105,10 @@ async function sweep(state,allowedView){
 // Explicit navigation grants one version a chance to be read. Listener-only
 // renders may expire superseded orders but never advance the read position.
 function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
+ const retried=new Set();
  let selected='',token=0,checkTimer,retryTimer,last='',running=false,queued=false;
  function stop(){
-  token++;selected='';last='';queued=false;
+  token++;retried.clear();selected='';last='';queued=false;
   cancel(checkTimer);cancel(retryTimer);checkTimer=retryTimer=null;
  }
  function schedule(ms){
@@ -131,7 +133,13 @@ function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
     if(!sameSession(first,second)||second.shown!==shown||second.order!==first.order||
        second.versions!==first.versions)return;
    }
-   await sweep(read,shown);
+   await sweep(read,shown,tag=>{
+    // A late arrival or a slow first presentation gets one full grace period.
+    if(generation!==token||retried.has(tag))return;
+    retried.add(tag);
+    cancel(retryTimer);
+    retryTimer=delay(()=>{retryTimer=-1;schedule(0);},36000);
+   });
   }catch{/* An unsupported or offline device keeps its notifications. */}
   finally{
    running=false;

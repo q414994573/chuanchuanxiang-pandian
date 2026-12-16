@@ -258,7 +258,7 @@ function installShopClock(c,ms,slack,source){
   if(c.epoch===sessionEpoch&&shopLive()){updateSupplierNetworkNotes();syncShopClock(true);}
  },Math.min(source==='phone'?30000:3600000,remaining>0?remaining:until+1));
  updateSupplierNetworkNotes();
- if(source==='server')noticeCleanupSignal();
+ if(source==='server')noticeCleanupSignal('clock');
  return verifiedDay();
 }
 async function syncShopClock(force=false){
@@ -375,6 +375,12 @@ function noticeState(){
 function noticeCleanupSignal(kind){
  try{
   if(!PRODUCTION||!window.ccxPhone?.noticeAccess)return;
+  // Bind early, independently of any screen, welcome overlay or current
+  // order. No extra clock or subscription request is made by the cleaner.
+  if((kind==='access'||kind==='clock')&&shopLive()&&user?.uid&&member?.active&&
+     clockAnchor?.source==='server'&&verifiedDay()&&!clockErr){
+   window.ccxPhone.noticeAccess(user.uid,clockAnchor.ms+clockTick()-clockAnchor.tick+clockAnchor.slack);
+  }
   noticeCleaner??=Entry.noticeCleanup.create({identity:noticeIdentity,state:noticeState});
   noticeCleaner.signal(kind);
  }catch{}
@@ -581,7 +587,11 @@ async function openSharedSession(authEpoch){
       if(PRODUCTION&&new URLSearchParams(location.search).get('view')==='order'&&peerLatest?.stage==='finalized'&&!cloudConflict)screen='order';
       if(requested&&requested!==peerLatest?.orderId)await openOrder(requested);
       render();
-      if(authEpoch===sessionEpoch)noticeCleanupSignal('enter');
+      if(authEpoch===sessionEpoch){
+       // A foreground return during sign-in had no client to verify yet.
+       if(shopLive()&&wakeNeeded&&!wakeRead&&document.visibilityState==='visible')recheckOnReturn();
+       noticeCleanupSignal('enter');
+      }
       if(PRODUCTION&&authEpoch===sessionEpoch)window.ccxNoticeNavigation?.ready({latest:visitLatestNotice,editing:noticeEditing,openCurrent:openNotifiedCurrent,read:readNotifiedRevision});
 }
 async function peerStart(){
@@ -2736,7 +2746,12 @@ function dockHtml(){
 }
 function dirtyCount(){
  if(!order||sample)return 0;
- return catalog().filter(p=>(order.quantities[p.id]||0)!==(baseQty[p.id]||0)||(order.units[p.id]||'')!==(baseUnits[p.id]??order.units[p.id]??'')||(String(stocks[p.id]??'')!==String(stockBase[p.id]??''))||((order.stockUnits?.[p.id]??JSON.parse(order.snapshot).items?.[p.id]?.stockUnit??'')!==(stockBaseUnits[p.id]??order.stockUnits?.[p.id]??JSON.parse(order.snapshot).items?.[p.id]?.stockUnit??''))).length;
+ // Reuse one lazy decode within this check, including on a long order.
+ let items;
+ const unit=id=>order.stockUnits?.[id]??(items??=JSON.parse(order.snapshot).items||{})[id]?.stockUnit??'';
+ return catalog().filter(({id})=>(order.quantities[id]||0)!==(baseQty[id]||0)||
+  (order.units[id]||'')!==(baseUnits[id]??order.units[id]??'')||
+  String(stocks[id]??'')!==String(stockBase[id]??'')||unit(id)!==(stockBaseUnits[id]??unit(id))).length;
 }
 let phonePushUrl=null;
 function feedbackHtml(){
@@ -3185,7 +3200,7 @@ function tryLeave(next){
  if(next!=='order')editId=null;
  moduleScroll[departing]=leavingY;
  screen=next;searchScroll=null;searchCat=null;if(next!=='count')query='';render();
- if(next==='order')noticeCleanupSignal('enter');
+ if(next==='order'&&window.ccxPhone?.noticeAccess)noticeCleanupSignal('enter');
  const destination=next;
  requestAnimationFrame(()=>{if(screen===destination)window.scrollTo(0,moduleScroll[destination]||0);});
  if(next==='more'&&api)loadList();
@@ -3507,7 +3522,7 @@ window.addEventListener('offline',()=>{networkStatus();updateSupplierNetworkNote
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!==lastLocalRaw){localConflict=true;clearTimeout(cloudTimer);paintBackupStatus();}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){recheckOnReturn();if(cloudPending)flushCloud();}});
 if(PRODUCTION&&window.ccxPhone?.noticeAccess){
- window.addEventListener('ccx-notice-access',()=>noticeCleanupSignal());
+ window.addEventListener('ccx-notice-access',()=>noticeCleanupSignal('access'));
  window.addEventListener('focus',()=>noticeCleanupSignal());
  window.addEventListener('pagehide',()=>noticeCleanupSignal('stop'));
  document.addEventListener('visibilitychange',()=>{if(document.hidden)noticeCleanupSignal('stop');});

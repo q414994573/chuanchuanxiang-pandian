@@ -245,9 +245,23 @@ test('an existing confirmed installation without enrollment metadata keeps its r
  const {api,user,store,accounts,events}=await enrolled();
  store.delete(boundary);
  await api.session(service,user('boss'));
- assert.equal(api.noticeAccess('boss',upper).since,0);
+ assert.equal(api.noticeAccess('boss'),null);
+ assert.equal(api.noticeAccess('boss',upper).since,upper);
+ await api.session(service,user('boss'));
+ assert.equal(api.noticeAccess('boss',upper+60000).since,upper);
  assert.equal(accounts.get('fixture'),'boss');
- assert.deepEqual(events,['/key boss','/subscribe boss','/key boss','/subscribe boss']);
+ assert.deepEqual(events,['/key boss','/subscribe boss','/key boss','/subscribe boss','/key boss','/subscribe boss']);
+});
+test('a full-storage account change cannot expose old cards on the next successful startup',async()=>{
+ const {api,user,store,accounts}=await enrolled(true);
+ store.delete(boundary);
+ await api.session(service,user('boss'));
+ const set=store.set.bind(store);
+ store.set=(k,v)=>{if(k===boundary)throw Error('quota');return set(k,v);};
+ assert.equal(api.noticeAccess('boss',upper),null);
+ store.set=set;
+ assert.equal(api.noticeAccess('boss',upper+60000).since,upper+60000);
+ assert.equal(accounts.get('fixture'),'boss');
 });
 for(const failure of ['enrollment write','clock write','read','corrupt','other user','invalid time']){
  test('cleanup metadata error leaves registration and finalized dispatch intact / '+failure,async()=>{
