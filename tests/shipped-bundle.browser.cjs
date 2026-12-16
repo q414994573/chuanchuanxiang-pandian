@@ -11,7 +11,8 @@ const saved=JSON.stringify({draft,pos:0,field:'stock'});
 const scenarios=[
  {name:'shipped production bundle boots to login and preserves saved local draft',mode:'normal',match:'请登录'},
  {name:'missing cloud config locks production entry and preserves original local bytes',mode:'config404',match:'重新连接'},
- {name:'136-product catalog refuses startup and preserves original local bytes',mode:'catalog136',match:'商品目录应为149种'},
+ {name:'136-product catalog refuses startup and preserves original local bytes',mode:'catalog136',match:'商品目录应为'+Core.catalogSize+'种'},
+ {name:'previous 149-product catalog is rejected as a current download without losing saved data',mode:'stale149',match:'商品目录应为150种'},
  {name:'malformed alias response fails safely without overwriting local draft',mode:'aliasMalformed',match:null}
 ];
 (async()=>{
@@ -25,6 +26,7 @@ const scenarios=[
    if(url.origin!=='https://ccx.invalid'){blocked.push(url.origin);await route.abort();return;}
    let rel=url.pathname.replace(/^\//,'');if(rel.endsWith('/'))rel+='index.html';
    if(scenario.mode==='config404'&&rel==='ordering/firebase-config.json'){await route.fulfill({status:404,body:'missing'});return;}
+   if(scenario.mode==='stale149'&&rel==='current-order.json'){await route.fulfill({contentType:'application/json',body:fs.readFileSync(path.join(repo,'catalog-v149.json'))});return;}
    if(scenario.mode==='catalog136'&&rel==='current-order.json'){await route.fulfill({contentType:'application/json',body:JSON.stringify({...source,products:source.products.slice(0,136)})});return;}
    if(scenario.mode==='aliasMalformed'&&rel==='redesign-preview/aliases.json'){await route.fulfill({contentType:'application/json',body:'{invalid-alias'});return;}
    const file=path.resolve(repo,rel);assert.ok(file.startsWith(repo+path.sep));

@@ -73,7 +73,11 @@ test('no partial count on missing, mismatched or cyclic pages',async()=>{
  for(const page of [d,null,{id:'b',trace:{id:'b',events:[]}},{id:'a',trace:{id:'a',events:[{}]}}])await assert.rejects(T.expand(d,async()=>page));
 });
 test('release rules keep the original live predicates and include only the reviewed additions',()=>{
- const live=fs.readFileSync('firestore.release.rules','utf8'),add=fs.readFileSync('scripts/history.rules.inc','utf8');
+ // Enforce both release pins. Strip exactly the reviewed catalogue extension,
+ // then verify the history additions against their original immutable baseline.
+ const {expected}=require('../scripts/check-live-rules.cjs');
+ assert.equal(fs.readFileSync('firestore.release.rules','utf8'),expected(150));
+ const live=expected(149),add=fs.readFileSync('scripts/history.rules.inc','utf8');
  assert.equal(live.split(add).length,2);
  const guard="    && (group != 'orders' || resource.data.date >= '2026-12-13' && request.resource.data.date >= '2026-12-13')\n";
  assert.equal(live.split(guard).length,2);
