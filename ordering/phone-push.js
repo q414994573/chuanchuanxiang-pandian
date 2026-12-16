@@ -73,6 +73,41 @@
     return task;
   }
   const ownerKey='ccx-phone-push-owner';
+  // Cleanup is optional. Its metadata never gates registration or delivery.
+  // A fresh enrollment must not inherit cards from the previous account.
+  const noticeBoundary=ownerKey+':notice-boundary';
+  let boundaryFailed=false,retired=-1;
+  function markEnrollment(uid){
+    try{
+      localStorage.setItem(noticeBoundary,JSON.stringify({uid,since:null}));
+      boundaryFailed=false;
+    }catch{boundaryFailed=true;}
+  }
+  function signalAccess(){
+    try{window.dispatchEvent(new Event('ccx-notice-access'));}catch{}
+  }
+  function noticeAccess(uid,serverUpper){
+    try{
+      if(!uid||current?.uid!==uid||retired===generation||!enabled||!confirmed||registrationChecking||pending||
+         !registration||boundaryFailed||Notification.permission!=='granted'||
+         localStorage.getItem(ownerKey)!==uid||localStorage.getItem(cleanupKey(uid)))return null;
+      const record=localStorage.getItem(noticeBoundary);
+      // Existing installations already have an authenticated subscription owner.
+      let since=0;
+      if(record!==null){
+        const bound=JSON.parse(record);
+        if(bound.uid!==uid)return null;
+        since=bound.since;
+        if(since===null){
+          if(!(Number.isFinite(serverUpper)&&serverUpper>0))return null;
+          since=Math.ceil(serverUpper);
+          localStorage.setItem(noticeBoundary,JSON.stringify({uid,since}));
+        }
+        if(!Number.isSafeInteger(since)||since<=0)return null;
+      }
+      return {registration,generation,since};
+    }catch{return null;}
+  }
   const samsung=/SamsungBrowser\//i.test(navigator.userAgent || '');
   const supported=()=> 'serviceWorker' in navigator && 'Notification' in window;
   const unavailable=samsung?'请更新三星浏览器，并在普通标签页打开川川香。':'请从手机主屏幕打开川川香，再开启通知。';
@@ -140,12 +175,13 @@
                 }
               }
               if(version!==generation){await revoke(sub,account);return;}
-              localStorage.setItem(ownerKey,account.uid);enabled=true;confirmed=true;keyCheck=compareKey(sub);
+              localStorage.setItem(ownerKey,account.uid);
+              markEnrollment(account.uid);enabled=true;confirmed=true;keyCheck=compareKey(sub);
             }
           });
           note='';
         } catch(e){if(version===generation)note=e.name==='NotAllowedError'?permissionHint:'未确认。'+e.message+(e.status?'（HTTP '+e.status+'）':'');}
-        finally{if(version===generation){pending=false;render();}}
+        finally{if(version===generation){pending=false;render();if(confirmed)signalAccess();}}
       };
       card.append(label,button,hint);
       const check=document.createElement('button');
@@ -219,6 +255,7 @@
   }
   customElements.define('ccx-phone-settings',Settings);
   window.ccxPhone={
+    noticeAccess,
     async finalized(orderId,mutationId){
       if(!endpoint||!current||!orderId||!mutationId)return;
       try{await api('/finalized',{orderId,mutationId});}
@@ -281,12 +318,12 @@
           catch(e){if(version===generation)note='未确认。'+(e.status?'HTTP '+e.status+'。':'')+'可重新登记本机通知。';}
         }
       }catch{if(version===generation){registrationChecking=false;note='未确认。通知服务暂时连不上，重新打开网页可重试。';}}
-      if(version===generation)render();
+      if(version===generation){render();if(confirmed)signalAccess();}
     },
     async detach(){
       if(!endpoint || !supported())return;
       const account=current;
-      ++generation;
+      retired=++generation;
       await serialize(async()=>{
         const reg=await navigator.serviceWorker.getRegistration('./');
         const sub=await reg?.pushManager?.getSubscription();

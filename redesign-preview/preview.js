@@ -258,6 +258,7 @@ function installShopClock(c,ms,slack,source){
   if(c.epoch===sessionEpoch&&shopLive()){updateSupplierNetworkNotes();syncShopClock(true);}
  },Math.min(source==='phone'?30000:3600000,remaining>0?remaining:until+1));
  updateSupplierNetworkNotes();
+ if(source==='server')noticeCleanupSignal();
  return verifiedDay();
 }
 async function syncShopClock(force=false){
@@ -337,6 +338,47 @@ function subscribeTrace(listener){
  traceRefresh=listener;
  return ()=>{if(traceRefresh===listener)traceRefresh=null;};
 }
+// Optional, foreground-only reader. Its failures never propagate to the
+// order, clock, phone subscription, delivery, or notification click paths.
+let noticeCleaner=null;
+function noticeIdentity(){
+ if(!shopLive()||!user?.uid||!member?.active||!peerApi||!api||!peerLatest)return '';
+ return sessionEpoch+'/'+user.uid+'/'+Entry.noticeCleanup.key(peerLatest);
+}
+function noticeVisible(element){
+ if(!element?.isConnected)return false;
+ const rect=element.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+ return rect.width>0&&rect.height>0&&element.contains(document.elementFromPoint(x,y));
+}
+function noticeState(){
+ const identity=noticeIdentity();
+ if(!identity||releaseLocked||isolatedDraft||exportOffline()||document.visibilityState!=='visible'||
+    !document.hasFocus()||document.querySelector('#ccx-welcome,#ccx-start-help')||
+    wakeNeeded||wakeRead||wakeFailed?.client===peerApi||watchFailure?.client===peerApi||
+    cachedHead===peerApi||clockAnchor?.source!=='server'||clockErr||cloudConflict)return null;
+ const day=verifiedDay(),cutoff=verifiedDay(overnightGrace);
+ if(!day||!cutoff)return null;
+ const until=clockAnchor.ms+clockTick()-clockAnchor.tick+clockAnchor.slack;
+ const access=window.ccxPhone?.noticeAccess?.(user.uid,until);
+ if(!access)return null;
+ const bar=app.querySelector('.bar[data-notice-order]');
+ const shown=screen==='order'&&peerViewing&&order?.orderStage==='finalized'&&
+   order.id===peerLatest.orderId&&order.mutationId===peerLatest.mutationId&&
+   peerLatest.body===order.snapshot&&bar?.dataset.noticeOrder===order.mutationId&&
+   !query&&!yellowOnly&&!noticeEditing()&&!dispatchBlock()&&!dirtyCount()&&
+   !document.querySelector('dialog[open]')&&noticeVisible(bar.querySelector('.cats'))&&
+   (!bar.querySelector('.changes-banner')||noticeVisible(bar.querySelector('.changes-banner')));
+ return {...access,day,cutoff,until,scope:new URL('./',location.href).href,
+   epoch:sessionEpoch,uid:user.uid,head:peerLatest,peer:peerApi,api,order,versions:history,
+   shown:shown?identity:''};
+}
+function noticeCleanupSignal(kind){
+ try{
+  if(!PRODUCTION||!window.ccxPhone?.noticeAccess)return;
+  noticeCleaner??=Entry.noticeCleanup.create({identity:noticeIdentity,state:noticeState});
+  noticeCleaner.signal(kind);
+ }catch{}
+}
 function peerReceive(record,force=false){
  if(record&&peerLatest&&record.revision<peerLatest.revision)return;
  if(setup84?.adjust&&!matchesScopeHead(setup84,record)){
@@ -345,6 +387,7 @@ function peerReceive(record,force=false){
   if(!saving&&screen==='more')toast('共同盘货已更新，已关闭原范围选择，请重新核对');
  }
  record=timedHead(record);peerLatest=record;showHeadTime(record);traceRefresh?.(record);statsRefresh?.(record);if(!record&&shopLive()){preparedExport=null;updateSupplierNetworkNotes();return;}if(!record||peerFlight||peerRestoreFlight||cloudConflict&&!peerBase)return;
+ noticeCleanupSignal();
  const pinned=entryOrderId();
  if(pinned&&pinned!==record.orderId&&order?.id===pinned){
   peerViewing=false;
@@ -483,6 +526,7 @@ async function visitLatestNotice(tag,active){
  screen='order';yellowOnly=false;query='';moduleScroll.order=0;
  if(!categories84().some(([cat])=>cat===orderCat))orderCat=scopeOf()?.[0]||'kr';
  render();window.scrollTo?.(0,0);
+ noticeCleanupSignal('enter');
  return order.mutationId!==mutation?'updated':amended?'amendment':'current';
 }
 function openNotifiedCurrent(tag){
@@ -537,6 +581,7 @@ async function openSharedSession(authEpoch){
       if(PRODUCTION&&new URLSearchParams(location.search).get('view')==='order'&&peerLatest?.stage==='finalized'&&!cloudConflict)screen='order';
       if(requested&&requested!==peerLatest?.orderId)await openOrder(requested);
       render();
+      if(authEpoch===sessionEpoch)noticeCleanupSignal('enter');
       if(PRODUCTION&&authEpoch===sessionEpoch)window.ccxNoticeNavigation?.ready({latest:visitLatestNotice,editing:noticeEditing,openCurrent:openNotifiedCurrent,read:readNotifiedRevision});
 }
 async function peerStart(){
@@ -628,6 +673,7 @@ async function peerOpenCurrent(){
  // before clearing the previous view, or peerReceive will reject the old read.
  const record=peerLatest?.revision>read.revision?peerLatest:read;
  followCurrentEntry();peerViewing=true;peerBase=null;order=null;peerReceive(record);screen=record.stage==='finalized'?'order':'count';query='';render();
+ noticeCleanupSignal('enter');
 }
 async function peerUseRemote(){
 
@@ -1388,6 +1434,7 @@ function recheckOnReturn(trailing=false,noticeId=null){
    // order. Remember the server head even if this notification must leave
    // the historical selection intact. Never promote the cached former head.
    else if(shopLive()&&noticeId)peerReceive(head);
+   if(shopLive()&&!noticeId&&peerLatest?.mutationId===head.mutationId)noticeCleanupSignal('enter');
   }catch{
    if(req.epoch===sessionEpoch&&req.client===peerApi&&req===wakeRead){wakeFailed=req;wakeNeeded=true;}
   }finally{
@@ -2463,6 +2510,7 @@ function render(){
  }
  if(findFocused)document.getElementById('find')?.focus({preventScroll:true});
  if(keypad||textMode)scrollActive();
+ if(screen==='order'&&order?.orderStage==='finalized')noticeCleanupSignal();
 }
 function orderStageLabel(){return order?.orderStage!=='finalized'?'未定稿':amendLocked()?'已确认 · 修改尚未保存':shopLive()?'已定稿':'已定稿 · 可复制或分享';}
 function currentStageText(){
@@ -2594,7 +2642,8 @@ function orderCats(){
 }
 function orderShell(head,dock){
  if(orderSearchOpen)return orderSearchHtml()+((canAmend()||amendLocked())?dock:'');
- return `<div class="bar">${pinnedStatusHtml(head)}${yellowBanner()}${textBar()}${orderCats()}${orderSearchEntry()}</div><div id="rows">${query?searchHits():orderPane()}</div>${sharedPadHtml()}${dock}`;
+ const mark=shopLive()&&order?.orderStage==='finalized'?' data-notice-order="'+E(order.mutationId)+'"':'';
+ return `<div class="bar"${mark}>${pinnedStatusHtml(head)}${yellowBanner()}${textBar()}${orderCats()}${orderSearchEntry()}</div><div id="rows">${query?searchHits():orderPane()}</div>${sharedPadHtml()}${dock}`;
 }
 function orderPane(){
  return `${reviewPanel(orderCat)}${blockHtml(orderCat)}`;
@@ -3136,6 +3185,7 @@ function tryLeave(next){
  if(next!=='order')editId=null;
  moduleScroll[departing]=leavingY;
  screen=next;searchScroll=null;searchCat=null;if(next!=='count')query='';render();
+ if(next==='order')noticeCleanupSignal('enter');
  const destination=next;
  requestAnimationFrame(()=>{if(screen===destination)window.scrollTo(0,moduleScroll[destination]||0);});
  if(next==='more'&&api)loadList();
@@ -3289,7 +3339,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='find-date'){const date=document.getElementById('orderDate')?.value;if(!date){toast('请先选择日期');return;}await findOrders(date);return;}
   if(act==='all-orders'){const input=document.getElementById('orderDate');if(input)input.value='';await findOrders();return;}
   if(act==='older-orders'){await findOrders(directoryDate,true);return;}
-  if(act==='latest-order'){if(dirtyCount()||editId){toast('请先保存当前修改并收起键盘，再打开最新订单');return;}busy=true;const latest=await checkLatest();if(dirtyCount()||editId){toast('已保留刚才的输入，请保存后再打开');return;}if(latest)await openOrder(latest.id,true);return;}
+  if(act==='latest-order'){if(dirtyCount()||editId){toast('请先保存当前修改并收起键盘，再打开最新订单');return;}busy=true;const latest=await checkLatest();if(dirtyCount()||editId){toast('已保留刚才的输入，请保存后再打开');return;}if(latest){await openOrder(latest.id,true);if(screen==='order'&&peerViewing&&order?.id===latest.id)noticeCleanupSignal('enter');}return;}
   if(act==='wake-retry'){wakeNeeded=true;await recheckOnReturn();return;}
   if(act==='peer-current'){busy=true;await peerOpenCurrent();return;}
   if(act==='new-blank'){busy=true;await peerNewBlank();return;}
@@ -3332,7 +3382,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='restore'){restoreLine(b.dataset.id);return;}
   if(act==='ack'){const id=b.dataset.id;const qty=qtyOf(id);if(order)ack[id]=qty;else{draft.ackWrong[id]=qty;persistLocal();}render();return;}
   if(act==='yellow-only'){yellowOnly=!yellowOnly;query='';render();return;}
-  if(act==='yellow-ok'){acknowledgeChanges();yellowOnly=false;render();return;}
+  if(act==='yellow-ok'){acknowledgeChanges();yellowOnly=false;render();noticeCleanupSignal('enter');return;}
   if(act==='copy'||act==='share'){busy=true;await supplierExport(b.dataset.cat,act==='share');return;}
   if(act==='finalize'||act==='reopen'){busy=true;await changeOrderStage(act==='finalize'?'finalized':'pending');return;}
   if(act==='resume-order'){busy=true;await resumeReviewedOrder();return;}
@@ -3354,7 +3404,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='use-cloud-order'){await useCloudOrder();return;}
   if(act==='logout-cancel'){const a=currentAmendment();if(a)a.exitRequested=false;render();return;}
   if(act==='logout'||act==='logout-save'||act==='logout-discard'){await leaveAccount(act);return;}
-  if(act==='open-cloud'){if(textMode&&readPlain()===false)return;if(commitOrderEdit()===false)return;if(dirtyCount()&&!await ask('切换订单','切换订单','还有修改没保存，确定切换订单吗？'))return;busy=true;await openOrder(b.dataset.id);return;}
+  if(act==='open-cloud'){if(textMode&&readPlain()===false)return;if(commitOrderEdit()===false)return;if(dirtyCount()&&!await ask('切换订单','切换订单','还有修改没保存，确定切换订单吗？'))return;busy=true;await openOrder(b.dataset.id);if(screen==='order'&&peerViewing&&order?.id===b.dataset.id)noticeCleanupSignal('enter');return;}
   if(act==='restore-rev'){if(historicalShopOrder())throw Error('历史订单只供查阅。');if(order?.orderStage==='finalized')throw Error('订单已定稿，请先解除定稿');const v=history.find(x=>x.revision===Number(b.dataset.revision));if(!v)return;if(!canCount()||sample)return;restoreVersion(v);return;}
  }catch(err){toast(Entry.sheet.message(err));}
  finally{busy=false;}
@@ -3456,6 +3506,20 @@ window.addEventListener('online',()=>{networkStatus();if(!archiveAmounts&&user&&
 window.addEventListener('offline',()=>{networkStatus();updateSupplierNetworkNotes();cloudPending=true;paintBackupStatus();});
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!==lastLocalRaw){localConflict=true;clearTimeout(cloudTimer);paintBackupStatus();}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){recheckOnReturn();if(cloudPending)flushCloud();}});
+if(PRODUCTION&&window.ccxPhone?.noticeAccess){
+ window.addEventListener('ccx-notice-access',()=>noticeCleanupSignal());
+ window.addEventListener('focus',()=>noticeCleanupSignal());
+ window.addEventListener('pagehide',()=>noticeCleanupSignal('stop'));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)noticeCleanupSignal('stop');});
+ document.addEventListener('close',()=>noticeCleanupSignal(),true);
+ const welcome=document.getElementById('ccx-welcome');
+ if(welcome&&typeof MutationObserver==='function'){
+  const observer=new MutationObserver(()=>{
+   if(!welcome.isConnected){observer.disconnect();noticeCleanupSignal();}
+  });
+  observer.observe(welcome.parentNode,{childList:true});
+ }
+}
 
 async function loadList(){
  const box=document.getElementById('cloudList');if(!box||!api)return;
@@ -3684,6 +3748,7 @@ async function boot(){
   if(!cfg.enabled){status=configFailed?'云端配置加载失败，尚未连接云端。本机草稿仍可继续盘货或下载备份；联网后刷新重试。':'云端没打开。本机照样能盘货。';render();return;}
   const firebaseApp=initializeApp(cfg.firebase);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);
   onAuthStateChanged(auth,async u=>{
+   noticeCleanupSignal('stop');
    Entry.sheet.cancel();setup84=null;vaultRunning=false;vaultStatus='';
    traceRefresh=statsRefresh=null;document.querySelector('.ccx-trace')?.close();document.querySelector('#ccx-order-stats')?.close();
    isolatedDraft=false;productSpeech.stop();if(peerBase)peerSavedBase=peerBase;amendment=null;amendmentCell=null;sessionEpoch++;baseline=null;archives=[];archiveAmounts=null;archiveNotice='';peerArchivePage=null;peerArchiveDetail=null;peerFlight=null;peerRestoreFlight=null;if(peerStop)peerStop();peerStop=null;peerApi=null;peerBase=null;peerLatest=null;peerConflict='';clearTimeout(orderTimer);orderAutoBlocked=false;orderBase=null;orderObserved='';cloudReady=false;cloudConflict=false;clearTimeout(cloudTimer);
