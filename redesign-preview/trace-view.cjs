@@ -36,7 +36,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
  <main><section class="tr-filter"><div><input aria-label="订单日期" type="date"><select aria-label="选择盘货"></select></div>
  <p class="tr-kicker" id="tr-which" hidden></p>
  <div class="tr-fields"><input type="search" placeholder="搜商品名或别名，如 大葱" aria-label="搜索商品">
- <p id="tr-scope"></p><div><select aria-label="操作人" aria-describedby="tr-scope"></select><select aria-label="订货状态" aria-describedby="tr-scope"><option>全部状态</option><option>已订</option><option>不订</option><option>待定</option><option>未盘</option><option>有变动</option></select></div></div>
+ <p id="tr-scope"></p><div><select aria-label="操作人" aria-describedby="tr-scope"></select><select aria-label="订货状态" aria-describedby="tr-scope"><option>全部状态</option><option>已订</option><option>不订</option><option>待定</option><option>未盘</option><option>有变动</option><option>已移出</option></select></div></div>
  <nav>${['商品','时间轴','交接记录','核查清单','订单版本'].map((x,i)=>`<button data-tr="tab" data-i="${i}">${x}</button>`).join('')}</nav><div class="tr-categories" role="group" aria-label="商品分类" hidden></div></section>
  <article aria-live="polite"></article></main>`;
  const $=s=>modal.querySelector(s),[date,search]=modal.querySelectorAll('input'),[picker,person,status]=modal.querySelectorAll('select'),out=$('article');
@@ -204,9 +204,11 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
  function details(p,list){
   const name=esc(itemName(p)),start=Math.max(0,list.length-shownCount);
   const earlier=start?'<button data-tr="earlier">查看更早的 '+Math.min(eventStep,start)+' 条操作</button>':'';
-  const items=list.slice(start).map((e,i)=>'<li>'+operation(e,i+start===list.length-1)+'</li>').join('');
+  const rejoined=list.at(-1)?.b==='已移出'&&Core.inScope(d,p)&&Result.current(d,p.id)==='未盘';
+  const items=list.slice(start).map((e,i)=>'<li>'+operation(e,!rejoined&&i+start===list.length-1)+'</li>').join('');
   return '<div class="tr-details" id="tr-detail">'+earlier+
    (items?'<ol aria-label="'+name+'的本单操作，按保存顺序排列">'+items+'</ol>':'<p>没有已保存的逐项记录</p>')+
+   (rejoined?'<p>已重新加入本单范围，当前未盘</p>':'')+
    '<button data-tr="history" data-id="'+esc(p.id)+'">查看'+name+'的历次定稿单 <span aria-hidden="true">›</span></button></div>';
  }
  function draw(){
@@ -230,7 +232,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
    if(!pending.has(d))void loadPages(d);
    return;
   }
-  const {categories,selected,rows:filtered,timeline,names,total,final}=filterTrace(visible(),Core,{
+  const {categories,selected,rows:filtered,timeline,names,total,outside,final}=filterTrace(visible(),Core,{
    tab,category,aliasesOf,query:search.value,user:person.value,userName:person.selectedOptions[0]?.text,
    status:status.selectedIndex>0?status.value:''
   });
@@ -239,15 +241,17 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
   const signer=d.status!=='reviewed'?(archived&&d===record?.draft?'已保留草稿':'盘货中'):
    final?.n?'最近整单定稿人 '+esc(final.n)+' '+esc(time(final.t)):`<span data-first-signer>${esc(signerText(orderMeta()?.id))}</span>`;
   const count=tab===2?'交接 '+timeline.length+' 次':tab===1?'当时操作 · '+filtered.length+' 样 · '+timeline.filter(e=>e.id).length+' 条商品记录':(person.value?'最后操作 · ':'')+'匹配 '+filtered.length+' 样';
+  const removedCount=filtered.filter(row=>outside.has(row.p.id)).length;
+  const scopeNote=removedCount?' · 含 '+removedCount+' 样已移出本单范围，仅保留轨迹':'';
   const missingTrail=Period.legacy(d.date)&&!events(visible()).some(e=>e.id);
   const summary=(missingTrail?'<p class="trace-note">这份旧单没有保存逐项盘货轨迹。已保存的定稿和改单记录可在「订单版本」查看。</p>':'')+
-   `<p>${count} · 整单 ${total} 样<br>${signer}<br>韩国时间 · ${stamp()}${tab===1?' · 最新在前':''}</p>${Period.legacy(d.date)?'<p>旧单存档 · 不纳入正式统计</p>':''}${visible().trace?.partial?'<p>部分早期记录未保留</p>':''}`;
+   `<p>${count}${scopeNote} · 整单 ${total} 样<br>${signer}<br>韩国时间 · ${stamp()}${tab===1?' · 最新在前':''}</p>${Period.legacy(d.date)?'<p>旧单存档 · 不纳入正式统计</p>':''}${visible().trace?.partial?'<p>部分早期记录未保留</p>':''}`;
   let html='';
   if(tab===1||tab===2){
-   html=timeline.map(e=>e.left?hand(e):`<section>${e.id?'<strong>'+esc(names.get(e.id))+'</strong>':'<div class="tr-kicker">整单操作</div>'}${operation(e)}</section>`).join('');
+   html=timeline.map(e=>e.left?hand(e):`<section>${e.id?'<strong>'+esc(names.get(e.id))+'</strong>'+(outside.has(e.id)?' <small>已移出本单范围</small>':''):'<div class="tr-kicker">整单操作</div>'}${operation(e)}</section>`).join('');
   }else for(const {p,list,value:v,flags,current,owner:last} of filtered){
    const open=expanded===p.id;
-   const shown=current==='未盘'&&v!=='未盘'?'未盘 · 待核对':current==='待定'?'待定':v;
+   const shown=current==='已移出'?'已移出本单范围':current==='未盘'&&v!=='未盘'?'未盘 · 待核对':current==='待定'?'待定':v;
    const brief=last?[last.n||'操作人未记录',last.k,time(last.t)].join(' · '):missingTrail?'旧单 · 无逐项记录':current==='未盘'&&!list.length?'尚未盘点':'操作人未记录';
    const summaryText=open?itemName(p)+' · 本单'+(visible().trace?.partial?'已保留':'全部')+' '+list.length+' 条操作':brief;
    html+=`<section><button class="tr-row" data-tr="item" data-id="${esc(p.id)}" aria-expanded="${open}" ${open?'aria-controls="tr-detail"':''}>

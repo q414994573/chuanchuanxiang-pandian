@@ -1,5 +1,6 @@
 'use strict';
 const {complete}=require('./item-result.cjs');
+const {CATS}=require('./count-flow.cjs');
 const state=(d,id)=>{
  const r=d.items[id];
  return (d.deferred?.[id]?'待定':'')+(r.decision==='skip'?'不订':r.quantity?r.quantity+r.unit:'未盘');
@@ -19,6 +20,12 @@ function record(before,d,Core,uid,name,kind='save',local=null,roll=null){
   for(const p of d.catalog){
    const id=p.id,a=state(before,id),b=state(d,id);
    if(a===b)continue;
+   // Only a committed transition can explain a clear. Older records may be
+   // ordinary edits and must never be relabelled when viewing a later scope.
+   if(kind==='save'&&Core.inScope(before,p)&&!Core.inScope(d,p)&&b==='未盘'){
+    push('移出范围并清空',{id,a,b:'已移出'});
+    continue;
+   }
    const h=local?.traceHints?.[id];
    const direct=h?.uid===uid&&h.kind==='next'&&b==='不订'&&a==='未盘';
    const erased=h?.uid===uid&&h.kind==='erased'&&b==='不订';
@@ -28,6 +35,16 @@ function record(before,d,Core,uid,name,kind='save',local=null,roll=null){
   if(kind==='save'&&add.length&&last&&last.u!==uid){
    const left=before.catalog.filter(p=>Core.inScope(before,p)&&!complete(before,p.id)).map(p=>p.id);
    add.unshift({k:'换人操作',t,u:uid,n:name,from:last.n,left});
+  }
+  // A scope-only change (including re-adding an empty group) is an order
+  // event. It cannot claim a product or create an extra handoff.
+  if(kind==='save'&&Array.isArray(before.scope)&&Array.isArray(d.scope)){
+   const changes=[];
+   for(const [cat,,title] of CATS){
+    const was=before.scope.includes(cat),now=d.scope.includes(cat);
+    if(was!==now)changes.push((now?'加入':'移出')+title);
+   }
+   if(changes.length)push('调整盘货范围 · '+changes.join('、'));
   }
  }else push(kind==='reopen'?'重新打开':'确认整单');
  if(!add.length)return;

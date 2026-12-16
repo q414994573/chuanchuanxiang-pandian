@@ -26,31 +26,43 @@ function ownerOf(d,id,list,value=state(d,id),status=Result.current(d,id)) {
 function filterTrace(d, Core, { tab=0, category='', query='', user='', userName='', status='', aliasesOf }={}) {
   const all = events(d), by = new Map(), names = new Map(), counts = new Map();
   const term = query.trim();
-  // Parse the query once across this order's scope, before filtering by category,
-  // person or outcome. This keeps the multi-product and Korean search semantics.
-  const hits = term && createIndex(d.catalog.filter(p=>Core.inScope(d,p)),aliasesOf).find(term);
   const actor = e => !user || user === e.u;
   const candidates = [], searched = new Set(), matched = new Set();
   for (const e of all) if (e.id) {
     if (!by.has(e.id)) by.set(e.id, []);
     by.get(e.id).push(e);
   }
-  for (const p of d.catalog) {
-    if (!Core.inScope(d,p)) continue;
-    const cat = catOf(p), name = label(p);
-    names.set(p.id,name);
+  // Include saved actions outside the current scope without treating all
+  // unselected products as counted, ordered or still needing review.
+  const outside = new Set(), handoffIds = new Set(all.flatMap(e=>e.left||[]));
+  let total=0;
+  const visible=d.catalog.filter(p=>{
+    if(Core.inScope(d,p)){total++;return true;}
+    outside.add(p.id);
+    return (tab===0||tab===1)&&by.has(p.id) || (tab===1||tab===2)&&handoffIds.has(p.id);
+  });
+  const hits = term && createIndex(visible,aliasesOf).find(term);
+  for (const p of visible) {
+    const cat = catOf(p), removed=outside.has(p.id);
+    names.set(p.id,label(p));
+    if(removed&&!by.has(p.id)){
+      if(!hits||hits.has(p.id))searched.add(p.id);
+      continue;
+    }
     if (!counts.has(cat)) counts.set(cat,0);
     if (hits && !hits.has(p.id)) continue;
     searched.add(p.id);
     if (tab === 2) continue;
     const list = by.get(p.id) || [], value = state(d,p.id);
-    const current = Result.current(d,p.id), owner = ownerOf(d,p.id,list,value,current);
+    const current = removed?'已移出':Result.current(d,p.id);
+    const owner = removed?list.at(-1):ownerOf(d,p.id,list,value,current);
     const changed = (e,i) => i>0 || e.a!=='未盘';
     if (tab===1) {
       let found=false;
       list.forEach((e,i)=>{
         if(!actor(e))return;
-        if(status==='有变动' ? !changed(e,i) : status && Result.recorded(p,e.b)!==status)return;
+        const outcome=e.b==='已移出'?'已移出':Result.recorded(p,e.b);
+        if(status==='有变动' ? !changed(e,i) : status && outcome!==status)return;
         matched.add(e);found=true;
       });
       if(!found)continue;
@@ -73,7 +85,7 @@ function filterTrace(d, Core, { tab=0, category='', query='', user='', userName=
     if (tab !== 1) return false;
     return e.id ? ids.has(e.id)&&matched.has(e) : actor(e)&&!term&&!status;
   }).reverse() : [];
-  return { categories, selected, rows, timeline, names, total:names.size, final:all.findLast(e=>e.k==='确认整单') };
+  return { categories, selected, rows, timeline, names, total, outside, final:all.findLast(e=>e.k==='确认整单') };
 }
 
 // Require a continuous version chain from revision 1. A later editor is not proof.
