@@ -58,6 +58,34 @@ function mount(){
  }
  window.rehearsal={tags,show,enter(){noticeCleanupSignal('enter');}};
  show(2);
+ syncShopClock=async()=>day;
+ Object.assign(window.rehearsal,{
+  reset(){
+   noticeCleanupSignal('stop');window.tray.closed.length=0;show(2);
+   window.rehearsal.reads=0;window.rehearsal.release=null;
+   peerApi.read=async()=>{window.rehearsal.reads++;return C.clone(peerLatest);};
+  },
+  hold(){
+   const old=C.clone(peerLatest),r=window.rehearsal;
+   peerApi.read=async()=>{
+    if(++r.reads===1)return new Promise(resolve=>{r.release=()=>resolve(old);});
+    return C.clone(peerLatest);
+   };
+  },
+  detail(){
+   const r=window.rehearsal;
+   const next={...peerLatest,revision:103,mutationId:rows[2].mutationId,
+    body:rows[2].snapshot,draft:JSON.parse(rows[2].snapshot),updatedAt:rows[2].updatedAt};
+   api.read=()=>new Promise(resolve=>{r.detailReady=()=>resolve(C.clone(rows[2]));});
+   api.history=async()=>C.clone(rows.slice().reverse());
+   peerApi.read=async()=>C.clone(next);
+  },
+  fail(){peerApi.read=async()=>{throw Error('offline fixture');};},
+  reconnect(){peerApi.read=async()=>C.clone(peerLatest);},
+  resume(){window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'));},
+  blocked(){try{requireConfirmedSupplierOrder();return false;}catch{return true;}},
+  pending(){return !!wakeRead;},
+ });
 }
 const js=require('esbuild').buildSync({stdin:{
  contents:"window.CountCore=require('../count-core.js');\n"+appSource+'\n('+mount.toString()+')();',
@@ -116,6 +144,48 @@ const html=`<!doctype html><html lang="zh-CN" data-order-mode="production"><head
   await page.waitForFunction(()=>window.tray.closed.length>=3);
   assert.deepEqual((await closed()).sort(),tags.slice().sort());
   cases.push('intentional return covers the new revision');
+  const progress=page.locator('#ccx-return-state');
+  await page.evaluate(()=>{const r=window.rehearsal;r.reset();r.hold();r.resume();});
+  assert.equal(await page.evaluate(()=>window.rehearsal.blocked()),true);
+  await progress.waitFor();assert.match(await progress.innerText(),/正在核对最新订单/);
+  const pos=await progress.boundingBox();
+  assert.ok(Math.abs(pos.x+pos.width/2-196.5)<3&&Math.abs(pos.y+pos.height/2-422)<3);
+  assert.deepEqual(await closed(),[]);
+  await page.evaluate(()=>window.rehearsal.release());
+  await progress.waitFor({state:'detached'});
+  await page.waitForFunction(()=>window.tray.closed.length>=2);
+  assert.deepEqual((await closed()).sort(),tags.slice(0,2).sort());
+  cases.push('focus-only return protects export instantly, shows centered status and checks only the visible version');
+  await page.evaluate(()=>{const r=window.rehearsal;r.reset();r.hold();r.resume();r.show(3);r.release();});
+  await page.waitForFunction(()=>window.tray.closed.length>=3);
+  assert.deepEqual((await closed()).sort(),tags.slice().sort());
+  assert.equal(await rolls.innerText(),'4봉');
+  assert.equal(await page.evaluate(()=>window.rehearsal.reads),3);
+  cases.push('older read overtaken by listener rechecks once and verifies exact new head before closing');
+  await page.evaluate(()=>{const r=window.rehearsal;r.reset();r.fail();r.resume();});
+  await progress.locator('button').waitFor();
+  assert.equal(await page.evaluate(()=>window.rehearsal.blocked()),true);
+  assert.deepEqual(await closed(),[]);
+  await page.evaluate(()=>window.rehearsal.reconnect());
+  await progress.locator('button').tap();
+  await progress.waitFor({state:'detached'});
+  await page.waitForFunction(()=>window.tray.closed.length>=2);
+  assert.equal(await page.evaluate(()=>window.rehearsal.blocked()),false);
+  cases.push('failure keeps tray, protects export, retry recovers');
+  await page.evaluate(()=>{const r=window.rehearsal;r.reset();r.detail();r.resume();});
+  await progress.waitFor();assert.match(await progress.innerText(),/已定稿，正在读取明细/);
+  assert.equal(await page.evaluate(()=>window.rehearsal.blocked()),true);
+  assert.deepEqual(await closed(),[]);
+  await page.evaluate(()=>window.rehearsal.detailReady());
+  await progress.waitFor({state:'detached'});
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await page.waitForTimeout(1250);
+  assert.deepEqual(await closed(),[]);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.waitForFunction(()=>window.tray.closed.length>=3);
+  assert.deepEqual((await closed()).sort(),tags.slice().sort());
+  assert.equal(await rolls.innerText(),'4봉');
+  cases.push('order details load separately, early tray pull cancels removal, next focus verifies again');
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({engine,passed:cases.length,cases,errors}));
  }finally{await browser.close();}

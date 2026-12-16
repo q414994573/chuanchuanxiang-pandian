@@ -208,3 +208,20 @@ test('a long order check decodes the snapshot once and still catches every dirty
  order.stockUnits.p9='g';order.quantities.p8=1;ctx.baseUnits.p7='kg';ctx.stocks.p6=5;
  assert.equal(dirty(),4);assert.equal(n,2);
 });
+
+test('one short rescan after an ignored close, separate WebKit grace period, no new version swallowed',async()=>{
+ const s=sample(),{ctl,fire,timers}=schedule(s);let calls=0;
+ s.list.length=1;s.list[0].close=()=>{if(++calls===2)s.closed.push(s.a);};
+ s.registration.getNotifications=async()=>s.list.filter(c=>!s.closed.includes(c.tag));
+ ctl.signal('enter');await fire(200);await fire(750);assert.deepEqual(s.closed,[]);
+ s.list.push(s.card(s.c));await fire(4000);await fire(0);await fire(750);
+ assert.deepEqual(s.closed,[s.a]);await fire(36000);await fire(0);await fire(750);
+ assert.equal(calls,2);assert.equal(timers.size,0);
+});
+test('short rescan cannot consume a foreground listener update, even during enumeration',async()=>{
+ const s=sample(),{ctl,fire}=schedule(s);s.list.length=1;
+ s.registration.getNotifications=async()=>[];
+ ctl.signal('enter');await fire(200);await fire(750);
+ s.registration.getNotifications=async()=>{ctl.signal('stop');return s.list;};
+ await fire(4000);await fire(0);await fire(750);assert.deepEqual(s.closed,[]);
+});
