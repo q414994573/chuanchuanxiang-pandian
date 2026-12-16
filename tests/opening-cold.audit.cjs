@@ -25,7 +25,7 @@ try{for(const [engine,width,height] of [['webkit',393,852],['webkit',440,956],['
   window.addEventListener('ccx-opening-done',()=>window.opened=performance.now());
   function frame(t){
    const el=document.querySelector('#ccx-welcome');
-   if(el)window.trace.push([t,el.dataset.film,el.getBoundingClientRect().height,document.querySelector('#ccx-start-help')!==null]);
+   if(el&&el.dataset.film)window.trace.push([t,el.dataset.film,el.getBoundingClientRect().height,getComputedStyle(el).visibility,performance.now()]);
    if(!window.opened)requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -34,7 +34,18 @@ try{for(const [engine,width,height] of [['webkit',393,852],['webkit',440,956],['
  await page.waitForFunction(()=>window.trace?.length>0,null,{timeout:12000});
  const rows=await page.evaluate(()=>window.trace);
  assert.match(rows[0][1],/^[a-e]$/);assert.ok(Math.abs(rows[0][2]-height)<1);
- if(run==='first')assert.ok(rows[0][3],'paint precedes delayed order code');
+ assert.equal(rows[0][3],'visible');
+ // The cover precedes the synchronous install.js tag. A browser can paint
+ // before it parses #ccx-start-help. Compare directly to the bundle response.
+ let bundleEnd;
+ if(run==='first'){
+  await page.waitForFunction(()=>document.querySelector('#app')?.innerText.includes('请登录'),null,{timeout:15000});
+  bundleEnd=await page.evaluate(()=>performance.getEntriesByType('resource')
+   .filter(r=>new URL(r.name).pathname.endsWith('/preview.bundle.js')&&r.responseEnd>0)
+   .map(r=>r.responseEnd).sort((a,b)=>a-b)[0]);
+  assert.ok(Number.isFinite(bundleEnd)&&rows[0][4]<bundleEnd,
+   'visible opening must precede order bundle delivery '+JSON.stringify([rows[0],bundleEnd]));
+ }
  await page.evaluate(()=>navigator.serviceWorker.ready);let keys=[];
  const inventory=()=>page.evaluate(async({shell,count})=>{const native=await(await caches.open(shell)).keys();if(native.length===count)return native.map(k=>k.url);
  const db=await new Promise((res,rej)=>{const r=indexedDB.open(shell,1);r.onupgradeneeded=()=>r.result.createObjectStore('assets');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
@@ -43,7 +54,7 @@ try{for(const [engine,width,height] of [['webkit',393,852],['webkit',440,956],['
  for(let n=0;n<120;n++){keys=await inventory();if(keys.length===count)break;await page.waitForTimeout(100);}
  assert.equal(keys.length,count,JSON.stringify(keys));await page.waitForTimeout(200);
  const nav=await page.evaluate(()=>performance.getEntriesByType('navigation')[0].toJSON());
- console.log(JSON.stringify({engine,width,height,run,firstOpeningFrameMs:Math.round(rows[0][0]),responseMs:Math.round(nav.responseStart),worker:nav.workerStart}));
+ console.log(JSON.stringify({engine,width,height,run,bundleEnd,firstOpeningFrameMs:Math.round(rows[0][0]),responseMs:Math.round(nav.responseStart),worker:nav.workerStart}));
  await page.waitForFunction(()=>window.opened&&!document.getElementById('ccx-welcome'),null,{timeout:7500});
  assert.ok(await page.evaluate(()=>window.opened-window.trace[0][0]<5600));
  if(run==='relaunch'){
