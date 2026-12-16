@@ -3,6 +3,7 @@ import {startReceipt,orderReceipt,pruneReceipts} from './order-receipts.mjs';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {handleDeviceTest} from './device-tests.mjs';
 import {messages} from './scanner.mjs';
+import {scanOrders} from './scan-retry.mjs';
 
 const origin = 'https://q414994573.github.io';
 const project = 'chuanchuanxiang-order';
@@ -49,15 +50,16 @@ function valid(sub) {
     /^[\w-]{87}$/.test(sub.keys?.p256dh) && /^[\w-]{22}$/.test(sub.keys?.auth);
 }
 const fields = ['date','orderStage','revision','updatedAt','updatedBy','updatedByName','mutationId','quantities','units'];
-async function orderEvents(id,headers) {
+async function orderEvents(id,headers,onInvalid) {
   const records=[];
+  const signal=onInvalid?AbortSignal.timeout(8000):undefined;
   let page;
   do {
     const url=new URL(root+'/orders/'+id+'/revisions');
     url.searchParams.set('pageSize','100');
     for (const field of fields) url.searchParams.append('mask.fieldPaths',field);
     if (page) url.searchParams.set('pageToken',page);
-    const data=await json(url,{headers});
+    const data=await json(url,signal?{headers,signal}:{headers});
     for(const doc of data.documents||[]) {
       const row=Object.fromEntries(fields.map(k=>[k,Object.values(doc.fields[k]||{})[0]]));
       if(row.units)row.units=Object.fromEntries(Object.entries(row.units.fields||{}).map(([id,v])=>[id,v.stringValue]));
@@ -65,7 +67,7 @@ async function orderEvents(id,headers) {
     }
     page=data.nextPageToken;
   } while(page);
-  return messages(id,records);
+  return messages(id,records,onInvalid);
 }
 async function enqueue(db,event,trigger) {
   const time=new Date(event.time).toISOString();
@@ -81,17 +83,23 @@ async function scan(env) {
   const headers={Authorization:'Bearer '+await reader(env)};
   const query={from:[{collectionId:'orders'}],select:{fields:[{fieldPath:'updatedAt'}]},where:{fieldFilter:{
     field:{fieldPath:'updatedAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:since}}}};
-  const orders=await json(root+':runQuery',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:query})});
-  for (const {document} of orders) {
-    if (!document) continue;
-    const id=document.name.split('/').pop();
-    if (!/^count-[\w-]+$/.test(id)) continue;
-    for(const event of await orderEvents(id,headers)) {
-      if(new Date(event.time).toISOString()>=since) await enqueue(db,event,'scan');
+  try {
+    const orders=await json(root+':runQuery',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:query})});
+    const ids=new Set();
+    for(const entry of orders) {
+      const id=entry?.document?.name?.split('/').pop();
+      if(/^count-[\w-]+$/.test(id))ids.add(id);
     }
+    await scanOrders(db,ids,since,end,async(id,lower,onInvalid)=>{
+      for(const event of await orderEvents(id,headers,onInvalid)) {
+        if(new Date(event.time).toISOString()>=lower)await enqueue(db,event,'scan');
+      }
+    });
+    await db.prepare("INSERT INTO state VALUES('cursor',?) ON CONFLICT(name) DO UPDATE SET value=max(value,excluded.value)").bind(end).run();
+  } finally {
+    // Pending deliveries must progress even if the discovery request failed.
+    await deliver(db,env,headers);
   }
-  await db.prepare("INSERT INTO state VALUES('cursor',?) ON CONFLICT(name) DO UPDATE SET value=max(value,excluded.value)").bind(end).run();
-  await deliver(db,env,headers);
 }
 async function deliver(db,env,headers,eventId=null) {
   const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription,row_number() OVER (PARTITION BY d.endpoint ORDER BY d.lease,d.rowid) AS device_position FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) ORDER BY device_position,d.lease,d.rowid LIMIT 15').bind(Date.now(),eventId,eventId).all();

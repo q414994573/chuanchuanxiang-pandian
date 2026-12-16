@@ -131,9 +131,9 @@ test('statistics: stale requests, unread chunks and wrong response windows do no
  }
  await assert.rejects(fetchRange(bad,to,from),/日期范围无效/);
 });
-test('statistics: synthetic submissions from the eight supported catalog versions and all scope combinations',()=>{
+test('statistics: synthetic submissions from the nine supported catalog versions and all scope combinations',()=>{
  const Core=require('../count-core.js'),Cloud=require('../cloud/core.cjs'),source=require('../current-order.json');
- for(const size of [129,137,138,142,144,146,147,149]){
+ for(const size of [129,137,138,142,144,146,147,149,150]){
   // Build through the app's compatibility mapper, then submit a fresh fake order.
   const prior={catalog:Array.from({length:size},()=>({}))};
   if(size>129&&size<149)prior.catalog[0]={id:'kr:59',name:'고추장(2kg)'};
