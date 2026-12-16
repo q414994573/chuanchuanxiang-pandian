@@ -106,10 +106,10 @@ async function sweep(state,allowedView,attempt){
 // renders may expire superseded orders but never advance the read position.
 function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
  const retried=new Set();
- let selected='',token=0,checkTimer,retryTimer,last='',running=false,queued=false;
+ let selected='',token=0,checkTimer,retryTimer,quickTimer,last='',running=false,queued=false;
  function stop(){
   token++;retried.clear();selected='';last='';queued=false;
-  cancel(checkTimer);cancel(retryTimer);checkTimer=retryTimer=null;
+  cancel(checkTimer);cancel(retryTimer);cancel(quickTimer);checkTimer=retryTimer=quickTimer=null;
  }
  function schedule(ms){
   if(checkTimer!=null)return;
@@ -133,12 +133,18 @@ function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
     if(!sameSession(first,second)||second.shown!==shown||second.order!==first.order||
        second.versions!==first.versions)return;
    }
+   // A transient read error, a late OS card or a refused close can recover
+   // quickly. One local rescan per explicit entrance; sweep still performs
+   // no database reads when there are no relevant notifications.
+   if(shown&&quickTimer==null){
+    quickTimer=delay(()=>{quickTimer=-1;if(generation===token)schedule(0);},4000);
+   }
    await sweep(read,shown,tag=>{
     // A late arrival or a slow first presentation gets one full grace period.
     if(generation!==token||retried.has(tag))return;
     retried.add(tag);
     cancel(retryTimer);
-    retryTimer=delay(()=>{retryTimer=-1;schedule(0);},36000);
+    retryTimer=delay(()=>{cancel(quickTimer);quickTimer=-1;retryTimer=-1;schedule(0);},36000);
    });
   }catch{/* An unsupported or offline device keeps its notifications. */}
   finally{
@@ -157,7 +163,7 @@ function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
   schedule(200);
   // Some WebKit builds ignore close() shortly after display. A delayed card
   // can also appear after this page. Retry once and only under fresh checks.
-  if(retryTimer==null)retryTimer=delay(()=>{retryTimer=-1;schedule(0);},36000);
+  if(retryTimer==null)retryTimer=delay(()=>{cancel(quickTimer);quickTimer=-1;retryTimer=-1;schedule(0);},36000);
  }
  return {signal};
 }
