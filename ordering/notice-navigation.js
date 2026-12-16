@@ -3,10 +3,10 @@
   const hint=document.getElementById('notice-hint'), dialog=document.getElementById('notice-detail');
   const status=hint.querySelector('span'), [view,dismiss]=hint.querySelectorAll('button');
   const detail=dialog.querySelector('div');
-  let adapter=null, pending=null, reading=0;
+  let adapter=null, pending=null, reading=0, retry=false;
   const valid=tag=>typeof tag==='string' && /^count-[\w-]{1,150}\/[\w-]{1,128}$/.test(tag);
   function clear(){
-    reading++;pending=null;hint.hidden=true;
+    reading++;pending=null;hint.hidden=true;retry=false;view.hidden=false;view.textContent='查看';
     if(dialog.open)dialog.close();
     detail.textContent='';
   }
@@ -22,8 +22,30 @@
       if(request===reading)detail.textContent=error.message || '未能读取，请联网后重试。';
     }
   }
-  function route(){
+  async function route(){
     if(!pending || !adapter)return;
+    // New shop builds resolve the live order first. The read-only record is
+    // still available on demand. Older cached builds keep their own adapter.
+    if(adapter.latest){
+      const request=++reading, active=()=>request===reading;
+      hint.hidden=false;status.textContent='正在核对当前订单…';view.hidden=true;
+      let result;
+      try{result=await adapter.latest(pending,active);}catch{result='retry';}
+      if(!active())return;
+      if(result==='current'){clear();return;}
+      const info={
+        updated:['已打开更新后的订单','原记录'],
+        amendment:['已打开当前订单','改单明细'],
+        draft:['本单正在重新盘货','原记录'],
+        other:['这条通知属于另一张单','只读查看'],
+        editing:['已保留手头输入','查看最新'],
+        retry:['暂未核实最新订单','重试']
+      };
+      const state=info[result]||info.retry;
+      retry=state===info.retry||state===info.editing;
+      status.textContent=state[0];view.textContent=state[1];view.hidden=false;
+      return;
+    }
     if(adapter.editing()){
       status.textContent=pending.includes('/amend-')?'收到改单通知':'收到定稿通知';hint.hidden=false;return;
     }
@@ -34,7 +56,7 @@
     if(!valid(tag))return;
     clear();pending=tag;route();
   }
-  view.onclick=preview;
+  view.onclick=()=>retry?route():preview();
   dismiss.onclick=clear;
   dialog.addEventListener('close',()=>{if(!dialog.open){reading++;detail.textContent='';}});
   for(const el of [hint,dialog])el.addEventListener('click',event=>event.stopPropagation());

@@ -19,6 +19,9 @@ function unitSum(r,unit){
 function comparison(r,previous,unit){
  if(!unit){
   const units=new Set([...r.units.keys(),...(previous?.units.keys()||[])]);
+  // Every previously ordered unit fell to zero. This is unambiguous
+  // only if we covered the product and did not order any other unit.
+  if(units.size>1&&r.coverage.size&&!r.units.size&&previous?.coverage.size)return {change:-100,trend:'down'};
   if(units.size>1)return {change:null,trend:''};
   unit=units.values().next().value;
  }

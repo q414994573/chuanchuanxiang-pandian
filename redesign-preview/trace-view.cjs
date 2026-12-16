@@ -41,6 +41,25 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
  <article aria-live="polite"></article></main>`;
  const $=s=>modal.querySelector(s),[date,search]=modal.querySelectorAll('input'),[picker,person,status]=modal.querySelectorAll('select'),out=$('article');
  let retryLatest=false,docs=[],d,tab=0,expanded='',request=0,historyId='',cursor,rows,scroll=0;
+ // The subscription keeps advancing even while the picker shows another day.
+ // Only shared heads have a comparable revision. Order revisions start at 1
+ // for each order and do not advance when someone edits a reopened draft.
+ let live=archived?null:record;
+ function remember(next){
+  if(!next?.draft)return;
+  if(!live||next.revision>live.revision)live=next;
+  else if(next.revision===live.revision&&next.orderId===live.orderId&&
+      next.mutationId===live.mutationId&&next.updatedAt&&!live.updatedAt)
+   live={...live,updatedAt:next.updatedAt};
+ }
+ function needsHead(order){
+  if(!order||order.id!==live?.orderId)return false;
+  const final=live.stage==='finalized';
+  if(final===(order.orderStage==='finalized')&&(!final||!order.mutationId||order.mutationId===live.mutationId))return false;
+  // A day lookup started before a newer shared save may finish after it.
+  const dayTime=Time.millis(order.updatedAt),headTime=Time.millis(live.updatedAt);
+  return dayTime===null||headTime===null||headTime<=dayTime;
+ }
  const orders=new WeakMap(),signers=new Map(),checking=new Set();
  const bar=$('.tr-categories');
  let category='',shownCount=eventStep;
@@ -165,8 +184,13 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
   if(docs.length<2)return state;
   const meta=orders.get(x)||(x===record?.draft?record:null);
   const time=Time.minute(meta?.createdAt,x.date);
-  const tag=time?time+' 创建':x===record?.draft&&!archived?'当前单':'尾号 '+String(meta?.id||x.id).slice(-6);
+  const tag=time?time+' 创建':x===record?.draft&&!archived&&record===live?'当前单':'尾号 '+String(meta?.id||x.id).slice(-6);
   return state+' · 第'+(i+1)+'单 · '+tag;
+ }
+ function showSelection(){
+  const which=$('#tr-which'),moved=!archived&&d&&d===record?.draft&&live?.orderId!==record.orderId;
+  which.hidden=!d||docs.length<2&&!moved;
+  if(!which.hidden)which.textContent=pickTitle(d,picker.selectedIndex)+(moved?' · 门店已换单，点「当前单」查看':'');
  }
  function set(list){
   docs=list;picker.innerHTML=list.map((x,i)=>option(pickTitle(x,i),i)).join('');
@@ -190,9 +214,7 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
   modal.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===tab)));
   $('.tr-fields').hidden=tab===4;
   status.disabled=tab===2;
-  const which=$('#tr-which');
-  which.hidden=!d||docs.length<2;
-  if(!which.hidden)which.textContent=pickTitle(d,picker.selectedIndex);
+  showSelection();
   const changed=status.value==='有变动';
   $('#tr-scope').textContent=tab===2?'交接双方 · 整单未完成项':
    tab===1?'当时操作人 · '+(changed?'当次有变动':'操作后的状态'):'最后操作人 · '+(changed?'本单曾有变动':'当前状态');
@@ -241,12 +263,27 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
   retryLatest=latest;
   const token=++request;d=null;drawCategories([]);picker.innerHTML='';$('#tr-which').hidden=true;out.textContent='读取中…';
   try{
-   const current=latest&&peerApi?.read?await peerApi.read():record;
-   if(token===request&&latest&&!current?.draft){out.textContent='';set([]);return;}
-   if(token!==request)return;
-   if(latest&&current?.draft){archived=false;record=current;date.value=current.draft.date;set([current.draft]);return;}
+   if(latest){
+    const start=live,current=peerApi?.read?await peerApi.read():live;
+    if(token!==request)return;
+    if(!current?.draft&&live===start){out.textContent='';set([]);return;}
+    remember(current);
+    archived=false;record=live;date.value=record.draft.date;set([record.draft]);return;
+   }
    const data=await api.onDate(date.value);
    if(token!==request)return;
+   // A committed amendment can reach the day query before the listener.
+   // Reconcile only on a conflicting commit, not on every date/filter change.
+   const hit=!archived&&live?.draft?.date===date.value&&data.find(o=>o.id===live.orderId);
+   if(needsHead(hit)){
+    const current=await peerApi.read();
+    if(token!==request)return;
+    remember(current);
+    if(needsHead(hit)){
+     out.innerHTML='<p>共同盘货和订单版本尚未对上，请重新读取。</p><button data-tr="retry">重试</button>';return;
+    }
+   }
+   if(!archived)record=live;
    const list=data.filter(inMode).map(fromOrder);
    if(record?.draft?.date===date.value&&(!record.orderId||inMode({id:record.orderId})))set([record.draft,...list.filter(x=>x.id!==record.draft.id)]);
    else set(list);
@@ -339,19 +376,30 @@ module.exports=function open({api,peerApi,record,Core,trigger,feedback,test=fals
  }else if(record?.draft){date.value=record.draft.date;set([record.draft]);}
  else load(true);
  unsubscribe=subscribe?.(next=>{
-  if(!modal.open||archived||!d||d!==record?.draft||!next?.draft||
-      next.orderId!==record.orderId||next.draft.id!==d.id)return;
-  if(next.revision===record.revision&&next.mutationId===record.mutationId&&next.updatedAt){
+  if(!modal.open||!next?.draft)return;
+  remember(next);
+  if(archived||!d||!record?.draft||live===record)return;
+  const index=docs.indexOf(record.draft),selected=d===record.draft;
+  if(index<0)return;
+  const option=picker.options?.[index]||selected&&picker.selectedOptions[0];
+  if(live.orderId!==record.orderId||live.draft.id!==record.draft.id){
+   if(option)option.textContent=pickTitle(record.draft,index);
+   if(selected)showSelection();
+   return;
+  }
+  if(live.draft===record.draft){
    // The server timestamp may arrive after the save. Keep the selected row,
    // filters, open version history and any in-flight read intact.
-   record={...record,updatedAt:next.updatedAt};
+   record=live;
+   if(!selected)return;
    const target=$('[data-tr-time]');if(target)target.textContent=selectedTime();
    return;
   }
-  if(!(next.revision>record.revision))return;
-  const versionsChanged=next.stage==='finalized'||next.stage!==record.stage;
-  docs[picker.selectedIndex]=d=next.draft;record=next;
-  picker.selectedOptions[0].textContent=pickTitle(d,picker.selectedIndex);
+  const versionsChanged=live.stage==='finalized'||live.stage!==record.stage;
+  docs[index]=live.draft;record=live;
+  if(option)option.textContent=pickTitle(record.draft,index);
+  if(!selected)return;
+  d=record.draft;
   people(person.value);
   if(!historyId&&(tab!==4||versionsChanged))draw();
  });

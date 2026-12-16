@@ -58,7 +58,29 @@ const base='https://ccx.invalid/ordering/', current='count-current/v2', old='cou
   assert.match(await page.locator('dialog').innerText(),/count-current\/amend-saved-four/);
   assert.equal(await page.locator('#notice-hint span').textContent(),'查看这次改单明细');
   assert.equal(await page.evaluate(()=>window.opened),0);
-  cases.push('amendment opens its saved revision even for the current order');assert.deepEqual(errors,[]);
+  cases.push('legacy adapter supports explicit read-only history');
+  await page.getByText('返回',{exact:true}).click();
+  await page.evaluate(()=>{
+   window.ccxNoticeNavigation.reset();
+   window.ccxNoticeNavigation.ready({
+    latest:async tag=>tag.endsWith('/v2')?'current':tag.includes('/amend-')?'amendment':'updated',
+    read:async tag=>'只读历史 · '+tag
+   });
+  });
+  await page.evaluate(tag=>window.tap(tag),'count-current/v1');
+  await page.getByRole('button',{name:'原记录',exact:true}).waitFor();
+  assert.equal(await page.locator('dialog').isVisible(),false);
+  assert.match(await page.locator('#notice-hint span').innerText(),/更新后的订单/);
+  await page.getByRole('button',{name:'原记录',exact:true}).click();
+  assert.match(await page.locator('dialog').innerText(),/count-current\/v1/);
+  await page.getByText('返回',{exact:true}).click();
+  await page.evaluate(tag=>window.tap(tag),amendment);
+  await page.getByRole('button',{name:'改单明细',exact:true}).waitFor();
+  assert.equal(await page.locator('dialog').isVisible(),false);
+  await page.evaluate(tag=>window.tap(tag),current);
+  await page.locator('#notice-hint').waitFor({state:'hidden'});
+  cases.push('current order first, history and amendment details only on demand');
+  assert.deepEqual(errors,[]);
   const output=process.env.CCX_BROWSER_OUTPUT;
   if(output){fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'notification-report.json'),JSON.stringify({passed:cases.length,failed:0,pageErrors:errors,browserVersion:browser.version(),cases}));}
   console.log(cases);

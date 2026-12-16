@@ -11,7 +11,7 @@ const span=w=>dayText(w.from)+' – '+dayText(w.to);
 const compareNeeded=(tab,rank,f)=>tab==='compare'||(tab==='rank'&&['growth','decline'].includes(rank))||
  !!f.trend||(tab==='products'&&['growth','decline'].includes(f.sort));
 const filterIcon='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h6m4 0h6M2 15h2m4 0h10"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="15" r="2"/></svg>';
-function open({api,products,valid,feedback}){
+function open({api,products,valid,feedback,head,subscribe}){
  document.querySelector('#ccx-order-stats')?.close();
  const box=document.createElement('dialog');box.id='ccx-order-stats';box.setAttribute('aria-label','订货统计');
  box.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:var(--bg,#f3f0ee);overflow:auto;overscroll-behavior:contain';
@@ -25,10 +25,23 @@ function open({api,products,valid,feedback}){
  const get=s=>ui.querySelector(s),active=()=>box.open&&valid();
  let spec={mode:'month',anchor:today()},tab='products',rank='days',f=defaults();
  let data,prior,w,raw,previous,selected=null,month='',day='',seq=0,scroll=0,focusBefore,layer,ready=false;
+ let stale=false,resumePending=false;
+ const inWindow=(d,period)=>!!period&&d>=period.from&&d<=period.to;
+ const affects=r=>r?.stage==='finalized'&&(inWindow(r.date,w)||inWindow(r.date,w?.prior));
+ function headChanged(record){
+  const old=head;head=record;
+  if(!active()||(!affects(old)&&!affects(record)))return;
+  if(old?.orderId===record?.orderId&&old?.stage===record?.stage&&old?.mutationId===record?.mutationId&&old?.revision===record?.revision)return;
+  // Keep edits and scroll position intact; only a deliberate reload
+  // replaces the report. Never start an extra query on a draft keystroke.
+  stale=true;
+  const warning=get('#stats-update');if(warning)warning.hidden=false;
+ }
  const filteredWeek=()=>new Set(f.weekdays);
  const units=()=>[...new Set([...data.items.flatMap(r=>[...r.units.keys()]),...(f.unit?[f.unit]:[])])].sort();
  const categoryName=()=>!f.cats.length?'全部分类':f.cats.length>1?'分类 × '+f.cats.length:categories.find(([k])=>k===f.cats[0])?.[1];
- const header=()=>`<header><div class="inner">${selected===null?`<button data-go="refresh">${icon('refresh')}刷新</button>`:`<button data-go="list">${icon('back')}返回</button>`}<div class="brand">${brand}</div><button data-go="close">关闭${icon('close')}</button></div></header>`;
+ const header=()=>`<header><div class="inner">${selected===null?`<button data-go="refresh">${icon('refresh')}刷新</button>`:`<button data-go="list">${icon('back')}返回</button>`}<div class="brand">${brand}</div><button data-go="close">关闭${icon('close')}</button></div>
+  <div id="stats-update" role="status" ${stale?'':'hidden'}><button data-go="refreshStats" style="width:100%;background:var(--tint);color:var(--red,#bb1827);margin:0;border-radius:0">订单有更新，点此刷新统计</button></div></header>`;
  const heading=()=>`<div class="heading"><h1>订货统计</h1><div class="nav" role="group" aria-label="统计视图">${[['products','商品'],['rank','排行'],['compare','对比']].map(([k,t])=>`<button data-tab="${k}" aria-pressed="${k===tab}">${t}</button>`).join('')}</div></div>`;
  const frame=body=>{
   layer=null;
@@ -105,6 +118,7 @@ function open({api,products,valid,feedback}){
  }
  // Records live only inside the open dialog. Never display stale or partial reads.
  async function load(reload=false){
+  reload=reload||resumePending;resumePending=false;
   const ticket=++seq,alive=()=>ticket===seq&&active();
   // A newly finalized order can change the order of the rows. Restore a
   // refreshed detail by product ID, never by its previous list position.
@@ -114,6 +128,7 @@ function open({api,products,valid,feedback}){
   }:null;
   ready=false;selected=null;box.scrollTop=0;
   try{
+   if(reload)stale=false;
    const now=today();
    if(now!==openedOn&&spec.anchor===openedOn&&['week','month'].includes(spec.mode))spec.anchor=now;
    openedOn=now;
@@ -125,7 +140,15 @@ function open({api,products,valid,feedback}){
    const need=compareNeeded(tab,rank,f)&&w.prior;
    if(!raw||(need&&!previous)){
     frame('<h1>订货统计</h1><section class="range-card">'+periodBar()+'</section><p role="status" class="empty">正在核对定稿单…</p>');
-    if(!raw){
+    if(need&&w.from<=w.prior.to&&w.to>=w.prior.from){
+     // A day shared by both windows must come from one read. Otherwise
+     // an amendment between reads could make a period differ from itself.
+     const from=w.from<w.prior.from?w.from:w.prior.from,to=w.to>w.prior.to?w.to:w.prior.to;
+     const records=await fetchRange(api,from,to,alive);
+     if(!alive())return;
+     raw=records.filter(r=>inWindow(r.date,w));
+     previous=records.filter(r=>inWindow(r.date,w.prior));
+    }else if(!raw){
      const records=await fetchRange(api,w.from,w.to,alive);
      if(!alive())return;
      raw=records;
@@ -165,6 +188,7 @@ function open({api,products,valid,feedback}){
   const source=layer;
   get('#shade').replaceChildren();get('#base').inert=false;
   layer=null;box.style.overflow='auto';
+  if(resumePending){load(true);return;}
   if(get('#period'))get('#period').value=spec.mode;
   (get('[data-go="'+source+'"]')||get('#period'))?.focus({preventScroll:true});
  }
@@ -215,6 +239,7 @@ function open({api,products,valid,feedback}){
   if(!button||!data)return;
   try{
    const draft=readFilters();
+   if(resumePending){button.textContent='应用并刷新';return;}
    if(draft.trend&&!previous){button.textContent='应用并对比';return;}
    const set=new Set(draft.weekdays);
    const same=draft.weekdays.join(',')===f.weekdays.join(',');
@@ -241,7 +266,7 @@ function open({api,products,valid,feedback}){
   if(b.tagName!=='BUTTON')return;
   const v=b.dataset,go=v.go;
   if(go==='close'){box.close();return;}
-  if(go==='refresh'){load(true);return;}
+  if(go==='refresh'||go==='refreshStats'){load(true);return;}
   if(go==='home'){f=defaults();tab='products';setPeriod('month');return;}
   if(v.help!==undefined){
    box.style.overflow='hidden';focusBefore=b;
@@ -319,14 +344,21 @@ function open({api,products,valid,feedback}){
   else if(t.id==='status'||t.id==='sort'){f[t.id]=t.value;load();}
  });
  let openedOn=today();
- const resume=()=>{if(!document.hidden&&active())load(true);};
+ const resume=()=>{
+  if(document.hidden||!active())return;
+  // A native picker or switching apps must not erase an unfinished sheet.
+  // Its Apply and Cancel paths both revalidate before showing the results.
+  if(layer){resumePending=true;if(layer==='filters'||layer==='cats')submitFilter();return;}
+  load(true);
+ };
  document.addEventListener('visibilitychange',resume);
  box.addEventListener('cancel',e=>{
   if(get('#explain')?.firstChild){e.preventDefault();dismiss();}
   else if(layer){e.preventDefault();closeSheet();}
   else if(selected!==null){e.preventDefault();selected=null;show();box.scrollTop=scroll;}
  });
- box.addEventListener('close',()=>{seq++;document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});
+ const disconnect=subscribe?.(headChanged);
+ box.addEventListener('close',()=>{seq++;disconnect?.();document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});
  box.showModal();load(true);
 }
 module.exports={...Data,open};

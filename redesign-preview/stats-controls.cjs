@@ -35,7 +35,7 @@ function form(f,units){
  ${select('unit',[['','全部单位'],...units.map(x=>[x,x])],f.unit,'计量单位')}
  <div class="twocol">${Object.entries(choices).map(([k,[title,h,opts]])=>`<div><div class="subhead">${title}${help(title,h)}</div>${select(k,opts,f[k],title)}</div>`).join('')}</div>
  ${ranges.map(([key,t,h,max])=>`<div class="subhead">${t}${help(t,h)}</div><div class="twocol">${['Min','Max'].map((side,i)=>`<input type="number" inputmode="${key==='days'?'numeric':'decimal'}" min="0" ${max?'max="'+max+'"':''} step="${key==='days'?'1':'any'}" placeholder="${i?'最大':'最小'} · 含" name="${key+side}" aria-label="${t+(i?'最大':'最小')}" value="${E(f[key+side])}">`).join('')}</div>`).join('')}
- <p class="note">留空代表不限。多单位商品按数量变化或波动筛选时，请指定单位。</p>`;
+ <p class="note">留空代表不限。多单位商品本期盘过未订时，选全部单位可查下降至零。其他变化或波动请指定单位。</p>`;
 }
 function chips(f){
  const tags=[];

@@ -44,25 +44,73 @@ function saved(draft){
  const at=minute(draft?.savedAt,draft?.date);
  return at?at+' 保存':unknown;
 }
-// Present the timestamp alongside the version title. Only the view copy drops
-// updatedAt, so the old renderer won't add a second clock with seconds. It
-// still escapes the title, computes changes and checks restore eligibility.
+// A saved zero only means “not ordering” within the scope of that version.
+// Both a reopened order and its next confirmation keep the full catalog.
+const scopeCache=new WeakMap();
+function savedScope(v){
+ if(!v?.snapshot)return null;
+ const hit=scopeCache.get(v);
+ if(hit?.snapshot===v.snapshot)return hit.data;
+ let d;
+ try{d=JSON.parse(v.snapshot);}catch{return null;}
+ const {NAMES}=require('./count-flow.cjs');
+ const data=Array.isArray(d?.scope)&&d.scope.length&&d.scope.every(c=>Object.hasOwn(NAMES,c))
+  &&Array.isArray(d.catalog)&&d.id&&(!v.id||v.id===d.id||v.id==='test-'+d.id)
+  &&(!v.date||!d.date||v.date===d.date)?{id:d.id,scope:d.scope,catalog:d.catalog}:null;
+ scopeCache.set(v,{snapshot:v.snapshot,data});
+ return data;
+}
+function scopeChange(before,after){
+ const a=savedScope(before),b=savedScope(after);
+ if(!a||!b||a.id!==b.id)return null;
+ const {CATS,catOf}=require('./count-flow.cjs');
+ const labels=[],out=new Set(),added=new Set();
+ for(const [cat,,name] of CATS){
+  const had=a.scope.includes(cat),has=b.scope.includes(cat);
+  if(had===has)continue;
+  (had?out:added).add(cat);
+  const qty=(had?before:after).quantities;
+  const n=(had?a:b).catalog.filter(p=>catOf(p)===cat&&qty?.[p.id]>0).length;
+  labels.push((had?'移出':'新增')+name+(had?'（原订 ':'（现订 ')+n+' 样）');
+ }
+ if(!labels.length)return null;
+ const products=b.catalog.filter(p=>a.scope.includes(catOf(p))||b.scope.includes(catOf(p)));
+ return {products,out,added,note:labels.join('、')};
+}
+function scopeHistory(before,after,scope){
+ const C=require('../cloud/core.cjs'),{catOf}=require('./count-flow.cjs');
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const value=(n,u)=>n?C.textQuantity(n)+u:'本次不订';
+ const lines=[];
+ for(const p of scope.products){
+  const id=p.id,cat=catOf(p),a=before.quantities?.[id],b=after.quantities?.[id];
+  const u=before.units?.[id],v=after.units?.[id];
+  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<0||a&&!u||b&&!v)continue;
+  if(a===b&&u===v||!a&&!b&&(scope.out.has(cat)||scope.added.has(cat)))continue;
+  const from=scope.added.has(cat)?'未覆盖':value(a,u),to=scope.out.has(cat)?'移出本单范围':value(b,v);
+  const text=a||b?from+' → '+to:'订货单位 '+(u||'未选')+' → '+(v||'未选')+'（本次不订）';
+  lines.push('<p>'+esc(p.name)+'：'+esc(text)+'</p>');
+ }
+ return '<section class="trace-note"><strong>第 '+after.revision+' 版 · '+esc(scope.note)+'</strong>'+lines.join('')+'</section>';
+}
+// Keep the shared renderer for ordinary edits and restore controls. A scope
+// boundary needs its own before/after labels instead of comparing two zeros.
 function historyHtml(catalog,versions,owner){
  const rows=Array.isArray(versions)?versions.map(({updatedAt,...v})=>({
   ...v,updatedByName:(v.updatedByName||'授权用户')+' · '+show(updatedAt)
  })):versions;
  const render=part=>require('../cloud/core.cjs').historyHtml(catalog,part,owner);
  if(!rows?.length)return render(rows);
- // The shared renderer compares adjacent entries. Break at missing versions
- // so a partial result can never imply a single edit across a gap.
  let start=0,html='';
  for(let i=1;i<rows.length;i++){
   const next=rows[i-1],prior=rows[i];
-  if(Number.isSafeInteger(next.revision)&&prior.revision===next.revision-1&&
-     (!next.id||!prior.id||next.id===prior.id))continue;
-  html+=render(rows.slice(start,i))+'<p class="trace-note">中间版本不完整，未比较两版差异。</p>';
+  const adjacent=Number.isSafeInteger(next.revision)&&prior.revision===next.revision-1&&
+   (!next.id||!prior.id||next.id===prior.id);
+  const changed=adjacent&&scopeChange(prior,next);
+  if(adjacent&&!changed)continue;
+  html+=render(rows.slice(start,i))+(changed?scopeHistory(prior,next,changed):'<p class="trace-note">中间版本不完整，未比较两版差异。</p>');
   start=i;
  }
  return html+render(rows.slice(start));
 }
-module.exports={millis,minute,show,update,saved,historyHtml};
+module.exports={millis,minute,show,update,saved,historyHtml,scopeChange};
