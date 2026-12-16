@@ -11,7 +11,7 @@ const span=w=>dayText(w.from)+' – '+dayText(w.to);
 const compareNeeded=(tab,rank,f)=>tab==='compare'||(tab==='rank'&&['growth','decline'].includes(rank))||
  !!f.trend||(tab==='products'&&['growth','decline'].includes(f.sort));
 const filterIcon='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h6m4 0h6M2 15h2m4 0h10"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="15" r="2"/></svg>';
-function open({api,products,valid,feedback,head,subscribe}){
+function open({api,products,valid,feedback,head,subscribe,wait}){
  document.querySelector('#ccx-order-stats')?.close();
  const box=document.createElement('dialog');box.id='ccx-order-stats';box.setAttribute('aria-label','订货统计');
  box.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:var(--bg,#f3f0ee);overflow:auto;overscroll-behavior:contain';
@@ -23,9 +23,19 @@ function open({api,products,valid,feedback,head,subscribe}){
  const emblem=banner?.querySelector('img');
  const brand=banner?.textContent.includes('备用')?'川川香 · 备用':banner?.textContent.includes('预览')?'川川香 · 预览':'川川香';
  const get=s=>ui.querySelector(s),active=()=>box.open&&valid();
+ // Time out a stalled page, never install a partial period. The existing
+ // ticket check also discards late replies after refresh, close or sign-out.
+ const reader={async statistics(from,to){
+  let timer;
+  try{
+   return await Promise.race([api.statistics(from,to),new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(Error('统计查询超时')),20000);
+   })]);
+  }finally{clearTimeout(timer);}
+ }};
  let spec={mode:'month',anchor:today()},tab='products',rank='days',f=defaults();
  let data,prior,w,raw,previous,selected=null,month='',day='',seq=0,scroll=0,focusBefore,layer,ready=false;
- let stale=false,resumePending=false;
+ let stale=false,resumePending=false,loading=null;
  const inWindow=(d,period)=>!!period&&d>=period.from&&d<=period.to;
  const affects=r=>r?.stage==='finalized'&&(inWindow(r.date,w)||inWindow(r.date,w?.prior));
  function headChanged(record){
@@ -119,7 +129,9 @@ function open({api,products,valid,feedback,head,subscribe}){
  // Records live only inside the open dialog. Never display stale or partial reads.
  async function load(reload=false){
   reload=reload||resumePending;resumePending=false;
+  loading?.stop();loading=null;
   const ticket=++seq,alive=()=>ticket===seq&&active();
+  let visual;
   // A newly finalized order can change the order of the rows. Restore a
   // refreshed detail by product ID, never by its previous list position.
   const resumeItem=reload&&selected!==null?{
@@ -139,22 +151,23 @@ function open({api,products,valid,feedback,head,subscribe}){
    w=next;
    const need=compareNeeded(tab,rank,f)&&w.prior;
    if(!raw||(need&&!previous)){
-    frame('<h1>订货统计</h1><section class="range-card">'+periodBar()+'</section><p role="status" class="empty">正在核对定稿单…</p>');
+    loading=visual=wait?.begin('d',{host:box});
+    frame('<h1>订货统计</h1><section class="range-card">'+periodBar()+'</section>'+(wait?'':'<p role="status" class="empty">正在核对定稿单…</p>'));
     if(need&&w.from<=w.prior.to&&w.to>=w.prior.from){
      // A day shared by both windows must come from one read. Otherwise
      // an amendment between reads could make a period differ from itself.
      const from=w.from<w.prior.from?w.from:w.prior.from,to=w.to>w.prior.to?w.to:w.prior.to;
-     const records=await fetchRange(api,from,to,alive);
+     const records=await fetchRange(reader,from,to,alive);
      if(!alive())return;
      raw=records.filter(r=>inWindow(r.date,w));
      previous=records.filter(r=>inWindow(r.date,w.prior));
     }else if(!raw){
-     const records=await fetchRange(api,w.from,w.to,alive);
+     const records=await fetchRange(reader,w.from,w.to,alive);
      if(!alive())return;
      raw=records;
     }
     if(need&&!previous){
-     const records=await fetchRange(api,w.prior.from,w.prior.to,alive);
+     const records=await fetchRange(reader,w.prior.from,w.prior.to,alive);
      if(!alive())return;
      previous=records;
     }
@@ -175,6 +188,8 @@ function open({api,products,valid,feedback,head,subscribe}){
    if(!alive())return;
    ready=false;raw=previous=data=prior=null;
    frame(`<h1>订货统计</h1><p role="alert" class="empty">无法核实完整订单，暂不显示合计。请联网后点刷新。</p><button class="plain" data-go="home">回到本月</button>`);
+  }finally{
+   visual?.stop();if(visual===loading)loading=null;
   }
  }
  function dismiss(){
@@ -358,7 +373,7 @@ function open({api,products,valid,feedback,head,subscribe}){
   else if(selected!==null){e.preventDefault();selected=null;show();box.scrollTop=scroll;}
  });
  const disconnect=subscribe?.(headChanged);
- box.addEventListener('close',()=>{seq++;disconnect?.();document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});
+ box.addEventListener('close',()=>{seq++;loading?.stop();disconnect?.();document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});
  box.showModal();load(true);
 }
 module.exports={...Data,open};

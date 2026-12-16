@@ -12,6 +12,11 @@ function expectations(main,standby){
  const manifest=JSON.parse(fs.readFileSync(path.join(main,'ordering/phone-service.js'),'utf8').match(/^const shellManifest=(.*);$/m)[1]);
  for(const [ref,sha] of Object.entries(manifest.digests))if(ref.includes('?'))rows.push({url:new URL(ref,root+'ordering/').href,sha});
  for(const file of ['index.html','ordering/index.html','ordering/firebase-config.json','assets/storefront.jpg','redesign-preview/logo.jpg','catalog-legacy.json','ordering/assets/icons/apple-touch-v67.png'])add(backup,file.replace(/index\.html$/,''),file);
+ for(const file of require('../scripts/intro-files.cjs')){
+  const sha=hash(fs.readFileSync(path.join(main,file)));
+  if(hash(fs.readFileSync(path.join(standby,file)))!==sha)throw Error('Different opening on standby: '+file);
+  rows.push({url:backup+file,sha});
+ }
  for(const sha of new Set(Object.values(manifest.digests)))rows.push({url:backup+'recovery/'+sha+'.bin',sha,mirror:true});
  rows.push({url:backup+'bridge/health'});
  return rows;
@@ -25,6 +30,7 @@ async function check(row,get=fetch){
  if(row.sha&&hash(b)!==row.sha)throw Error('content mismatch expected='+row.sha.slice(0,16)+' received='+hash(b).slice(0,16));
  if(!row.sha&&JSON.parse(b.toString()).version!=='order10')throw Error('unexpected API version');
  const mime=r.headers.get('content-type')||'',p=new URL(row.url).pathname;
+ if(p.endsWith('.mp4')&&!/^video\/mp4(?:\s*;|$)/i.test(mime))throw Error('unexpected video content type');
  if((p.endsWith('/')||p.endsWith('.html'))&&!mime.includes('text/html')||p.endsWith('.js')&&!/javascript|ecmascript/.test(mime)||p.endsWith('.css')&&!mime.includes('text/css'))throw Error('unexpected content type');
 }
 async function run(rows,get=fetch,wait=ms=>new Promise(ok=>setTimeout(ok,ms))){

@@ -15,7 +15,7 @@ function references(file,body){
   if(!name.startsWith('#')&&!name.startsWith('data:')&&!name.includes('${')&&!name.includes('+'))urls.add(name);
  }
  if(file.endsWith('.js')){
-  for(const m of body.matchAll(/["'`](\.\.?\/[\w./-]+\.(?:png|jpe?g|webp|gif|ico|svg|css|js|json|webmanifest))(?=[?#"'`])/gi))urls.add(m[1]);
+  for(const m of body.matchAll(/["'`](\.\.?\/[\w./-]+\.(?:png|jpe?g|webp|gif|ico|svg|mp4|css|js|json|webmanifest))(?=[?#"'`])/gi))urls.add(m[1]);
  }
  const refs=new Set();
  for(const raw of urls){
@@ -29,6 +29,11 @@ function references(file,body){
 function check(files){
  const published=new Set(files);
  if(published.size!==files.length)throw Error('Duplicate published path');
+ const videos=require('./intro-files.cjs');
+ if(published.has('ordering/index.html')){
+  for(const p of videos)if(!published.has(p))throw Error('Opening references unpublished resource: '+p);
+ }
+ for(const p of files)if((p.startsWith('ordering/intro/')||/\.mp4$/i.test(p))&&!videos.includes(p))throw Error('Unknown opening asset: '+p);
  // Generated during staging. Validate its full source set before accepting the link.
  if(files.includes('ordering/index.html')&&require('./recovery-page.cjs')(root))published.add('ordering/rescue.html');
  for(const file of files){

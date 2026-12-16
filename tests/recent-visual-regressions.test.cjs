@@ -4,6 +4,18 @@ const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('no
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p));
 const v77Approved=new Set(['redesign-preview/preview.js','redesign-preview/preview.bundle.js']);
 for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
+ if(file==='ordering/splash.js'){
+  test('the five new openings replace the v76 controller in the actual production entry',()=>{
+   const source=read(file).toString().trim();
+   const html=read('ordering/index.html').toString();
+   const scripts=[...html.matchAll(/<script id="ccx-opening">([\s\S]*?)<\/script>/g)];
+   a.equal(scripts.length,1);
+   a.equal(scripts[0][1].trim(),source);
+   a.match(source,/\.\/intro\//);
+   a.doesNotMatch(html,/<script[^>]*src="\.\/splash\.js/);
+  });
+  continue;
+ }
  if(file==='current-order.json'){
   test('archived 147-item catalogue keeps its reviewed metadata exactly',()=>a.equal(crypto.createHash('sha256').update(read('catalog-v147.json')).digest('hex'),'6ecd8210e30bd2d9d867ff0bc528c898daed976d507d8c4a4324c3760af2f74d'));
   continue;
@@ -43,9 +55,14 @@ for(const dir of ['ordering','redesign-preview'])test('desktop entry and safe-ar
  a.equal(m.start_url,'./');a.equal(m.scope,'./');a.equal(m.display,'standalone');
  for(const icon of m.icons){const png=read(path.posix.join(dir,icon.src));const [w,h]=icon.sizes.split('x').map(Number);a.equal(png.readUInt32BE(16),w);a.equal(png.readUInt32BE(20),h);}
 });
-test('opening contains only emblem and skip text, not duplicated Chinese title or feature slogans',()=>{
- const html=read('ordering/index.html').toString();const opening=html.slice(html.indexOf('<div id="ccx-welcome"'),html.indexOf('<div class="banner">'));
- a.doesNotMatch(opening,/川川香|订货总控台|共同盘货|实时同步|welcome-title/);a.match(opening,/轻点跳过/);a.match(opening,/emblem-v65\.png/);
+test('opening keeps the skip affordance and avoids a repeated title or feature slogans',()=>{
+ const html=read('ordering/index.html').toString();
+ const start=html.search(/<[^>]+\bid="ccx-welcome"/),end=html.indexOf('<script id="ccx-opening">');
+ a.ok(start>=0&&end>start);
+ const opening=html.slice(start,end).replace(/<[^>]+>/g,'');
+ a.doesNotMatch(opening,/川川香|订货总控台|共同盘货|实时同步|welcome-title/);
+ a.match(opening,/跳过/);
+ a.doesNotMatch(html,/<link[^>]+(?:as="video"|href="\.\/intro\/)/);
 });
 test('full browser runner includes every available suite instead of a manually incomplete list',()=>{
  const runner=read('scripts/run-browser-regression.py').toString();a.match(runner,/glob\('\*\.browser\.cjs'\)/);

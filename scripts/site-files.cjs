@@ -2,6 +2,7 @@
 // The public site keeps the existing relative URLs, bookmark and service-worker scope.
 const fs=require('node:fs'), path=require('node:path');
 const list=[
+ ...require('./intro-files.cjs'),
  'assets/storefront.jpg','redesign-preview/logo.jpg',
  'index.html','current-order.json','catalog-legacy.json','count-core.js',
  ...['aliases.json','keyboard-fit.js','preview.bundle.js','preview.css'].map(x=>'redesign-preview/'+x),

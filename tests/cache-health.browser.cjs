@@ -18,7 +18,15 @@ const assets=new Map(Object.keys(manifest.digests).map(p=>{
  const u=new URL(p,'http://localhost/ordering/index.html');
  return [u.pathname+u.search,path.join(root,u.pathname)];
 }));
+let movieRequests=0,offline=false;
+const movie=fs.readFileSync(path.join(root,'ordering/intro/a.mp4'));
 const server=http.createServer((req,res)=>{
+ if(req.url.startsWith('/ordering/intro/')){
+  movieRequests++;
+  res.setHeader('Cache-Control','no-store');
+  if(offline||req.url!=='/ordering/intro/a.mp4')return res.writeHead(503).end();
+  return res.writeHead(200,{'Content-Type':'video/mp4'}).end(movie);
+ }
  if(req.url==='/ordering/check.html'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(fixture);}
  if(req.url==='/ordering/phone-service.js'){res.setHeader('Content-Type','application/javascript');return res.end(worker);}
  if(assets.has(req.url))return res.end(fs.readFileSync(assets.get(req.url)));
@@ -52,6 +60,20 @@ const server=http.createServer((req,res)=>{
   assert(await page.evaluate(()=>!!navigator.serviceWorker.controller));
   assert.doesNotMatch(await check(),/重开后生效/);
   cases.push('controlled page');
+  assert.equal(movieRequests,0,'worker installation never downloads movies');
+  const readRange=(file,range)=>page.evaluate(async({file,range})=>{
+   const r=await fetch('./intro/'+file+'.mp4',{headers:{Range:range}});
+   return [r.status,r.headers.get('content-range'),[...new Uint8Array(await r.arrayBuffer())].slice(0,4)];
+  },{file,range});
+  assert.deepEqual(await readRange('a','bytes=0-1'),[206,'bytes 0-1/'+movie.length,[...movie.subarray(0,2)]]);
+  assert.equal(movieRequests,1);
+  await page.waitForFunction(async()=>!!await (await caches.open('ccx-intro-media-v1')).match('./intro/a.mp4'));
+  offline=true;
+  assert.deepEqual(await readRange('a','bytes=4-7'),[206,'bytes 4-7/'+movie.length,[...movie.subarray(4,8)]]);
+  assert.equal(movieRequests,1);
+  assert.equal((await readRange('b','bytes=0-1'))[0],503);
+  await page.click('summary');await check();
+  cases.push('verified optional video seeks offline and a missing video does not invalidate the app');
   assert.deepEqual(errors,[]);
   const report={engine,browserVersion:browser.version(),passed:cases.length,failed:0,cases,errors};
   if(process.env.CCX_BROWSER_OUTPUT){

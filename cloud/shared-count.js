@@ -1,7 +1,42 @@
 import {doc,collection,query,orderBy,limit,startAfter,getDocsFromServer,getDocFromServer,onSnapshot,runTransaction,serverTimestamp} from 'firebase/firestore';
 import Shared from '../redesign-preview/shared-draft.cjs';
 import C from './core.cjs';
-export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null){
+export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null,clock=Date.now){
+ // Only an actual conflicting scoped decision may post this short-lived
+ // advisory. No typed value, user identifier or extra subscription is needed.
+ // Keep it out of decoded drafts, signatures, trace events and order snapshots.
+ const ttl=90000,flags=new WeakMap(),deadlines=new Map();
+ const elapsed=()=>globalThis.performance?.now?.()??Date.now();
+ let hold=null;
+ function attach(draft,rows){
+  if(Array.isArray(rows))flags.set(draft,rows.slice(0,8));
+  delete draft.pendingReviews;
+  return draft;
+ }
+ function remaining(row){
+  if(!row||typeof row.key!=='string'||!/^[a-zA-Z0-9-]{10,80}$/.test(row.key)||!Number.isSafeInteger(row.at))return 0;
+  const age=clock()-row.at,tick=elapsed();
+  if(!Number.isFinite(age)||age< -5000||age>=ttl)return 0;
+  // A stale phone clock or repeated snapshots must never extend a hold.
+  if(!deadlines.has(row.key))deadlines.set(row.key,tick+Math.min(ttl,ttl-age));
+  return Math.max(0,Math.min(ttl-age,deadlines.get(row.key)-tick));
+ }
+ function pendingReview(record){
+  if(record?.stage!=='draft')return 0;
+  return Math.max(0,...(flags.get(record.draft)||[]).map(remaining));
+ }
+ function encoded(draft,rows){
+  return JSON.stringify(rows.length?{...draft,pendingReviews:rows}:draft);
+ }
+ // A reload in the same tab reuses this single conflict token. The key
+ // never moves between accounts, sites or orders and contains no decision.
+ const slot='ccx:review:'+(test?'test:':'shop:')+uid;
+ function recoverHold(id){
+  try{
+   const old=JSON.parse(globalThis.sessionStorage?.getItem(slot)||'null');
+   if(old?.doc===id&&remaining(old))return {key:old.key,doc:id,at:old.at};
+  }catch{}
+ }
  const head=doc(db,'sharedCounts',test?'test-current':'current');
  const archiveGroup=collection(head,'archives');
  function rollover(tx,current){
@@ -21,7 +56,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   if(!snapshot.exists())return null;
   const data=snapshot.data();
   let draft;
-  try{draft=valid(JSON.parse(data.body));}
+  try{draft=valid(JSON.parse(data.body));attach(draft,draft.pendingReviews);}
   catch{throw Error('共同盘货内容无法读取。请保留本机盘货和备份，核对云端记录后再继续。');}
   // The rules compare the opaque body to the revision. Check the decoded
   // identity too, before a watch or a transaction can adopt this record.
@@ -52,8 +87,50 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    if(!s.metadata.hasPendingWrites)try{next(unpack(s));}catch(e){error(e);}
   },error);
  }
+ // The same draft document serializes the advisory with finalization.
+ // A notification that loses the race can never update a final or a new draft.
+ async function notifyReview(base,local,active){
+  if(hold?.doc===base.localId||!base.draft?.scope||local?.id!==base.localId)return;
+  const mine=hold=recoverHold(base.localId)||{key:crypto.randomUUID(),doc:base.localId,at:Math.floor(clock())};
+  try{globalThis.sessionStorage?.setItem(slot,JSON.stringify(mine));}catch{}
+  const mutationId=crypto.randomUUID(),copy=C.clone(local);
+  mine.pending=transact(async(tx,snap)=>{
+   const current=unpack(snap);
+   if(hold!==mine||!active()||current?.stage!=='draft'||current.localId!==mine.doc||!remaining(mine)||
+      !Shared.conflicts(base.draft,copy,current.draft)?.length)return;
+   const rows=(flags.get(current.draft)||[]).filter(remaining);
+   if(rows.length>=8||rows.some(r=>r.key===mine.key))return;
+   rows.push({key:mine.key,at:mine.at});
+   const body=encoded(current.draft,rows);
+   if(body.length>=399000)return;
+   const data={body,...metadata(current.revision+1,mutationId)};
+   tx.update(head,data);
+   return {...current,...data,draft:attach(C.clone(current.draft),rows),updatedAt:null};
+  });
+  try{return await mine.pending;}
+  catch(error){if(hold===mine)hold=null;throw error;}
+  finally{mine.pending=null;}
+ }
+ async function clearReview(id,active){
+  const mine=hold;
+  if(!mine)return;
+  hold=null;
+  try{if(recoverHold(mine.doc)?.key===mine.key)globalThis.sessionStorage?.removeItem(slot);}catch{}
+  if(mine.doc!==id)return;
+  if(mine.pending)await mine.pending;
+  if(!active()||!remaining(mine))return;
+  const mutationId=crypto.randomUUID();
+  await transact(async(tx,snap)=>{
+   const current=unpack(snap);
+   if(!active()||current?.stage!=='draft'||current.localId!==id)return;
+   const rows=flags.get(current.draft)||[];
+   if(!rows.some(r=>r?.key===mine.key))return;
+   const rest=rows.filter(r=>remaining(r)&&r.key!==mine.key);
+   tx.update(head,{body:encoded(current.draft,rest),...metadata(current.revision+1,mutationId)});
+  });
+ }
  async function start(candidate,expectedId=null){
-  candidate=C.clone(candidate);delete candidate.trace;delete candidate.traceHints;
+  candidate=C.clone(candidate);delete candidate.pendingReviews;delete candidate.trace;delete candidate.traceHints;
   valid(candidate);if(candidate.status!=='draft')throw Error('新盘货必须是草稿');
   const mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
@@ -69,7 +146,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   });
  }
  async function newBlank(candidate,base,checkWindow){
-  candidate=C.clone(candidate);delete candidate.trace;delete candidate.traceHints;
+  candidate=C.clone(candidate);delete candidate.pendingReviews;delete candidate.trace;delete candidate.traceHints;
   valid(candidate);if(candidate.status!=='draft'||candidate.id===base.localId)throw Error('新盘货编号不正确');
   const mutationId=crypto.randomUUID();
   return transact(async (tx,headSnapshot)=>{
@@ -101,7 +178,8 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    const merged=valid(Shared.merge(base.draft,local,current.draft));
    if(Shared.signature(merged)===Shared.signature(current.draft))return current;
    Shared.trace.record(current.draft,merged,Core,uid,name,'save',local,rollover(tx,current));
-   const data={body:JSON.stringify(merged),date:merged.date,...metadata(current.revision+1,mutationId)};
+   const rows=(flags.get(current.draft)||[]).filter(remaining);
+   const data={body:encoded(attach(merged,rows),rows),date:merged.date,...metadata(current.revision+1,mutationId)};
    tx.update(head,data);
    // runTransaction resolves only after this version is committed. A separate
    // immediate read can still expose the preceding listener snapshot. Returning
@@ -111,7 +189,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   });
  }
  async function writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId,checkWindow){
-   reviewed=C.clone(reviewed);
+   reviewed=C.clone(reviewed);delete reviewed.pendingReviews;
    Shared.trace.record(current.draft,reviewed,Core,uid,name,previous?.orderStage==='finalized'?'amend':'finalize',null,rollover(tx,current));
    payload={...payload,snapshot:JSON.stringify(reviewed)};
    const data={...payload,quantities:Object.keys(payload.quantities).sort().map(k=>payload.quantities[k]).join(','),orderStage:'finalized',stockEdits:previous?.orderStage==='finalized'?(previous.stockEdits||''):'',stockUnits:previous?.orderStage==='finalized'?(previous.stockUnits||{}):{},createdBy:previous?.createdBy||uid,createdAt:previous?.createdAt||serverTimestamp(),...metadata((previous?.revision||0)+1,mutationId)};
@@ -163,6 +241,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    const current=unpack(headSnapshot);
    if(current?.mutationId===mutationId)return current;
    if(!current||current.stage!=='draft'||current.localId!==base.localId||current.revision!==base.revision)throw Shared.failure('对方已更新盘货，请核对最新内容后重新定稿');
+   if(pendingReview(current))throw Error('同事正在核对订货冲突，请稍后确认整单');
    const ref=doc(db,'orders',current.orderId),snap=await tx.get(ref),previous=snap.exists()?snap.data():null;
    return writeConfirmed(tx,current,ref,previous,reviewed,payload,mutationId,checkWindow);
   });
@@ -182,5 +261,5 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
    tx.update(head,change);return {...current,...change,draft,updatedAt:null};
   });
  }
- return {readTracePage,read,watch,start,newBlank,archives,archive,save,finalize,amend,reopen};
+ return {readTracePage,read,watch,start,newBlank,archives,archive,save,finalize,amend,reopen,notifyReview,clearReview,pendingReview};
 }

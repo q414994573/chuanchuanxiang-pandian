@@ -1,64 +1,36 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const root=path.resolve(__dirname,'..');
-module.exports=async function testSplashEdges(browser,width,{height=844,safeTop=0}={}){
- const page=await browser.newPage({viewport:{width,height},isMobile:true});
- try{
-  await page.route('**/*',route=>{
-   const u=new URL(route.request().url());
-   const file=u.pathname==='/ordering/'?'ordering/index.html':u.pathname.slice(1);
-   if(file==='ordering/index.html')return route.fulfill({contentType:'text/html',body:require('./fixture-entry.cjs')()});
-   if(/\.(html|css|png)$/.test(file)&&fs.existsSync(path.join(root,file)))
-    return route.fulfill({path:path.join(root,file)});
-   return route.fulfill({contentType:'text/javascript',body:''});
-  });
-  await page.goto('https://ccx.invalid/ordering/');
-  await page.evaluate(inset=>{
-   document.documentElement.style.setProperty('--safe-top',inset+'px');
-   const el=document.querySelector('#ccx-welcome');
-   document.querySelector('#app').innerHTML='<section class="card" style="height:100vh">订货单</section>';
-   window.fade=el.getAnimations().find(a=>a.animationName==='ccx-welcome-exit');
-   window.fade.pause();
-   el.classList.add('art-ready');
-   const reveal=el.querySelector('.welcome-emblem').getAnimations()[0];
-   if(reveal){reveal.pause();reveal.currentTime=2000;}
-  },safeTop);
-  const samples=[];
-  for(const ms of [3000,3500,4900,null]){
-   await page.evaluate(t=>{if(t===null)document.querySelector('#ccx-welcome').remove();else for(const a of document.getAnimations()){if(['ccx-red-out','ccx-imprint','ccx-welcome-exit'].includes(a.animationName)){a.pause();a.currentTime=t;}}},ms);
-   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-   if(ms!==null){
-    const backings=await page.evaluate(()=>[document.documentElement,document.body].map(el=>getComputedStyle(el).backgroundColor));
-    assert.deepEqual(backings,['rgb(168, 0, 28)','rgb(168, 0, 28)'],'native status-bar sampling backgrounds');
-   }
-   if(ms===4900){
-    const match=await page.evaluate(async()=>{
-     const art=document.querySelector('.welcome-art'),s=getComputedStyle(document.body,'::before');
-     const mark=new Image();mark.src=s.backgroundImage.slice(5,-2);await Promise.all([art.decode(),mark.decode()]);
-     const rect=art.getBoundingClientRect(),w=parseFloat(s.width),h=parseFloat(s.height);
-     // object-fit:contain paints the square art centered in the image box.
-     const size=Math.min(rect.width,rect.height);
-     const delta=Math.max(Math.abs(rect.x+rect.width/2-parseFloat(s.left)),Math.abs(rect.y+rect.height/2-parseFloat(s.top)),Math.abs(size-w),Math.abs(size-h));
-     const pixels=img=>{const c=document.createElement('canvas');c.width=c.height=384;const ctx=c.getContext('2d');ctx.drawImage(img,0,0,384,384);return ctx.getImageData(0,0,384,384).data;};
-     const a=pixels(art),b=pixels(mark);let union=0,both=0;
-     for(let i=0;i<a.length;i+=4){const x=a[i+3]>=128,y=b[i+3]>=128;if(x||y)union++;if(x&&y)both++;}
-     return {delta,overlap:both/union,opacity:s.opacity};
-    });
-    assert.ok(match.delta<0.75 && match.overlap>0.99 && Number(match.opacity)>0 && Number(match.opacity)<=.25,'half-fade contour alignment '+JSON.stringify(match));
-   }
-   const png=await page.screenshot();
-   samples.push(await page.evaluate(async data=>{
-    const im=new Image();im.src='data:image/png;base64,'+data;await im.decode();
-    const canvas=document.createElement('canvas');canvas.width=im.width;canvas.height=im.height;
-    const ctx=canvas.getContext('2d');ctx.drawImage(im,0,0);
-    return [...[2,im.width-3,26].map(x=>ctx.getImageData(x,300,1,1).data[1]), ...ctx.getImageData(4,4,1,1).data.slice(0,3)];
-   },png.toString('base64')));
-  }
-  for(const row of samples){const [r,g,b]=row.slice(3);assert.ok(r>130&&g<65&&b<90,'top of viewport stays red at every sampled frame: '+row);}
-  for(let col=0;col<3;col++){
-   const [red,mid,late,end]=samples.map(row=>row[col]);
-   assert.ok(red<45&&end>200&&mid>red+65&&end-mid>65&&Math.abs(late-end)<8,
-    'gutter and card must fade continuously through removal: '+JSON.stringify(samples));
-  }
- }finally{await page.close();}
+const assert=require('node:assert/strict');
+// Test the painted surface and transition, independently of H.264 availability
+// in a Linux test engine. Real files run separately on a loopback server.
+module.exports=async function measure(page,width,height,id){
+ const box=await page.locator('#ccx-welcome').boundingBox();
+ assert.ok(box&&Math.abs(box.x)<.5&&Math.abs(box.y)<.5&&Math.abs(box.width-width)<1&&Math.abs(box.height-height)<1,'full bleed '+JSON.stringify(box));
+ const data=await page.evaluate(()=>{
+  const el=document.getElementById('ccx-welcome'),v=el.querySelector('video');
+  const bounds=el.querySelector('.film').getBoundingClientRect(),skip=el.querySelector('.skip span').getBoundingClientRect();
+  const sound=el.querySelector('.sound').getBoundingClientRect();
+  return {id:el.dataset.film,x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2,
+   ratio:bounds.width/bounds.height,skip:skip.bottom,sound:sound.bottom,visible:!el.querySelector('.sound').hidden,
+   modal:el.getAttribute('aria-modal'),title:!!el.querySelector('.welcome-title'),
+   entry:getComputedStyle(v).animationName,theme:document.querySelector('[name=theme-color]').content,
+   base:getComputedStyle(el).getPropertyValue('--base').trim(),muted:v.muted,inline:v.playsInline,src:v.getAttribute('src')};
+ });
+ assert.equal(data.id,id);
+ assert.ok(Math.abs(data.x-width/2)<1&&Math.abs(data.y-height/2)<1,'emblem centered');
+ assert.ok(data.ratio>=.406&&data.ratio<=.61,'keep original emblem and fan in view');
+ assert.ok(data.visible&&data.skip<=height-10&&data.sound<=height-5);
+ assert.equal(data.modal,'true');assert.equal(data.title,false);assert.equal(data.inline,true);assert.equal(data.muted,true);
+ assert.equal(data.theme,data.base);assert.equal(data.src,'./intro/'+id+'.mp4');
+ assert.equal(data.entry,['ink-in','ember-in','fan-in','broth-in','silk-in']['abcde'.indexOf(id)]);
+ await page.evaluate(()=>{
+   const v=document.querySelector('#ccx-welcome video');
+   v.dispatchEvent(new AnimationEvent('animationend',{bubbles:true,animationName:'child'}));
+   if(!v.isConnected)throw Error('a child event removed the scene');
+   v.dispatchEvent(new Event('ended'));
+ });
+ const out=await page.locator('#ccx-welcome .film-field').evaluate(el=>getComputedStyle(el).animationName);
+ assert.equal(out,['ink-out','ember-out','fan-out','steam-out','silk-out']['abcde'.indexOf(id)]);
+ await page.waitForSelector('#ccx-welcome',{state:'detached',timeout:2500});
+ assert.equal(await page.locator('[name=theme-color]').getAttribute('content'),'#bb1827');
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 };

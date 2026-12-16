@@ -39,6 +39,7 @@ function build(out){
   fs.mkdirSync(out);
   function put(f,data){const name=path.join(out,f);fs.mkdirSync(path.dirname(name),{recursive:true});fs.writeFileSync(name,data);}
   for(const f of ['index.html','assets/storefront.jpg','redesign-preview/logo.jpg','catalog-legacy.json','ordering/assets/icons/apple-touch-v67.png','ordering/firebase-config.json'])put(f,fs.readFileSync(f));
+  for(const f of require('../scripts/intro-files.cjs'))put(f,fs.readFileSync(f));
   put('ordering/index.html',html);
   // Mirror only the public release allowlist, never a browser's storage or request.
   const allowed=new Set(require('../scripts/site-files.cjs'));

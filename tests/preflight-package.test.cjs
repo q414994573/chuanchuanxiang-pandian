@@ -46,6 +46,38 @@ test('offline shell matches staged bytes and is scoped to the deployment subdire
   assert(!cached.has(p),p);assert.deepEqual([...read(p).subarray(0,3)],[255,216,255]);
  }
 });
+test('only the five agreed opening videos are public, optional, identical and checked on both sites',async()=>{
+ const videos=[...'abcde'].map(id=>'ordering/intro/'+id+'.mp4');
+ const {check}=require('../scripts/check-site-assets.cjs');
+ const {check:probe,expectations}=require('../ops/check-sites.cjs');
+ const out=path.join(temp,'movie-standby');require('../ops/standby.cjs')(out);
+ const rows=expectations(staged,out).filter(row=>row.url.endsWith('.mp4'));
+ const movies=JSON.parse(read('ordering/phone-service.js').toString().match(/^const introManifest=(.*);$/m)[1]);
+ assert.deepEqual(Object.keys(movies),videos.map(p=>p.replace('ordering/','./')));
+ assert.equal(new Set(Object.values(movies).map(v=>v.sha)).size,5);
+ assert.doesNotMatch(JSON.stringify(shell),/intro\/|\.mp4/);
+ assert.deepEqual(files.filter(p=>p.endsWith('.mp4')),videos);
+ assert.throws(()=>check(files.concat('ordering/intro/f.mp4')),/Unknown opening asset/);
+ assert.equal(rows.length,10);
+ for(const p of videos){
+  assert.throws(()=>check(files.filter(f=>f!==p)),/unpublished resource/);
+  const bytes=read(p),hash=sha(bytes);
+  assert.equal(bytes.toString('ascii',4,8),'ftyp');
+  assert(bytes.indexOf('moov')>0&&bytes.indexOf('moov')<bytes.indexOf('mdat'));
+  assert(bytes.length<=360*1024);
+  assert.deepEqual(movies[p.replace('ordering/','./')],{sha:hash,size:bytes.length});
+  assert.equal(sha(readFileSync(path.join(out,p))),hash);
+  const pair=rows.filter(r=>r.url.endsWith('/'+p));
+  assert.equal(new Set(pair.map(r=>new URL(r.url).origin)).size,2);
+  for(const row of pair){
+   assert.equal(row.sha,hash);
+   const serve=(body,type)=>async()=>new Response(body,{headers:{'Content-Type':type}});
+   await probe(row,serve(bytes,'video/mp4'));
+   await assert.rejects(probe(row,serve(bytes,'text/html')),/unexpected video content type/);
+   await assert.rejects(probe(row,serve(bytes.subarray(10),'video/mp4')),/content mismatch/);
+  }
+ }
+});
 test('shared ordering keeps normal validation, proof rehearsal remains isolated',()=>{
  const config=JSON.parse(read('ordering/firebase-config.json'));
  assert.equal(config.enabled,true);assert.equal(config.sharedCounts,true);assert.equal(config.verifyFinalOrders,true);

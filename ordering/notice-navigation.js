@@ -6,7 +6,7 @@
   let adapter=null, pending=null, reading=0, retry=false;
   const valid=tag=>typeof tag==='string' && /^count-[\w-]{1,150}\/[\w-]{1,128}$/.test(tag);
   function clear(){
-    reading++;pending=null;hint.hidden=true;retry=false;view.hidden=false;view.textContent='查看';
+    reading++;pending=null;hint.hidden=true;hint.dataset.noticeState='';retry=false;view.hidden=false;view.textContent='查看';
     if(dialog.open)dialog.close();
     detail.textContent='';
   }
@@ -28,7 +28,7 @@
     // still available on demand. Older cached builds keep their own adapter.
     if(adapter.latest){
       const request=++reading, active=()=>request===reading;
-      hint.hidden=false;status.textContent='正在核对当前订单…';view.hidden=true;
+      hint.hidden=false;hint.dataset.noticeState='checking';status.textContent='正在核对当前订单…';view.hidden=true;
       let result;
       try{result=await adapter.latest(pending,active);}catch{result='retry';}
       if(!active())return;
@@ -43,7 +43,7 @@
       };
       const state=info[result]||info.retry;
       retry=state===info.retry||state===info.editing;
-      status.textContent=state[0];view.textContent=state[1];view.hidden=false;
+      hint.dataset.noticeState=result;status.textContent=state[0];view.textContent=state[1];view.hidden=false;
       return;
     }
     if(adapter.editing()){
@@ -54,13 +54,16 @@
   }
   function receive(tag){
     if(!valid(tag))return;
-    clear();pending=tag;route();
+    clear();pending=tag;
+    window.dispatchEvent?.(new Event('ccx-notice-open'));
+    route();
   }
   view.onclick=()=>retry?route():preview();
   dismiss.onclick=clear;
   dialog.addEventListener('close',()=>{if(!dialog.open){reading++;detail.textContent='';}});
   for(const el of [hint,dialog])el.addEventListener('click',event=>event.stopPropagation());
   window.ccxNoticeNavigation={
+    hasPending:()=>!!pending,
     ready(app){adapter=app;route();},
     reset(){adapter=null;clear();}
   };

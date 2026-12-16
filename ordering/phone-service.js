@@ -128,7 +128,7 @@ self.addEventListener('notificationclick',event=>{
 });
 
 // A worker owns exactly one build. Leave the old worker in charge until its tabs close.
-const shellManifest={"version":"504a50e823989618","digests":{"index.html":"f3f991a1a9bab6ce60cbe62a04593221fabc69adaf3baeb9fdc7799d55514e7e","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"e3b77a97dbd154f58f68ab58b0777876acc2a0b743a46aef03e41dc7a41136d2","../redesign-preview/aliases.json":"9c8240d79827b9f8ac9b71cc039960d87bbf738931699247f70821e2a9a48bcd","../redesign-preview/preview.bundle.js?v=c5a640202f5ad9c1":"c5a640202f5ad9c158c1157d235ba25bed78f9f97dc8fc27d3502e54e7d4c9ab","../redesign-preview/preview.css?v=34a3d6f3736d6c12":"34a3d6f3736d6c12811d3743ce5e43080ab38a1784bb1ef04a4c4842cbf6703c","./install.js?v=20261213-review2":"c2afd849560aab6d54cdbf2c1fdbacd6b45497093cde0a945427a0488b3a9dde","./notice-navigation.js?v=20261216-latest1":"a6b2bb6c92e6afbfada01ac0adb23c7be0a39527ca568a5b51b429246f84a308","../count-core.js?v=bb8ff85ed3ca2f75":"bb8ff85ed3ca2f75260e74fca12bbb98290f223d2c16035a376c2fe3a2e63635","./phone-push.js?v=20261216-clean1":"e61378d1830678fed106c1c7e055639c1f7fd6c63a67ef2115f1478049344395","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
+const shellManifest={"version":"df5d2f5cf5b585d9","digests":{"index.html":"676bd9ebd104e84d0cd1285c8488058a4a63856c0285e44d5ee361a219a13f62","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"e3b77a97dbd154f58f68ab58b0777876acc2a0b743a46aef03e41dc7a41136d2","../redesign-preview/aliases.json":"9c8240d79827b9f8ac9b71cc039960d87bbf738931699247f70821e2a9a48bcd","../redesign-preview/preview.bundle.js?v=503cc5570e3c6000":"503cc5570e3c6000993826a0139952e1935b3a8f2cc64584502dea997343c479","../redesign-preview/preview.css?v=d1e34aedfdbb9f9b":"d1e34aedfdbb9f9b9459f209569ace5da93be02893b1fa3754fe0871e4bcd705","./install.js?v=20261213-review2":"c2afd849560aab6d54cdbf2c1fdbacd6b45497093cde0a945427a0488b3a9dde","./notice-navigation.js?v=20261217-pending2":"83399f9d7737c56e73aac4ca8239ac8972d6d2ecd5c8dcd782dd80d7f0bf229a","../count-core.js?v=bb8ff85ed3ca2f75":"bb8ff85ed3ca2f75260e74fca12bbb98290f223d2c16035a376c2fe3a2e63635","./phone-push.js?v=20261216-clean1":"e61378d1830678fed106c1c7e055639c1f7fd6c63a67ef2115f1478049344395","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
 const prefix='ccx-ordering-opening-',nameOfShell=prefix+shellManifest.version;
 const rootURL=new URL('index.html',self.registration.scope).href;
 const resources=new Map(Object.entries(shellManifest.digests).map(([p,d])=>[new URL(p,rootURL).href,d]));
@@ -215,10 +215,56 @@ async function recoverAsset(url){
  if(!mime)throw Error('Unknown public resource');
  return new Response(bytes,{headers:{'Content-Type':mime,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
 }
+// Movies are optional. Never fetch them during installation or restoration.
+// The five exact URLs overwrite their own cache entries, independently of
+// the shell and push receipts. Recheck every hit against this worker's build.
+const introManifest={"./intro/a.mp4":{"sha":"6288fa47cf61003cb12ac90066e7cbf903191b75cee35d7b1339ca3157de83a7","size":206937},"./intro/b.mp4":{"sha":"56ca0ad0b9287acd5aea22a0791269c8aa866627deb79702c8f76738a5787484","size":172133},"./intro/c.mp4":{"sha":"cacfeadfe800d525280fe35ec2bbe7c08668d8c852ea1b50781eadec45f45c7b","size":283257},"./intro/d.mp4":{"sha":"f1956ef22a9f32f11b68bb6aa005da8e0394295c055f1bbcf26f032f44aabc22","size":251645},"./intro/e.mp4":{"sha":"85b3681b1d23215095efcd7b6f541ba8bbfe1a99aed9418852f2830abf3b55a2","size":345150}};
+const movies=new Map(Object.entries(introManifest).map(([path,row])=>[new URL(path,rootURL).href,row]));
+const loadingMovies=new Map();
+async function readMovie(url,{sha,size}){
+ let cache;
+ try{
+  cache=await caches.open('ccx-intro-media-v1');
+  const hit=await cache.match(url);
+  if(hit)return {bytes:await checkedAsset(hit,sha)};
+ }catch{/* Corrupt or unavailable optional cache. */}
+ // One bounded, same-origin request even when the decoder first probes bytes
+ // 0-1 and immediately seeks. Do not pass cookies, a referrer or query data.
+ const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+  cache:'no-cache',signal:AbortSignal.timeout(2500)});
+ if(Number(r.headers.get('content-length'))>size||!/^video\/mp4(?:\s*;|$)/i.test(r.headers.get('content-type')||''))throw Error('Invalid movie');
+ const bytes=await checkedAsset(r,sha);
+ // A quota error must not delay playback or retry the request.
+ const write=Promise.resolve().then(()=>cache?.put(url,new Response(bytes,{headers:{'Content-Type':'video/mp4'}}))).catch(()=>{});
+ return {bytes,write};
+}
+function movieResponse(bytes,range){
+ const size=bytes.byteLength;
+ const headers={'Accept-Ranges':'bytes','Content-Type':'video/mp4','Cache-Control':'no-store'};
+ if(!range)return new Response(bytes,{headers:{...headers,'Content-Length':String(size)}});
+ const start=range[1]?Number(range[1]):Math.max(0,size-Number(range[2]));
+ const end=range[1]&&range[2]?Math.min(size-1,Number(range[2])):size-1;
+ if(start>end)return new Response(null,{status:416,headers:{...headers,'Content-Range':'bytes */'+size}});
+ return new Response(bytes.slice(start,end+1),{status:206,headers:{...headers,
+  'Content-Length':String(end-start+1),'Content-Range':'bytes '+start+'-'+end+'/'+size}});
+}
+function serveMovie(ev,url){
+ const headers=ev.request.headers,line=headers.get('Range');
+ const range=line&&/^bytes=(\d*)-(\d*)$/i.exec(line.trim());
+ // Leave conditional and multipart requests to the browser's network stack.
+ if(headers.has('If-Range')||(line&&!range?.[1]&&!range?.[2]))return;
+ if(!loadingMovies.has(url))loadingMovies.set(url,readMovie(url,movies.get(url)));
+ const loading=loadingMovies.get(url);
+ ev.waitUntil(loading.then(result=>result.write).catch(()=>{}).finally(()=>{
+  if(loadingMovies.get(url)===loading)loadingMovies.delete(url);
+ }));
+ ev.respondWith(loading.then(({bytes})=>movieResponse(bytes,range)).catch(()=>new Response(null,{status:503,headers:{'Cache-Control':'no-store'}})));
+}
 let repair;
 self.addEventListener('fetch',ev=>{
  const req=ev.request,u=new URL(req.url),scope=new URL(self.registration.scope);
  if(req.method!=='GET'||u.origin!==scope.origin)return;
+ if(movies.has(u.href)&&req.mode!=='navigate'&&(req.destination==='video'||req.destination===''))return serveMovie(ev,u.href);
  const nav=req.mode==='navigate'&&[scope.pathname,scope.pathname+'index.html'].includes(u.pathname);
  const rescue=req.mode==='navigate'&&u.pathname===scope.pathname+'rescue.html';
  if(!nav&&!rescue&&!resources.has(u.href))return;

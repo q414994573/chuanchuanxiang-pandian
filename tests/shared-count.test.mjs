@@ -100,7 +100,28 @@ try{
  const resolve=await b.read(),resolved=structuredClone(resolve.draft);assert.equal(resolved.deferred[ids[0]],true);decide(resolved,ids[0],'');
  const sync=await b.save(resolve,resolved),review=structuredClone(sync.draft);
  for(const p of review.catalog.filter(p=>Core.inScope(review,p)))Core.finish(review,p.id,review.items[p.id].decision==='skip');
- review.status='reviewed';const archived=await b.finalize(sync,review);
+ review.status='reviewed';
+ // A separate online conflict signals the other member through the existing
+ // draft watch. It cannot write the still-unconfirmed local quantity or trace.
+ const theirs=structuredClone(sync.draft),ours=structuredClone(sync.draft);
+ decide(theirs,ids[0],'1');decide(ours,ids[0],'2');
+ const change=await a.save(sync,theirs);
+ const marker=await b.notifyReview(sync,ours,()=>true);
+ const paused=await a.read();
+ assert.equal(marker.revision,paused.revision);
+ assert.ok(a.pendingReview(paused)>0);
+ assert.deepEqual(paused.draft,change.draft);
+ await assert.rejects(a.finalize(paused,review),/核对订货冲突/);
+ await b.clearReview(sync.localId,()=>true);
+ const cleared=await a.read();assert.equal(a.pendingReview(cleared),0);
+ assert.equal(cleared.body,change.body);
+ const reset=structuredClone(cleared.draft);decide(reset,ids[0],'');
+ const restored=await a.save(cleared,reset);
+ const finalReview=structuredClone(restored.draft);
+ for(const p of finalReview.catalog.filter(p=>Core.inScope(finalReview,p)))Core.finish(finalReview,p.id,finalReview.items[p.id].decision==='skip');
+ finalReview.status='reviewed';
+ const archived=await b.finalize(restored,finalReview);
+ assert.doesNotMatch(archived.body,/pendingReviews/);
  const [oaRead,obRead]=await Promise.all([oa.read(archived.orderId),ob.read(archived.orderId)]);
  assert.deepEqual(oaRead.quantities,obRead.quantities);
  assert.deepEqual(ids.map(id=>oaRead.quantities[id]),[0,0,1050,2000,0]);
