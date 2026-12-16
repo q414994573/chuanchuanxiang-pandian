@@ -3493,6 +3493,8 @@ document.body.addEventListener('click',async e=>{
  if(!b){if(amendmentCell&&e.target.closest('#rows')&&!e.target.closest('.pad')){amendmentCell=null;render();return;}if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
  if(busy||b.disabled)return;
  const act=b.dataset.act;
+ // A live scope change may have dismissed the pad during this gesture.
+ if(act==='key'&&(!keypad||textMode))return;
  if(isolatedDraft){
   if(act==='local-change')await changeLocal(b.dataset.id);
   if(act==='offline-retry')location.reload();
@@ -3663,7 +3665,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='clear-history'){if(await ask('清空搜索历史','确认清空','清空这部设备的搜索历史？热搜榜也会重新开始统计。',true)){searchActivity.clear();paintRows();}return;}
   if(act==='clear-find'){clearFind();return;}
   if(act==='cancel-find'){cancelFind();return;}
-  if(act==='key'){if(!keypad||textMode)return;if(orderEditing()&&editId){typeOrderKey(b.dataset.key);return;}typeKey(b.dataset.key);return;}
+  if(act==='key'){if(orderEditing()&&editId){typeOrderKey(b.dataset.key);return;}typeKey(b.dataset.key);return;}
   if(act==='close'){closePad();return;}
   if(act==='mode'){
    clearKeySelection();

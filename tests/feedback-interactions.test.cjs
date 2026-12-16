@@ -72,10 +72,19 @@ for(const role of ['owner','editor'])test(`feedback toggle and test keep quantit
 
 test('ordinary keypad clicks request feedback once and preserve their original action',async()=>{
  const spy=feedbackSpy(),h=ready('owner',spy.module);
- h.run(`globalThis.typed=[];typeKey=k=>typed.push(k);`);
+ h.run(`screen='count';keypad=true;textMode=false;globalThis.typed=[];typeKey=k=>typed.push(k);`);
  const button=target('key',{key:'7'});
  await h.handlers.click(event(button));
  assert.equal(spy.calls.length,1);assert.deepEqual(Array.from(h.run('typed')),['7']);
+});
+
+test('a delayed keypad click after dismissal or switch to text has no action or feedback',async()=>{
+ for(const mode of ['closed','text']){
+  const spy=feedbackSpy(),h=ready('owner',spy.module);
+  h.run(`screen='count';keypad=${mode==='text'};textMode=${mode==='text'};globalThis.typed=[];typeKey=k=>typed.push(k);`);
+  await h.handlers.click(event(target('key',{key:'7'})));
+  assert.equal(h.run('typed.length'),0,mode);assert.equal(spy.calls.length,0,mode);
+ }
 });
 
 test('both speech switches use the same single feedback request as the other settings',async()=>{
@@ -91,7 +100,7 @@ test('both speech switches use the same single feedback request as the other set
 test('busy, disabled, and release-locked actions request no feedback and make no edit',async()=>{
  for(const blocked of ['busy','disabled','releaseLocked']){
   const spy=feedbackSpy(),h=ready('owner',spy.module),button=target('key',{key:'7'});
-  h.run(`globalThis.typed=[];typeKey=k=>typed.push(k);`);
+  h.run(`screen='count';keypad=true;textMode=false;globalThis.typed=[];typeKey=k=>typed.push(k);`);
   if(blocked==='disabled')button.disabled=true;else h.run(`${blocked}=true`);
   await h.handlers.click(event(button));
   assert.equal(spy.calls.length,0,blocked);assert.equal(h.run('typed.length'),0,blocked);
@@ -198,7 +207,7 @@ for(const role of ['owner','editor'])test(`copy/share stay synchronous with pend
 test('untrusted or hidden events cannot trigger actual feedback while a normal app action remains nonblocking',async()=>{
  for(const blocked of ['untrusted','hidden']){
   const {h,counts}=realFeedbackHarness('pending');
-  h.run(`globalThis.typed=[];typeKey=k=>typed.push(k);`);
+  h.run(`screen='count';keypad=true;textMode=false;globalThis.typed=[];typeKey=k=>typed.push(k);`);
   if(blocked==='hidden')h.window.document.visibilityState='hidden';
   await h.handlers.click(event(target('key',{key:'2'}),{isTrusted:blocked!=='untrusted'}));
   assert.equal(counts().constructed,0,blocked);assert.equal(counts().vibrations,0,blocked);
