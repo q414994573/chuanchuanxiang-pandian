@@ -214,8 +214,11 @@ function shopCommitCheck(date,opening=null){
  };
 }
 let reviewTimer=0,reviewPosting=null;
-function reviewNow(){
- return verifiedDay()?clockAnchor.ms+clockTick()-clockAnchor.tick:Date.now();
+function reviewNow(committedAt){
+ // The phone-only date check starts one minute early to protect midnight.
+ // Never reuse that lower bound as a clock for a 90-second review.
+ if(reviewClockReady())return clockAnchor.ms+clockTick()-clockAnchor.tick;
+ return Number.isFinite(committedAt)?committedAt:Date.now();
 }
 function peerReviewPause(){
  const pause=peerLatest?.localId===draft?.id&&peerApi?.pendingReview?.(peerLatest);
@@ -432,6 +435,32 @@ function openDraftChoice(){
  const id=editId||draft.catalog[pos]?.id;
  return id&&draft.items[id]?{id,doc:draft.id,value:Shared.choice(draft,id)}:null;
 }
+function inDraftScope(next,id){
+ const row=next.catalog.find(p=>p.id===id);
+ return !!row&&Core().inScope(next,row);
+}
+function requireDraftItem(id){
+ if(!order&&draft?.scope&&!inDraftScope(draft,id))throw Error('这件商品已移出本单范围，请重新选择');
+}
+// Order search can open a product before its first keystroke moves pos.
+// Validate the whole merge before releasing any editor or local backup.
+function reconcileDraftScope(next){
+ if(!next.scope)return;
+ if(!Core().validate(next,source))throw Shared.failure('盘货范围与另一部手机的输入冲突，本机修改已保留');
+ const active=editId||entered?.id||next.catalog[pos]?.id;
+ if(undo&&!inDraftScope(next,undo.id)){
+  undo=null;clearTimeout(showUndo._t);document.querySelector('.undo')?.remove();
+ }
+ for(const id of Object.keys(heldPrev))if(!inDraftScope(next,id))delete heldPrev[id];
+ if((keypad||textMode)&&!inDraftScope(next,active)){
+  keypad=textMode=false;entered=editId=editSnap=editRaw=editStockUnit=null;clearKeySelection();
+  toast('正在查看的商品已移出本单范围');
+ }
+ if(!next.catalog[pos]||!Core().inScope(next,next.catalog[pos])){
+  pos=editId?next.catalog.findIndex(p=>p.id===editId):next.catalog.findIndex(p=>Core().inScope(next,p));
+  field='qty';
+ }
+}
 function rebaseOpenChoice(before,record){
  if(!before)return;
  const active=openDraftChoice();
@@ -505,8 +534,7 @@ function peerReceive(record,force=false){
    entered=null;editId=null;editSnap=null;editRaw=null;editStockUnit=null;keypad=false;textMode=false;
    clearKeySelection();undo=null;clearTimeout(showUndo._t);heldPrev={};ack={};
   }
-  if(next.scope&&!Core().validate(next,source))throw Shared.failure('盘货范围与另一部手机的输入冲突，本机修改已保留');
-  if(next.scope&&next.catalog[pos]&&!Core().inScope(next,next.catalog[pos])){keypad=false;textMode=false;entered=null;editId=null;editRaw=null;clearKeySelection();pos=next.catalog.findIndex(p=>Core().inScope(next,p));field='qty';}
+  reconcileDraftScope(next);
   draft=C.clone(next);peerBase=record;peerConflict='';cloudConflict=false;cloudReady=true;cloudAt=Time.millis(record.updatedAt)||Date.now();
   if(record.stage==='draft'){StockRepair.applyBlank(draft);rebaseOpenChoice(focusedChoice,record);loadReferences();}
   cloudPending=peerDirty();cloudPhase=cloudPending?'waiting':'saved';
@@ -700,7 +728,11 @@ async function peerSave(){
    if(latest.stage!=='draft'||latest.localId!==base.localId)throw Shared.failure('保存期间盘货已定稿或已更换，请保留本机内容并核对');
    const later=C.clone(draft),focusedChoice=openDraftChoice();
    if(!peerLatest||peerLatest.revision<=latest.revision){peerLatest=latest;showHeadTime(latest);traceRefresh?.(latest);}
-   try{draft=Shared.merge(sent,later,latest.draft);}
+   try{
+    const merged=Shared.merge(sent,later,latest.draft);
+    reconcileDraftScope(merged);
+    draft=merged;
+   }
    catch(e){
     // 'sent' was accepted. Use it as the merge ancestor for unsent
     // keystrokes so a second digit never conflicts with our own first one.
@@ -2094,6 +2126,7 @@ function showCat(cat){
 function doUndo(){
  requirePeerDraft();
  if(!undo)return;
+ requireDraftItem(undo.id);
  clearKeySelection();
  const info=undo;undo=null;
  if(info?.draftId&&info.draftId!==draft?.id||info?.orderId&&info.orderId!==order?.id)throw Error('已切换盘货或订单，旧操作不能撤销到这里');
@@ -2156,6 +2189,7 @@ function qtyOf(id){
 function requirePeerDraft(){if(historicalShopOrder())throw Error('历史订单只供查阅。请打开门店当前共同单。');if(peerEnabled&&!sample&&!order&&(!peerApi||!peerBase||!peerViewing||cloudConflict))throw Error('请先连接当前共同盘货并核对同步状态');}
 function applyQty(id,text){
  requirePeerDraft();
+ requireDraftItem(id);
  if(orderStageWriting)throw Error('正在确认订单状态，请稍后修改');
  if(!order&&draft?.status==='reviewed')throw Error('请先打开这次盘货对应的云端订单，再修改数量');
  if(order?.orderStage==='finalized')throw Error('订单已定稿，请先解除定稿');
@@ -2195,6 +2229,7 @@ function applyOrderValue(id,which,value,options={}){
 }
 function openOrderKey(id,which='qty',approved=false){
  if(historicalShopOrder())throw Error('历史订单只供查阅。请打开门店当前共同单。');
+ requireDraftItem(id);
  if(!order&&draft?.status==='reviewed'){toast('请先打开这次盘货对应的云端订单');screen='order';keypad=false;textMode=false;render();return;}
  if(order?.orderStage==='finalized'){toast('订单已定稿，只能查看');return;}
  if(which==='stock'&&!canEditStock(product(id))){toast('这格库存只能查看');return;}
@@ -2406,6 +2441,7 @@ function deferActive(onAccepted){
  if(!canDefer()||orderStageWriting)throw Error('只有当前未定稿盘货可以标为待定');
  const inCount=screen==='count',id=inCount?draft.catalog[pos]?.id:editId;
  if(!id||!draft.items[id])return;
+ requireDraftItem(id);
  // Values are already saved on input. Preserve even an unfinished decimal.
  const cells=inCount?countNavigationCells():orderNavigationCells();
  const at=cells.findIndex(c=>c.id===id),target=at<0?null:cells.slice(at+1).find(c=>c.id!==id);
@@ -3627,7 +3663,7 @@ document.body.addEventListener('click',async e=>{
   if(act==='clear-history'){if(await ask('清空搜索历史','确认清空','清空这部设备的搜索历史？热搜榜也会重新开始统计。',true)){searchActivity.clear();paintRows();}return;}
   if(act==='clear-find'){clearFind();return;}
   if(act==='cancel-find'){cancelFind();return;}
-  if(act==='key'){if(orderEditing()&&editId){typeOrderKey(b.dataset.key);return;}typeKey(b.dataset.key);return;}
+  if(act==='key'){if(!keypad||textMode)return;if(orderEditing()&&editId){typeOrderKey(b.dataset.key);return;}typeKey(b.dataset.key);return;}
   if(act==='close'){closePad();return;}
   if(act==='mode'){
    clearKeySelection();

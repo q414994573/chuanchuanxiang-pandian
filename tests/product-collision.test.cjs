@@ -179,3 +179,54 @@ test('an untouched quantity updated through a delayed save receipt still selects
  h.run("key('4');key('7')");
  assert.equal(stored(h).quantity,'47');
 });
+const narrowScope=`
+ const next=C.clone(server.draft);next.scope=['kr'];next.contentVersion++;
+ Core().edit(next,'cn:3','decision','pending');delete next.seen['cn:3'];
+ commit(next);peerReceive(C.clone(server));
+`;
+for(const viaSave of [false,true]){
+ const route=viaSave?'save receipt':'live update';
+ for(const typing of [false,true])test(route+' removes an open category '+(typing?'during typing':'before typing'),async()=>{
+  const h=phone();
+  if(!typing)h.run("remote('6','cn:3')");
+  if(viaSave)h.run("key('9');peerApi.save=(base,sent)=>new Promise(resolve=>globalThis.finish=()=>resolve(save(base,sent)))");
+  h.run("tryLeave('order');openOrderKey('cn:3','qty')");
+  assert.equal(h.run('draft.catalog[pos].id'),ID);
+  const pending=viaSave?h.run('peerSave()'):null;
+  if(typing)h.run("typeOrderKey('3')");
+  h.run(narrowScope);
+  if(viaSave){h.run('finish()');await pending;}
+  assert.equal(h.run('Core().validate(draft,source)'),true);
+  assert.equal(h.run('Core().validate(JSON.parse(localStorage.getItem(KEY)).draft,source)'),true);
+  assert.equal(h.run("server.draft.items['cn:3'].quantity"),'');
+  assert.equal(h.run("server.draft.items[garlic].quantity"),viaSave?'9':'');
+  assert.equal(h.run('cloudConflict'),typing);
+  if(typing){
+   assert.equal(h.run("draft.items['cn:3'].quantity"),'3');
+   assert.equal(h.run("JSON.parse(localStorage.getItem(KEY)).draft.items['cn:3'].quantity"),'3');
+   await assert.rejects(h.run('peerFinalize()'),/冲突/);
+   await h.run('peerSave()');
+   assert.equal(h.run('saves'),viaSave?1:0);
+  }else{
+   assert.equal(h.run('!!(keypad||editId||editRaw||editSnap||keySelection)'),false);
+   assert.equal(h.run('draft.scope.join()'),'kr');
+   assert.match(h.run('lastToast'),/移出本单范围/);
+   assert.throws(()=>h.run("openOrderKey('cn:3')"),/范围/);
+   assert.throws(()=>h.run("applyQty('cn:3','7')"),/范围/);
+   await h.handlers.click({target:{closest:s=>s==='[data-act]'?{dataset:{act:'key',key:'3'}}:null}});
+   assert.equal(h.run('peerDirty()'),false);
+  }
+ });
+}
+test('removing the previous category leaves an in-scope order editor active and discards stale undo',()=>{
+ const h=phone();
+ h.run("remote('2','cn:3');tryLeave('order');openOrderKey('cn:3');typeOrderKey('del');openOrderKey(garlic)");
+ assert.equal(h.run('undo.id'),'cn:3');
+ assert.equal(h.run("heldPrev['cn:3']"),'2');
+ assert.equal(h.run('draft.catalog[pos].id'),'cn:3');
+ h.run(narrowScope);
+ assert.equal(h.run("!!(undo||heldPrev['cn:3']||cloudConflict)"),false);
+ assert.equal(h.run('keypad&&editId'),ID);assert.equal(h.run('draft.catalog[pos].id'),ID);
+ h.run("typeOrderKey('4')");
+ assert.equal(stored(h).quantity,'4');
+});

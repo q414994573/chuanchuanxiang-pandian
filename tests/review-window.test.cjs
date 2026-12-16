@@ -17,7 +17,7 @@ function fixture(){
   getDocFromServer:async ref=>snap(ref),
   runTransaction:async(db,fn)=>fn({get:async ref=>snap(ref),update(ref,data){assert.equal(ref,head);writes++;raw={...raw,...data};},set(ref,data){if(ref===head){raw=data;writes++;}else docs.set(ref,data);}})});
  vm.runInContext(fs.readFileSync(require.resolve('../cloud/shared-count.js'),'utf8').replace(/^import .*;\n/gm,'').replace('export function sharedCountStore','function sharedCountStore'),ctx);
- const phone=name=>ctx.sharedCountStore({},name,name,Core,source,false,null,()=>wall);
+ const phone=(name,clock=()=>wall)=>ctx.sharedCountStore({},name,name,Core,source,false,null,clock);
  const user=phone('大伟'),yu=phone('于姐'),boss=phone('老板娘');
  const base={...raw,draft};
  const edit=(d,n,id=ID)=>{let x=structuredClone(d);Core.edit(x,id,'quantity',n);return x;};
@@ -110,4 +110,20 @@ test('same-tab reload reclaims and releases the first marker without renewing it
  assert.equal(f.raw().revision,3);assert.equal(f.yu.pendingReview(await f.yu.read()),86000);
  await again.clearReview(f.base.localId,active);
  assert.equal(f.yu.pendingReview(await f.yu.read()),0);assert.equal(f.raw().revision,4);
+});
+
+for(const skew of [0,-300000,300000])test('a receiving phone protects the shared review before network time arrives, skew '+skew,async()=>{
+ const f=fixture(),{h}=client();await f.conflict();
+ h.ctx.anchor=1800000000000+skew;
+ h.run(`shopEpoch=sessionEpoch;clockAnchor={ms:anchor-phoneClockMargin,source:'phone',epoch:sessionEpoch,tick:clockTick(),wall:Date.now(),slack:phoneClockMargin*2};`);
+ const receiver=f.phone('收单人',h.run('reviewNow'));
+ const head=await receiver.read();
+ assert.equal(receiver.pendingReview(head),90000);
+ await assert.rejects(receiver.finalize(head,f.confirm(head.draft)),/核对订货冲突/);
+ f.move(8000);
+ const changed=await receiver.save(head,f.edit(head.draft,'3','kr:7'));
+ assert.equal(receiver.pendingReview(changed),82000);
+ assert.equal(f.yu.pendingReview(await f.yu.read()),82000);
+ h.run(`clockAnchor={ms:1800000091000,source:'server',epoch:sessionEpoch,tick:clockTick(),wall:Date.now(),slack:0};`);
+ assert.equal(receiver.pendingReview(changed),0,'network clock supersedes the conservative server timestamp');
 });

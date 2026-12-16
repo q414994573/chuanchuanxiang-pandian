@@ -5,17 +5,24 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
  // Only an actual conflicting scoped decision may post this short-lived
  // advisory. No typed value, user identifier or extra subscription is needed.
  // Keep it out of decoded drafts, signatures, trace events and order snapshots.
- const ttl=90000,flags=new WeakMap(),deadlines=new Map();
+ const ttl=90000,flags=new WeakMap(),committed=new WeakMap(),deadlines=new Map();
  const elapsed=()=>globalThis.performance?.now?.()??Date.now();
  let hold=null;
- function attach(draft,rows){
-  if(Array.isArray(rows))flags.set(draft,rows.slice(0,8));
+ function attach(draft,rows,stamp){
+  if(Array.isArray(rows)){
+   const limited=rows.slice(0,8);
+   flags.set(draft,limited);
+   // When a handset has yet to sync its clock, the transaction's server
+   // timestamp is a lower bound on age. The monotonic cap still applies.
+   const ms=stamp?.toMillis?.()??stamp;
+   if(Number.isFinite(ms))for(const row of limited)if(row&&typeof row==='object')committed.set(row,ms);
+  }
   delete draft.pendingReviews;
   return draft;
  }
  function remaining(row){
   if(!row||typeof row.key!=='string'||!/^[a-zA-Z0-9-]{10,80}$/.test(row.key)||!Number.isSafeInteger(row.at))return 0;
-  const age=clock()-row.at,tick=elapsed();
+  const age=clock(committed.get(row))-row.at,tick=elapsed();
   if(!Number.isFinite(age)||age< -5000||age>=ttl)return 0;
   // A stale phone clock or repeated snapshots must never extend a hold.
   if(!deadlines.has(row.key))deadlines.set(row.key,tick+Math.min(ttl,ttl-age));
@@ -56,7 +63,7 @@ export function sharedCountStore(db,uid,name,Core,source,test=false,approve=null
   if(!snapshot.exists())return null;
   const data=snapshot.data();
   let draft;
-  try{draft=valid(JSON.parse(data.body));attach(draft,draft.pendingReviews);}
+  try{draft=valid(JSON.parse(data.body));attach(draft,draft.pendingReviews,data.updatedAt);}
   catch{throw Error('共同盘货内容无法读取。请保留本机盘货和备份，核对云端记录后再继续。');}
   // The rules compare the opaque body to the revision. Check the decoded
   // identity too, before a watch or a transaction can adopt this record.

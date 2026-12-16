@@ -90,6 +90,24 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
     if(width>350){assert.equal(boxes[0].y,boxes[1].y);assert.equal(boxes[2].y,boxes[3].y);assert.equal(boxes[0].x,boxes[2].x);}
     await page.evaluate(role=>window.__ccx.setup(role),role);return {boxes};
    });
+   if(!baseline)await runCase(prefix+' per-device opening setting remains independent of order quantities',async()=>{
+    const before=await page.evaluate(()=>window.__ccx.state().order);
+    await page.locator('[data-tab=more]').tap();await settle(page);
+    const toggle=page.locator('[data-act="toggle-intro"]');
+    await toggle.scrollIntoViewIfNeeded();
+    assert.equal(await toggle.getAttribute('aria-checked'),'true');
+    const bounds=await toggle.boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.height>=44,JSON.stringify(bounds));
+    for(const choice of ['off','on']){
+     await toggle.tap();await settle(page);
+     assert.equal(await page.evaluate(()=>localStorage.getItem('ccx:marks5:enabled')),choice);
+     await page.locator('[data-tab=order]').tap();await settle(page);
+     await page.locator('[data-tab=more]').tap();await settle(page);
+     assert.equal(await toggle.getAttribute('aria-checked'),String(choice==='on'));
+    }
+    assert.deepEqual(await page.evaluate(()=>window.__ccx.state().order),before);
+    await page.evaluate(role=>window.__ccx.setup(role),role);return {bounds};
+   });
    await runCase(prefix+' search from deep order scroll',async()=>{
     await page.locator('[data-act="ordercat"][data-cat="cn"]').click();await settle(page);
     await page.evaluate(()=>window.scrollTo(0,1200));await settle(page);
