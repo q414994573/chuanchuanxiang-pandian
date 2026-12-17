@@ -14,7 +14,7 @@ const run=String.raw`
  await page.locator('[data-act="open"][data-id="'+p.id+'"][data-field="'+(p.hasStock?'stock':'qty')+'"]').click();await key(page,'7');
  const values=await page.evaluate(()=>window.__ccx.values());assert.equal(values.items[p.id][p.hasStock?'stock':'quantity'],'7');assert.equal(values.items[p.id].unit,p.unit);
  });
- await reset(page,role,'draft','count','kr');await fill(page,'馄饨 롤백 魔芋结 飞鱼籽福袋 무우郫县豆瓣酱갈비살甜面酱 칼국수면 辣椒酱蒜苔甜辣酱大酱酸菜榨菜豆角味精 부추 청양고추 咖啡');
+ await reset(page,role,'draft','count','kr');await fill(page,'馄饨 롤백 魔芋结 飞鱼籽福袋 무우郫县豆瓣酱갈비살甜面酱 칼국수면 辣椒酱蒜苔甜辣酱大酱酸菜榨菜豆角味精 부추 청양고추 咖啡 湿巾');
  await runCase(width+' '+role+' all additions across categories',async()=>{const found=await ids(page);for(const p of added)assert.ok(found.includes(p.id),p.id);await page.screenshot({path:path.join(outputDir,width+'-'+role+'-eight-products.png'),fullPage:true});});
  await context.close();
  }}finally{await browser.close();}
