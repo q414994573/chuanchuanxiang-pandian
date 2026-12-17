@@ -278,7 +278,7 @@ test('first notice separates drinks from other goods in supplier order',()=>{
     '甲定稿，韩国食品 1 样、中国食品 1 样、其他商品 1 样、饮料 5 样。');
 });
 
-test('150 single items and 360 mixed scope, actor and quantity combinations',async()=>{
+test('151 single items and 360 mixed scope, actor and quantity combinations',async()=>{
   const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
   const keys=['韩国食品','中国食品','其他商品','饮料'];
   const drinkIds=new Set(['other:18','other:19','other:20','other:21','other:22']);
@@ -298,7 +298,7 @@ test('150 single items and 360 mixed scope, actor and quantity combinations',asy
   for(let mask=1;mask<=15;mask++)for(const actor of ['甲','乙','丙'])for(let p=0;p<8;p++){
     run(actor,ids.map((id,i)=>(mask&(1<<group(id)))&&i%8<=p?(i+1)*13:0));
   }
-  assert.equal(n,510);
+  assert.equal(n,511);
 });
 
 function scanFixture(t){

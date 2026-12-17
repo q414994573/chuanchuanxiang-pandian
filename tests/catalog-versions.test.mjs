@@ -23,12 +23,12 @@ for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.p
  const payload=source===future?{schema:'ccx-cloud-1',date:d.date,snapshot:JSON.stringify(d),
   quantities:Object.fromEntries(d.catalog.map(p=>[p.id,0])),units:Object.fromEntries(d.catalog.map(p=>[p.id,d.items[p.id].unit]))}:Cloud.submission(d,Core,latest);
  let order=await api.create(d.id,payload,`create-${d.id}`);
- for(const id of source===latest?['kr:65','kr:66','cn:94','cn:92','cn:93','kr:64','cn:89','cn:90','cn:91','kr:63','kr:59','kr:60','kr:61','kr:62','cn:85','cn:86','cn:87','cn:88']:source===future?['kr:100','kr:7']:['kr:7','cn:33']){
+ for(const id of source===latest?['kr:67','kr:65','kr:66','cn:94','cn:92','cn:93','kr:64','cn:89','cn:90','cn:91','kr:63','kr:59','kr:60','kr:61','kr:62','cn:85','cn:86','cn:87','cn:88']:source===future?['kr:100','kr:7']:['kr:7','cn:33']){
   order=await api.save(order.id,order,{...order.quantities,[id]:2000},`quantity-${d.id}-${id.replace(':','-')}`,{stockEdits:{[id]:'0'}});
   const loaded=await api.read(order.id);assert.equal(loaded.quantities[id],2000);assert.equal(loaded.stockEdits[id],'0');if(source===future)assert.deepEqual(JSON.parse(loaded.snapshot),d);else assert.equal(Core.validate(JSON.parse(loaded.snapshot),latest),true);
  }
  if(source.products.length>=147){const snapshot=JSON.parse(order.snapshot);assert.equal(snapshot.catalog.find(p=>p.id==='cn:87').name,source.products.length>=149?'冻豆角':'豆角');order=await api.save(order.id,order,{...order.quantities,'other:23':2000,'other:24':3000},`rollbag-${d.id}`);const loaded=await api.read(order.id);assert.equal(loaded.quantities['other:23'],2000);assert.equal(loaded.units['other:23'],'박스');assert.equal(loaded.quantities['other:24'],3000);assert.equal(loaded.units['other:24'],'박스');assert.equal(JSON.parse(loaded.snapshot).items['cn:42'].stockUnit,'단');}
- if(source===latest){
+ if(source.products.length>=150&&source!==future){
   order=await api.save(order.id,order,{...order.quantities,'other:25':1000},'coffee-add-'+d.id);
   assert.equal(order.quantities['other:25'],1000);
   assert.equal(order.units['other:25'],'박스');
@@ -39,6 +39,16 @@ for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.p
  }else if(source!==future){
   assert.equal(Object.hasOwn(order.units,'other:25'),false);
   assert.equal(Object.hasOwn(order.quantities,'other:25'),false);
+ }
+ if(source===latest){
+  assert.equal(order.quantities['kr:67'],2000);
+  assert.equal(order.units['kr:67'],'봉');
+  assert.equal(JSON.parse(order.snapshot).catalog.find(p=>p.id==='kr:67').name,'물티슈');
+  order=await api.save(order.id,order,{...order.quantities,'kr:67':3000},'wipes-change-'+d.id);
+  assert.equal((await api.read(order.id)).quantities['kr:67'],3000);
+ }else if(source!==future){
+  assert.equal(Object.hasOwn(order.units,'kr:67'),false);
+  assert.equal(Object.hasOwn(order.quantities,'kr:67'),false);
  }
  order=await api.finalize(order.id,order,`final-${d.id}`);
  await assert.rejects(api.save(order.id,order,order.quantities,`locked-${d.id}`,{stockEdits:{'kr:7':'9'}}));
