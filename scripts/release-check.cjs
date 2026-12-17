@@ -49,7 +49,17 @@ for(const group of publish||!args.length?groups:args){
   npm('run','build:candidate');
   check('node',['scripts/check-site-assets.cjs']);
   check('node',['scripts/phase3-rules.cjs']);
-  if(start!==fingerprint())throw Error('Generated resources differ from the candidate');
+  if(start!==fingerprint()){
+   // Candidate-only build diagnosis: print reviewed public generated assets,
+   // not secrets or runtime records. The release gate still rejects mismatch.
+   const changed=git('diff','--name-only').trim().split('\n').filter(Boolean);
+   console.log('Generated files:',changed.join(', '));
+   for(const path of changed.filter(p=>['notifications/dist/worker.js','redesign-preview/preview.bundle.js','ordering/phone-service.js','ordering/index.html','firestore.rules','firestore.strict.rules','ordering/splash.js'].includes(p))){
+    const zip=require('node:zlib').gzipSync(fs.readFileSync(path)).toString('base64');
+    for(let i=0;i<zip.length;i+=8000)console.log('CCXBUILD '+path+' '+i+' '+zip.slice(i,i+8000));
+   }
+   throw Error('Generated resources differ from the candidate');
+  }
  }else if(group==='business'){
   npm('test');
   npm('run','test:order-sequences');
