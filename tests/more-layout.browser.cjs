@@ -310,6 +310,11 @@ const errors=[];
      await press('[data-ledger]');
      await press('details.sd-ledger .bar');
      await press('details.sd-ledger summary');
+     // Source -> ledger -> same product, then the ordinary Back returns to the list.
+     await soundTap(stats.locator('[data-go=list]'));
+     assert.match(await stats.locator('.sd-hero').innerText(),/生菜|양상추/);
+     await soundTap(stats.locator('[data-go=list]'));
+     assert.match(await stats.locator('.sd-hero').innerText(),/生菜|양상추/);
     }
     await soundTap(stats.locator('[data-go=list]'));
     await soundTap(stats.locator('[data-go=week]'));
