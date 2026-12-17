@@ -125,3 +125,25 @@ test('daily and manual cleanup preserve all media preferences, clips and loader 
  let task;events.activate({waitUntil:p=>task=p});await task;
  assert.deepEqual([...caches],[keep,'ccx-intro-media-v1','ccx-notification-receipts-v1']);
 });
+
+test('all approved recordings survive both emergency boot paths and standby recovery',t=>{
+ const root=require('node:path').resolve(__dirname,'..');
+ const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'ccx-voice-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const output=dir+'/standby';
+ require('../ops/standby.cjs')(output);
+ const main=fs.readFileSync(root+'/redesign-preview/preview.bundle.js');
+ const mirror=fs.readFileSync(output+'/recovery/'+hash(main)+'.bin');
+ assert.ok(mirror.equals(main));
+ for(const file of [require('../scripts/recovery-page.cjs')(root),fs.readFileSync(output+'/ordering/index.html','utf8')]){
+  for(const name of names)assert.ok(file.includes(clips[name]),'missing recording '+name);
+ }
+});
+
+test('a canceled first press after backgrounding may unlock sound but cannot speak',()=>{
+ const d=device();d.f.set('sound',true);d.f.play(tap(),'4');d.f.stop();
+ d.f.prepareKeypad(tap());
+ assert.equal(d.contexts.length,2);assert.equal(d.contexts[0].state,'closed');
+ assert.equal(d.starts.length,1);assert.equal(d.interrupts,1);
+ d.f.play(tap(),'7');assert.equal(d.starts.length,2);
+});
