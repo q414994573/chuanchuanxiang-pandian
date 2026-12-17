@@ -403,7 +403,7 @@ test('a permanently broken order ages out without extending its own lifetime',as
 });
 
 test('coffee keeps the other-goods category and the supplier unit on 150-item orders and amendments',async()=>{
-  const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
+  const {default:catalog}=await import('../catalog-v150.json',{with:{type:'json'}});
   const ids=catalog.products.map(p=>p.id).sort(), coffee='other:25';
   const item=catalog.products.find(p=>p.id===coffee);
   assert.equal(item.name,'커피');assert.equal(item.unit,'박스');
@@ -420,3 +420,14 @@ test('coffee keeps the other-goods category and the supplier unit on 150-item or
   assert.equal(oldIds.length,149);
   assert.equal(messages('count-legacy',[legacy(1),legacy(2)])[1].body,'于姐改了 1 项：生菜 1箱→2箱。');
 });
+
+ test('151 item notices render the wet wipes name and unit on add, change and cancellation',async()=>{
+  const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
+  const ids=catalog.products.map(p=>p.id).sort(), id='kr:67';
+  const units=Object.fromEntries(ids.map(k=>[k,k===id?'봉':'箱']));
+  const row=(revision,n)=>({revision,orderStage:'finalized',date:'2026-12-17',mutationId:'wipes-'+revision,
+   units,updatedByName:'于姐',quantities:ids.map(k=>k===id?n:0).join(',')});
+  assert.deepEqual(messages('count-wipes',[row(1,1050),row(2,2000),row(3,0),row(4,1050)]).map(n=>n.body),[
+   '于姐定稿，韩国食品 1 样。','于姐改了 1 项：湿巾 1.05봉→2봉。','于姐改了 1 项：取消湿巾 2봉。','于姐改了 1 项：新增湿巾 1.05봉。'
+  ]);
+ });

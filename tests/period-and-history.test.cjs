@@ -76,7 +76,7 @@ test('release rules keep the original live predicates and include only the revie
  // Enforce both release pins. Strip exactly the reviewed catalogue extension,
  // then verify the history additions against their original immutable baseline.
  const {expected}=require('../scripts/check-live-rules.cjs');
- assert.equal(fs.readFileSync('firestore.release.rules','utf8'),expected(150));
+ assert.equal(fs.readFileSync('firestore.release.rules','utf8'),expected(151));
  const live=expected(149),add=fs.readFileSync('scripts/history.rules.inc','utf8');
  assert.equal(live.split(add).length,2);
  const guard="    && (group != 'orders' || resource.data.date >= '2026-12-13' && request.resource.data.date >= '2026-12-13')\n";

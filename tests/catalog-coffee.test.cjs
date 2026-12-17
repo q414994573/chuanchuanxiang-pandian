@@ -11,13 +11,13 @@ const Recovery=require('../redesign-preview/recovery.cjs');
 const Stats=require('../redesign-preview/stats-data.cjs');
 const Trace=require('../redesign-preview/trace.cjs');
 const {filterTrace}=require('../redesign-preview/trace-filter.cjs');
-const previous=require('../catalog-v149.json'),latest=require('../current-order.json');
+const previous=require('../catalog-v149.json'),latest=require('../catalog-v150.json');
 const id='other:25',coffee=latest.products.find(p=>p.id===id);
 
 test('the 150-item catalog adds only boxed coffee to other goods, just before the drinks',()=>{
  assert.equal(createHash('sha256').update(readFileSync(require.resolve('../catalog-v149.json'))).digest('hex'),
   'b266f9d93664bb78bec2fab683fd3c2166f6d0fd756011fd677e816017c37e2b');
- assert.equal(Core.catalogSize,150);
+ assert.equal(latest.products.length,150);
  assert.deepEqual(latest.products.filter(p=>p.id!==id),previous.products);
  assert.deepEqual(coffee,{id,cat:'other',category:'其他商品',row:25,name:'커피',stock:null,order:null,unit:'박스',hasStock:false,alias:'咖啡'});
  assert.equal(Flow.catOf(coffee),'other');

@@ -8,19 +8,20 @@ const {createHash}=require('node:crypto');
 const {join}=require('node:path');
 const hashes={
  149:'06a607d406c836e70640592e704e4a8ed60027eaf864da19a5440f82b944a5fe',
- 150:'8e989f9e05a466e4e3dc0032285dd0a8c63afab6f140525d78916a38f93fd506'
+ 150:'8e989f9e05a466e4e3dc0032285dd0a8c63afab6f140525d78916a38f93fd506',
+ 151:'66f6dadd044fb2b515601909e95a873e958d740c74091f53d305179cd2f334a7'
 };
 const digest=text=>createHash('sha256').update(text).digest('hex');
 function expected(version) {
- if(![149,150].includes(version))throw Error('Choose --expect=149 before release or --expect=150 after release.');
- const target=readFileSync(join(__dirname,'..','firestore.release.rules'),'utf8');
- if(digest(target)!==hashes[150])throw Error('Unreviewed catalogue release file.');
- // Only the two additive catalogue clauses and the exclusive draft cursor
- // bound may change. Recover the entire pre-change file and verify its pin.
- const baseline=target.replace(/\(d\.units\.size\(\) == 150 && .*?\) \|\| /g,'')
-  .replace('request.resource.data.pos < 150','request.resource.data.pos < 149');
- if(digest(baseline)!==hashes[149])throw Error('Unreviewed change to the existing deployment profile.');
- return version===149?baseline:target;
+ if(![149,150,151].includes(version))throw Error('Choose a reviewed catalogue version 149, 150 or 151.');
+ let target=readFileSync(join(__dirname,'..','firestore.release.rules'),'utf8');
+ if(digest(target)!==hashes[151])throw Error('Unreviewed catalogue release file.');
+ for(let n=151;n>version;n--){
+  target=target.replace(new RegExp('\\(d\\.units\\.size\\(\\) == '+n+' && .*?\\) \\|\\| ','g'),'')
+   .replace('request.resource.data.pos < '+n,'request.resource.data.pos < '+(n-1));
+  if(digest(target)!==hashes[n-1])throw Error('Unreviewed change to the existing deployment profile.');
+ }
+ return target;
 }
 const project='projects/chuanchuanxiang-order';
 const release=project+'/releases/cloud.firestore';
@@ -42,7 +43,7 @@ async function compare(version,read) {
 }
 async function main(){
  const arg=process.argv[2];
- if(process.argv.length!==3||!/^--expect=(149|150)$/.test(arg))throw Error('Usage: node scripts/check-live-rules.cjs --expect=149|150');
+ if(process.argv.length!==3||!/^--expect=(149|150|151)$/.test(arg))throw Error('Usage: node scripts/check-live-rules.cjs --expect=149|150|151');
  let token;
  try{token=execFileSync('gcloud',['auth','print-access-token','--quiet'],{
   encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:20000

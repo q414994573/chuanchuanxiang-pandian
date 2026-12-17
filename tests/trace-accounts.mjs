@@ -67,7 +67,7 @@ try{
  assert.equal(count(newer,'a','不订'),1);
  assert.equal(count(newer,'b','不订'),52);
  assert.equal(count(newer,'c','不订'),0);
- assert.equal(count(newer,'','不订'),53);
+ assert.equal(count(newer,'','不订'),54);
  assert.equal(count(newer,'','已订'),0);
  assert.equal(filterTrace(newer,Core,{tab:1,user:'c',status:'已订'}).timeline.length,1);
  assert.equal(count(committed,'c','已订'),1);

@@ -192,6 +192,25 @@ async function exercise(browser,width){
   await checkFilters(3); // Category, weekday and one two-sided interval.
   await rows.tap();
   await noOverflow('item');
+  // Open the nested ledger, follow one date to its source, and return one
+  // level at a time without recreating the product selection or filters.
+  await el('[data-ledger]').first().scrollIntoViewIfNeeded();
+  const beforeLedger=await dialog.evaluate(x=>x.scrollTop);
+  await el('[data-ledger]').first().tap();
+  assert(await el('details.sd-ledger').first().evaluate(x=>x.open));
+  await el('details.sd-ledger [data-day="2027-04-06"]').tap();
+  assert.match(await el('#stats-source').innerText(),/2027-04-06A/);
+  await go('list').tap();
+  assert(await el('details.sd-ledger').first().evaluate(x=>x.open));
+  await go('list').tap();
+  assert.match(await el('.sd-total').innerText(),/^7\s*包/);
+  assert.equal(await el('details.sd-ledger').first().evaluate(x=>x.open),false);
+  assert(Math.abs(await dialog.evaluate(x=>x.scrollTop)-beforeLedger)<3);
+  await el('[data-ledger]').first().tap();
+  await dialog.evaluate(x=>x.dispatchEvent(new Event('cancel',{cancelable:true})));
+  assert.match(await el('.sd-total').innerText(),/^7\s*包/);
+  assert.equal(await el('details.sd-ledger').first().evaluate(x=>x.open),false);
+
   assert.match(await el('.sd-total').innerText(),/^7\s*包/);
   assert.match(await el('.sd-ring').innerText(),/66\.7%/);
   const help=el('.detail [data-help]').first();

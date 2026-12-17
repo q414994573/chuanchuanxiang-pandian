@@ -36,6 +36,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
  let spec={mode:'month',anchor:today()},tab='products',rank='days',f=defaults();
  let data,prior,w,raw,previous,selected=null,month='',day='',seq=0,scroll=0,focusBefore,layer,ready=false;
  let stale=false,resumePending=false,loading=null;
+ let detailTrail=[];
  const inWindow=(d,period)=>!!period&&d>=period.from&&d<=period.to;
  const affects=r=>r?.stage==='finalized'&&(inWindow(r.date,w)||inWindow(r.date,w?.prior));
  function headChanged(record){
@@ -123,6 +124,19 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
   syncActions(count);
   if(data.count)drawRows();else get('#total').textContent='无定稿';
  }
+ function rememberDetail(){
+  detailTrail.push({month,day,y:box.scrollTop,expanded:Array.from(ui.querySelectorAll('.detail details'),el=>el.open)});
+ }
+ function backDetail(){
+  if(detailTrail.length){
+   const step=detailTrail.pop();
+   month=step.month;day=step.day;showItem();
+   ui.querySelectorAll('.detail details').forEach((el,i)=>{el.open=!!step.expanded[i];});
+   box.scrollTop=step.y;
+   return;
+  }
+  selected=null;show();box.scrollTop=scroll;
+ }
  function showItem(){
   get('.detail').innerHTML=Detail.detail(data.items[selected],data,{month,day,today:today(),unit:f.unit,weekdays:filteredWeek()});
  }
@@ -139,6 +153,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
    expanded:Array.from(ui.querySelectorAll('.detail details'),el=>el.open)
   }:null;
   ready=false;selected=null;box.scrollTop=0;
+  if(!resumeItem)detailTrail=[];
   try{
    if(reload)stale=false;
    const now=today();
@@ -179,6 +194,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
     const index=data.items.findIndex(item=>item.p.id===resumeItem.id);
     if(index>=0)selected=index;
    }
+   if(selected===null)detailTrail=[];
    ready=true;show();
    if(selected!==null){
     ui.querySelectorAll('.detail details').forEach((el,i)=>{el.open=!!resumeItem.expanded[i];});
@@ -321,16 +337,17 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
    else f[k]='';
    load();return;
   }
-  if(v.index!==undefined){scroll=box.scrollTop;selected=Number(v.index);month=day='';show();box.scrollTop=0;return;}
-  if(go==='list'){selected=null;show();box.scrollTop=scroll;return;}
+  if(v.index!==undefined){scroll=box.scrollTop;detailTrail=[];selected=Number(v.index);month=day='';show();box.scrollTop=0;return;}
+  if(go==='list'){backDetail();return;}
   if(v.ledger!==undefined){
    const ledger=ui.querySelectorAll('details.sd-ledger')[Number(v.ledger)];
-   if(ledger){ledger.open=true;ledger.scrollIntoView({block:'start'});}
+   if(ledger){rememberDetail();ledger.open=true;ledger.scrollIntoView({block:'start'});}
    return;
   }
   if(v.month||v.day){
    const ledger=!!b.closest('.sd-ledger'),cal=get('#stats-calendar'),y=cal.getBoundingClientRect().top;
    const states=Array.from(ui.querySelectorAll('.detail details'),d=>d.open);
+   if(ledger)rememberDetail();
    day=v.day||'';month=v.month||day;
    showItem();
    ui.querySelectorAll('.detail details').forEach((d,i)=>{d.open=states[i]});
@@ -370,7 +387,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
  box.addEventListener('cancel',e=>{
   if(get('#explain')?.firstChild){e.preventDefault();dismiss();}
   else if(layer){e.preventDefault();closeSheet();}
-  else if(selected!==null){e.preventDefault();selected=null;show();box.scrollTop=scroll;}
+  else if(selected!==null){e.preventDefault();backDetail();}
  });
  const disconnect=subscribe?.(headChanged);
  box.addEventListener('close',()=>{seq++;loading?.stop();disconnect?.();document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});

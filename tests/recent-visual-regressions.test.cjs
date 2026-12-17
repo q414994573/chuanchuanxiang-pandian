@@ -24,16 +24,17 @@ for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
   // Preserve the historical digest, the only authorized addition, and its exact location.
   test('pin the reviewed 149- and 150-item rules including atomic order amendments',()=>{
    const sha=text=>crypto.createHash('sha256').update(text).digest('hex');
+   const {generateRules,versions}=require('../scripts/generate-rules.cjs');
    const rules=read(file).toString(),delta=read('scripts/history.rules.inc').toString();
    const marker='  match /{draftGroup}/{uid} {';
    a.equal(sha(delta),'2bbf8961e9f199bded7701ff9a33d2962e7c21555a36b4c669c5efcff913924e');
    a.equal(rules.split(delta+marker).length,2);
-   a.equal(sha(rules.replace(delta+marker,marker)),'99236df7d36c075721e5988c6c79f53db908b36c81240609ef807e4a674ea282');
+   a.equal(sha(generateRules(versions.slice(1)).replace('data.pos < 151','data.pos < 150').replace(delta+marker,marker)),'99236df7d36c075721e5988c6c79f53db908b36c81240609ef807e4a674ea282');
    // Reconstruct the old profile from the catalogue archive. The original
    // pre-history digest still protects every line of its 149-item contract.
-   const {generateRules,versions}=require('../scripts/generate-rules.cjs');
-   a.deepEqual(versions.map(v=>v.length),[150,149,147,146,144,142,138,137,129]);
-   const previous=generateRules(versions.slice(1)).replace('data.pos < 150','data.pos < 149');
+   a.deepEqual(versions.map(v=>v.length),[151,150,149,147,146,144,142,138,137,129]);
+   a.equal(rules,generateRules(versions));
+   const previous=generateRules(versions.slice(2)).replace('data.pos < 151','data.pos < 149');
    a.equal(sha(previous.replace(delta+marker,marker)),'aa2e7bfb8da6fc562dbe25fde3ff179fa2680e1f268a59cbbb9944859e349272');
   });
   continue;

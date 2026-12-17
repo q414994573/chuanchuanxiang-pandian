@@ -14,7 +14,7 @@ const rules=futureMode?generateRules([future.products,...versions]):readFileSync
 const env=await initializeTestEnvironment({projectId:'demo-ccx-catalog-versions',firestore:{rules,...emulatorAddress}});
 try{
 await env.withSecurityRulesDisabled(async c=>{for(const role of ['owner','editor'])await setDoc(doc(c.firestore(),'members',role),{role,name:role,active:true});});
-for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.parse(readFileSync('catalog-v138.json')),JSON.parse(readFileSync('catalog-v142.json')),JSON.parse(readFileSync('catalog-v144.json')),JSON.parse(readFileSync('catalog-v146.json')),JSON.parse(readFileSync('catalog-v147.json')),JSON.parse(readFileSync('catalog-v149.json')),latest,...(futureMode?[future]:[])])for(const role of ['owner','editor']){
+for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.parse(readFileSync('catalog-v138.json')),JSON.parse(readFileSync('catalog-v142.json')),JSON.parse(readFileSync('catalog-v144.json')),JSON.parse(readFileSync('catalog-v146.json')),JSON.parse(readFileSync('catalog-v147.json')),JSON.parse(readFileSync('catalog-v149.json')),JSON.parse(readFileSync('catalog-v150.json')),latest,...(futureMode?[future]:[])])for(const role of ['owner','editor']){
  const d=Core.create(source,'2026-10-27',`count-version-${source.products.length}-${role}`);
  for(const p of d.catalog){if(p.id==='cn:45')Core.edit(d,p.id,'unit','봉');if(p.id==='other:11')Core.edit(d,p.id,'unit','세트');Core.finish(d,p.id,true);}d.status='reviewed';
  const api=store(env.authenticatedContext(role).firestore(),role,'orders',role);

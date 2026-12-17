@@ -12,7 +12,7 @@ const scenarios=[
  {name:'shipped production bundle boots to login and preserves saved local draft',mode:'normal',match:'请登录'},
  {name:'missing cloud config locks production entry and preserves original local bytes',mode:'config404',match:'重新连接'},
  {name:'136-product catalog refuses startup and preserves original local bytes',mode:'catalog136',match:'商品目录应为'+Core.catalogSize+'种'},
- {name:'previous 149-product catalog is rejected as a current download without losing saved data',mode:'stale149',match:'商品目录应为150种'},
+ {name:'previous 149-product catalog is rejected as a current download without losing saved data',mode:'stale149',match:'商品目录应为151种'},
  {name:'malformed alias response fails safely without overwriting local draft',mode:'aliasMalformed',match:null}
 ];
 (async()=>{

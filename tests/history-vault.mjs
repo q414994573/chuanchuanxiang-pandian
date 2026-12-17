@@ -112,7 +112,7 @@ try{
   // Exercise the reviewed deployment profile too, not just the generated emulator profile.
   const priorCatalogue=JSON.parse(readFileSync('catalog-v149.json','utf8'));
   const peer=store(second,'b','orders','乙');
-  for(const catalog of [priorCatalogue,source]){
+  for(const catalog of [priorCatalogue,JSON.parse(readFileSync('catalog-v150.json','utf8')),source]){
    const size=catalog.products.length;
    const draft=Core.create(catalog,'2026-12-17','count-release-catalogue-'+size);
    for(const item of draft.catalog){
@@ -124,20 +124,21 @@ try{
    draft.status='reviewed';
    const payload=Cloud.submission(draft,Core,source);
    const opened=await api.create(draft.id,payload,'create-catalogue-'+size);
-   const id=size===150?'other:25':'other:24';
+   const id=size===151?'kr:67':size===150?'other:25':'other:24';
    const changed=await peer.save(draft.id,opened,{...opened.quantities,[id]:2000},'edit-catalogue-'+size,{stockEdits:{'kr:7':'0'}});
    await peer.finalize(draft.id,changed,'final-catalogue-'+size);
    const result=await api.read(draft.id);
    assert.equal(result.orderStage,'finalized');
    assert.equal(result.stockEdits['kr:7'],'0');
    assert.equal(result.quantities[id],2000);
-   assert.equal(result.units[id],'박스');
+   assert.equal(result.units[id],size===151?'봉':'박스');
    assert.equal(Object.keys(result.quantities).length,size);
-   assert.equal(Object.hasOwn(result.units,'other:25'),size===150);
+   assert.equal(Object.hasOwn(result.units,'other:25'),size>=150);
+   assert.equal(Object.hasOwn(result.units,'kr:67'),size===151);
    assert.equal(JSON.parse(result.snapshot).catalog.length,size);
    assert.equal((await api.history(draft.id)).length,3);
   }
-  console.log('PASS deployment profile preserves the original 149-item order and accepts the 150-item coffee catalogue across accounts');
+  console.log('PASS deployment profile preserves the original 149-item order and accepts the 150-item and 151-item catalogues across accounts');
  }
  console.log('PASS '+expected.length+' item changes, 32 handoffs, finalization across pages, no lost or duplicated events.');
 }finally{await env.cleanup();}

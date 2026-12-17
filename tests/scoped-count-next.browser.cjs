@@ -80,9 +80,9 @@ const spec=String.raw`
   await runCase(role+' '+width+' scope expands during keypad entry',async()=>{
    await page.evaluate(role=>window.__ccx.twoGroups(role),role);
    for(const selector of ['[data-act="open"][data-field="qty"][data-id="kr:7"]','[data-act="key"][data-key="2"]'])await page.locator(selector).first().click();
-   assert.deepEqual(await page.evaluate(()=>window.__ccx.expandScope()),[true,'kr:7','2',1,145,false]);
+   assert.deepEqual(await page.evaluate(()=>window.__ccx.expandScope()),[true,'kr:7','2',1,146,false]);
   });
-  await runCase(role+' '+width+' fold returns to each of 150 product rows',async()=>{
+  await runCase(role+' '+width+' fold returns to each of 151 product rows',async()=>{
    await page.evaluate(role=>window.__ccx.allGoods(role,true),role);
    const checked=await page.evaluate(async()=>{
     const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -111,7 +111,7 @@ const spec=String.raw`
     }
     return total;
    });
-   assert.equal(checked,150);
+   assert.equal(checked,151);
   });
   await runCase(role+' '+width+' shelf decisions, fridge revisit, final quantities',async()=>{
    const ids=await page.evaluate(role=>window.__ccx.scopedSetup(role),role);
@@ -220,7 +220,7 @@ const spec=String.raw`
    assert.deepEqual(await list(),remaining.filter(id=>!held.includes(id)));
    await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=confirm]').count(),0);
   });
-  await runCase(role+' '+width+' no omissions: 150 unique goods in order, supplier preview, clipboard and share',async()=>{
+  await runCase(role+' '+width+' no omissions: 151 unique goods in order, supplier preview, clipboard and share',async()=>{
    const {notes}=await page.evaluate(role=>window.__ccx.allGoods(role,true),role);
    await page.locator('[data-tab=order]').click();assert.equal(await page.locator('[data-act=copy]:enabled').count(),0);
    await page.locator('[data-act=confirm]').click();const all=[];
@@ -233,7 +233,7 @@ const spec=String.raw`
     await page.locator('[data-act=export-copy]').click();await page.locator('[data-act=export-share]').click();
     assert.deepEqual(await page.evaluate(()=>[window.__ccx.copied.at(-1),window.__ccx.shared.at(-1)]),[lines,lines]);
    }
-   assert.equal(all.length,150);assert.equal(new Set(all).size,150);
+   assert.equal(all.length,151);assert.equal(new Set(all).size,151);
   });
   }finally{await context.close();}
  }}finally{await browser.close();}

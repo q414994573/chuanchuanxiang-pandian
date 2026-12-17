@@ -71,7 +71,7 @@ const run=String.raw`
    const send=(q,watch=true,id='kr:4')=>page.evaluate(args=>window.__ccx.elsewhere(...args),[q,watch,id]);
    const start=async()=>{
     const [size,actor,unit]=await page.evaluate(role=>window.__ccx.prepare(role),role);
-    assert.equal(size,150);assert.equal(unit,'봉');await settle(page);
+    assert.equal(size,151);assert.equal(unit,'봉');await settle(page);
     await cell.tap();await settle(page);return actor;
    };
    const inspect=async(actor,cloud)=>{
