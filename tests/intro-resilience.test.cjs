@@ -1,0 +1,177 @@
+'use strict';
+// Drive the production controller at exact media, input and timeout boundaries.
+// Browser fixtures separately cover real pointer synthesis, styles and decoding.
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const script=new vm.Script(fs.readFileSync(path.join(__dirname,'../ordering/splash.js'),'utf8'));
+const films='abcde',key='ccx:marks5:last';
+function start(id,{previous='',skip='',brokenStore=false}={}){
+ let now=0,sequence=0,removed=0,ended=0;
+ const timers=new Map(),requests=[],theme={content:'red'},store=new Map([[key,previous],['draft','keep']]);
+ function tick(ms){
+  const end=now+ms;
+  for(;;){
+   const next=[...timers].filter(([,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];
+   if(!next)break;
+   timers.delete(next[0]);now=next[1].at;next[1].fn();
+  }
+  now=end;
+ }
+ function target(){
+  const list=new Map();
+  return {
+   addEventListener(type,fn,options={}){
+    if(!list.has(type))list.set(type,new Set());
+    const entry={fn,once:options.once};list.get(type).add(entry);
+    options.signal?.addEventListener('abort',()=>list.get(type).delete(entry),{once:true});
+   },
+   active:()=>[...list.values()].some(s=>s.size),
+   send(type,data={}){
+    let stopped=false;
+    const event={target:this,timeStamp:now,preventDefault(){},stopImmediatePropagation(){stopped=true;},...data};
+    for(const entry of list.get(type)||[]){
+     if(entry.once)list.get(type).delete(entry);
+     entry.fn(event);if(stopped)break;
+    }
+    return stopped;
+   }
+  };
+ }
+ const motion={...target(),matches:skip==='reduce'},window={...target(),dispatchEvent(e){assert.equal(e.type,'ccx-opening-done');ended++;}};
+ const film={...target(),muted:true,currentTime:0,hasAttribute:()=>!!film.src,removeAttribute:()=>{delete film.src;},
+  canPlayType:()=>'probably',load(){},pause(){},play(){
+   if(film.throwOnPlay)throw Error('denied');
+   return {catch:reject=>requests.push(reject)};
+  }};
+ const sound={...target(),hidden:true,contains:node=>node===sound,setAttribute(k,v){this[k]=v;}};
+ const button={focus(){document.activeElement=this;}};sound.focus=button.focus;
+ const welcome={...target(),dataset:{},classList:new Set(),remove(){removed++;},
+  querySelector:s=>s==='video'?film:s==='.sound'?sound:button};
+ const document={...target(),getElementById:()=>welcome,querySelector:()=>theme,hidden:skip==='hidden'};
+ const choices=films.replace(previous,'');
+ if(skip==='off')store.set('ccx:marks5:enabled','off');
+ script.runInNewContext({
+  document,window,URL,Event,AbortController,matchMedia:()=>motion,getComputedStyle:()=>({getPropertyValue:()=>'paper'}),
+  location:new URL('https://ccx.invalid/ordering/'+(skip==='notice'?'?notice=fixture':skip==='rescue'?'rescue.html':'')),
+  performance:{getEntriesByType:()=>[{type:skip}]},navigator:{onLine:true},
+  localStorage:{getItem:k=>store.get(k),setItem(k,v){if(brokenStore)throw Error('quota');store.set(k,v);}},
+  Math:{...Object.fromEntries(['hypot','floor'].map(k=>[k,Math[k]])),random:()=>(choices.indexOf(id)+.5)/choices.length},
+  setTimeout(fn,ms){timers.set(++sequence,{at:now+ms,fn});return sequence;},clearTimeout:k=>timers.delete(k)
+ });
+ if(!skip){
+  assert.equal(film.src,'./intro/'+id+'.mp4');
+  assert.equal(window.ccxOpeningShown,true);assert.equal(theme.content,'paper');
+ }
+ function check(){
+  assert.equal(ended,1);assert.equal(removed,1);assert.equal(theme.content,'red');
+  assert.ok(!film.src&&film.muted);assert.equal(store.get('draft'),'keep');
+  assert.equal(!!window.ccxOpeningShown,!skip);
+  tick(450);
+  assert.equal(ended,1);assert.equal(timers.size,0);
+  assert.ok(![document,window,motion].some(t=>t.active()),'page listeners released');
+ }
+ function tap(pointerType,x=100,y=200){
+  const point={pointerId:7,pointerType,clientX:x,clientY:y,target:ended?document:button};
+  const down=document.send('pointerdown',point),up=document.send('pointerup',point);
+  const click=document.send('click',{target:document,detail:1,pointerType});
+  assert.equal(down,up);assert.equal(up,click);
+  return click;
+ }
+ return {document,window,film,sound,button,motion,store,requests,welcome,tick,check,tap,ended:()=>ended};
+}
+for(const skip of ['off','reduce','hidden','reload','back_forward','rescue','notice']){
+ test('intro bypass without handoff '+skip,()=>{
+  const r=start('a',{skip});r.check();assert.equal(r.requests.length,0);
+ });
+}
+const interrupts={
+ notification:r=>r.window.send('ccx-notice-open'),
+ hidden:r=>{r.document.hidden=true;r.document.send('visibilitychange');},
+ reduced:r=>r.motion.send('change',{matches:true}),
+ pagehide:r=>r.window.send('pagehide'),
+ restored:r=>r.window.send('pageshow',{persisted:true}),
+ escape:r=>r.document.send('keydown',{key:'Escape'})
+};
+for(const id of films){
+ const probe=(name,fn)=>test('intro '+id+' '+name,fn);
+ for(const state of ['starting','static','playing','sound','leaving','stalled']){
+  for(const [event,stop] of Object.entries(interrupts))probe(state+' interrupted by '+event,()=>{
+   const r=start(id);
+   if(state==='static')r.requests[0]();
+   if(!['starting','static'].includes(state))r.film.send('playing');
+   if(state==='sound')r.sound.send('click');
+   if(state==='leaving')r.film.send('ended');
+   if(state==='stalled')r.film.send('waiting');
+   r.tick(215);assert.equal(r.ended(),0);stop(r);
+   assert.equal(r.ended(),1);
+   r.film.send('playing');r.film.send('ended');r.film.send('error');
+   for(const reject of r.requests)reject();
+   r.check();assert.equal(r.store.get(key),['static','starting'].includes(state)?'':id);
+  });
+ }
+ for(const type of ['touch','pen']){
+  for(const [ms,x,y,guard] of [[0,0,0,true],[90,2,9,true],[220,18,0,true],[221,0,0,false],[80,19,0,false],[80,13,13,false],[125,10,11,true],[500,0,0,false]]){
+   probe(type+' repeated after '+ms+'ms offset '+x+','+y,()=>{
+    const r=start(id);r.film.send('playing');
+    assert.equal(r.tap(type),true);r.tick(ms);assert.equal(r.tap(type,100+x,200+y),guard);
+    assert.equal(r.tap(type),false,'only one extra tap can be consumed');
+    r.check();
+   });
+  }
+ }
+ for(const pointer of ['mouse','touch','pen'])for(const finish of ['up','hold','cancel','speaker']){
+  probe(pointer+' '+finish+' then keyboard',()=>{
+   const r=start(id);r.film.send('playing');
+   const point={pointerType:pointer,pointerId:12,clientX:23,clientY:55,target:finish==='speaker'?r.sound:r.button};
+   assert.equal(r.document.send('pointerdown',point),finish!=='speaker');
+   if(finish==='hold'||finish==='speaker'){r.film.send('ended');r.tick(510);}
+   if(finish==='cancel'){r.document.send('pointercancel',point);interrupts.escape(r);}
+   else assert.ok(r.document.send('pointerup',point));
+   assert.equal(r.ended(),1);
+   assert.ok(!r.document.send('keydown',{key:'Enter'}));
+   assert.ok(!r.document.send('click',{detail:0,pointerType:''}));
+   if(finish!=='cancel')assert.ok(r.document.send('click',{detail:1,pointerType:pointer}));
+   assert.ok(!r.tap('mouse'));r.check();
+  });
+ }
+ for(const first of ['waiting','pause'])for(const next of ['waiting','pause','playing']){
+  for(const delay of [1,300,599])probe(first+' then '+next+' after '+delay+'ms',()=>{
+   const r=start(id);r.film.send('playing');r.film.send(first);r.tick(delay);r.film.send(next);
+   r.tick(599-delay);assert.equal(r.ended(),0);r.tick(1);
+   if(next==='playing'){
+    assert.equal(r.ended(),0);r.film.send('waiting');r.tick(599);assert.equal(r.ended(),0);r.tick(1);
+   }
+   r.check();
+  });
+ }
+ for(const order of ['old','new','old-new','new-old','old-muted','throw','after-end'])probe('audio '+order,()=>{
+  const r=start(id);r.film.send('playing');
+  const toggle=()=>r.sound.send('click');
+  toggle();toggle();
+  if(order==='throw')r.film.throwOnPlay=true;
+  if(order!=='old-muted')toggle();
+  if(order==='after-end')interrupts.notification(r);
+  if(order==='old'||order==='old-muted'||order==='old-new')r.requests[1]();
+  if(order.includes('new')||order==='after-end')r.requests[2]();
+  if(order==='new-old')r.requests[1]();
+  assert.equal(!r.film.muted,order==='old');
+  if(!r.ended())assert.equal(r.sound['aria-pressed'],String(!r.film.muted));
+  interrupts.escape(r);r.check();
+ });
+ for(const previous of ['',...films.replace(id,'')])for(const fail of [true,false]){
+  probe('after '+(previous||'first launch')+(fail?' late frame':' just in time'),()=>{
+   const r=start(id,{previous});r.tick(fail?900:899);r.film.send('playing');
+   if(fail){
+    assert.ok(r.welcome.classList.has('still'));r.tick(379);assert.equal(r.ended(),0);r.tick(1);
+   }else{
+    r.tick(3100);assert.equal(r.ended(),0);r.film.currentTime=3.2;r.film.send('timeupdate');
+    assert.ok(r.welcome.classList.has('leaving'));r.tick(490);
+   }
+   assert.equal(r.store.get(key),fail?previous:id);r.check();
+  });
+ }
+ probe('unwritable preferences still exit on the hard deadline',()=>{
+  const r=start(id,{brokenStore:true});r.film.send('playing');r.tick(4799);
+  assert.equal(r.ended(),0);r.tick(1);r.check();assert.equal(r.store.get(key),'');
+ });
+}

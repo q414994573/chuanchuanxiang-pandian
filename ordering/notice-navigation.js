@@ -3,24 +3,45 @@
   const hint=document.getElementById('notice-hint'), dialog=document.getElementById('notice-detail');
   const status=hint.querySelector('span'), [view,dismiss]=hint.querySelectorAll('button');
   const detail=dialog.querySelector('div');
-  let adapter=null, pending=null, reading=0, retry=false;
+  let adapter=null, pending=null, reading=0, detailReading=0, retry=false;
   const valid=tag=>typeof tag==='string' && /^count-[\w-]{1,150}\/[\w-]{1,128}$/.test(tag);
   function clear(){
-    reading++;pending=null;hint.hidden=true;hint.dataset.noticeState='';retry=false;view.hidden=false;view.textContent='查看';
+    reading++;detailReading++;pending=null;hint.hidden=true;hint.dataset.noticeState='';retry=false;view.hidden=false;view.textContent='查看';
     if(dialog.open)dialog.close();
     detail.textContent='';
   }
   async function preview(){
     if(!pending || !adapter)return;
-    const request=++reading;
+    const request=++detailReading;
     detail.textContent='正在读取这次记录…';
     if(!dialog.open)dialog.showModal();
     try{
       const text=await adapter.read(pending);
-      if(request===reading)detail.textContent=text;
+      if(request===detailReading)detail.textContent=text;
     }catch(error){
-      if(request===reading)detail.textContent=error.message || '未能读取，请联网后重试。';
+      if(request===detailReading)detail.textContent=error.message || '未能读取，请联网后重试。';
     }
+  }
+  const info={
+    updated:['已打开更新后的订单','原记录'],
+    amendment:['已打开当前订单','改单明细'],
+    draft:['本单正在重新盘货','原记录'],
+    other:['这条通知属于另一张单','只读查看'],
+    editing:['已保留手头输入','查看最新'],
+    retry:['暂未核实最新订单','重试']
+  };
+  function showResult(result){
+    if(result==='current'){clear();return;}
+    if(!Object.hasOwn(info,result))result='retry';
+    retry=result==='retry'||result==='editing';
+    hint.dataset.noticeState=result;status.textContent=info[result][0];view.textContent=info[result][1];view.hidden=false;
+  }
+  // Reuse the verified notification path on an independent foreground,
+  // reconnect or order-card retry. Do not reopen a dismissed notice, interrupt
+  // an edit or discard access to the original notification's revision.
+  function resume(){
+    if(!pending||!adapter?.latest||hint.hidden||dialog.open||adapter.editing?.())return;
+    if(hint.dataset.noticeState==='retry'||hint.dataset.noticeState==='checking')return route();
   }
   async function route(){
     if(!pending || !adapter)return;
@@ -32,18 +53,7 @@
       let result;
       try{result=await adapter.latest(pending,active);}catch{result='retry';}
       if(!active())return;
-      if(result==='current'){clear();return;}
-      const info={
-        updated:['已打开更新后的订单','原记录'],
-        amendment:['已打开当前订单','改单明细'],
-        draft:['本单正在重新盘货','原记录'],
-        other:['这条通知属于另一张单','只读查看'],
-        editing:['已保留手头输入','查看最新'],
-        retry:['暂未核实最新订单','重试']
-      };
-      const state=info[result]||info.retry;
-      retry=state===info.retry||state===info.editing;
-      hint.dataset.noticeState=result;status.textContent=state[0];view.textContent=state[1];view.hidden=false;
+      showResult(result);
       return;
     }
     if(adapter.editing()){
@@ -60,10 +70,12 @@
   }
   view.onclick=()=>retry?route():preview();
   dismiss.onclick=clear;
-  dialog.addEventListener('close',()=>{if(!dialog.open){reading++;detail.textContent='';}});
+  // A queued close from the previous dialog must not cancel a newer notice.
+  dialog.addEventListener('close',()=>{if(!dialog.open){detailReading++;detail.textContent='';}});
   for(const el of [hint,dialog])el.addEventListener('click',event=>event.stopPropagation());
   window.ccxNoticeNavigation={
     hasPending:()=>!!pending,
+    resume,
     ready(app){adapter=app;route();},
     reset(){adapter=null;clear();}
   };

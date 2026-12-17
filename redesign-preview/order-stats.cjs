@@ -129,9 +129,9 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
  // Records live only inside the open dialog. Never display stale or partial reads.
  async function load(reload=false){
   reload=reload||resumePending;resumePending=false;
-  loading?.stop();loading=null;
+  // A refresh or range change takes over the in-flight indicator. Its
+  // original 300 ms delay and animation phase belong to this dialog.
   const ticket=++seq,alive=()=>ticket===seq&&active();
-  let visual;
   // A newly finalized order can change the order of the rows. Restore a
   // refreshed detail by product ID, never by its previous list position.
   const resumeItem=reload&&selected!==null?{
@@ -151,7 +151,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
    w=next;
    const need=compareNeeded(tab,rank,f)&&w.prior;
    if(!raw||(need&&!previous)){
-    loading=visual=wait?.begin('d',{host:box});
+    if(!loading)loading=wait?.begin('d',{host:box});
     frame('<h1>订货统计</h1><section class="range-card">'+periodBar()+'</section>'+(wait?'':'<p role="status" class="empty">正在核对定稿单…</p>'));
     if(need&&w.from<=w.prior.to&&w.to>=w.prior.from){
      // A day shared by both windows must come from one read. Otherwise
@@ -189,7 +189,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
    ready=false;raw=previous=data=prior=null;
    frame(`<h1>订货统计</h1><p role="alert" class="empty">无法核实完整订单，暂不显示合计。请联网后点刷新。</p><button class="plain" data-go="home">回到本月</button>`);
   }finally{
-   visual?.stop();if(visual===loading)loading=null;
+   if(ticket===seq){loading?.stop();loading=null;}
   }
  }
  function dismiss(){

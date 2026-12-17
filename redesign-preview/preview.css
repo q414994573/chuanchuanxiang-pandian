@@ -552,6 +552,11 @@ ccx-phone-settings .card>button+button{margin-top:8px}
 #ccx-return-state .dots i:nth-child(3){animation-delay:-.56s}
 @keyframes ccx-dot {50%{opacity:.28;transform:translateY(2px)}}
 
+/* Keep the entire caption above the bottom tabs, including the home
+   indicator on short landscape screens. The logo stays centered. */
+#ccx-return-state:is([data-wait=a],[data-wait=c]) {
+ --logo:min(clamp(210px,64.8vw,276px),61vh,max(60px,calc((50vh - 90px - env(safe-area-inset-bottom,0px)) / .56)));
+}
 #ccx-return-state:is([data-wait=a],[data-wait=c]) .wait-art {pointer-events:auto}
 #ccx-return-state[data-wait=a] .veil {background:radial-gradient(ellipse 76vw 44% at center,#fffdfb 10%,#fffcf9fc 34%,#fffdfae8 54%,#fffcfb5c 85%,#fffdfa00 100%),linear-gradient(to bottom,#fff5ec00,#fff9f867 32%,#fff9f867 70%,#fff9f800)}
 #ccx-return-state[data-wait=a] .logo {background:linear-gradient(158deg,#e52333 5%,#be0d25 52%,#9e0019 90%);opacity:.91}
@@ -604,12 +609,24 @@ ccx-phone-settings .card>button+button{margin-top:8px}
  display:flex;align-items:center;gap:8px;padding:12px 18px;border-radius:16px;background:#411821ef;
  color:white;font-size:15px;box-shadow:0 7px 23px #2b0b192b
 }
-#ccx-return-state[data-wait=text] .caption {position:static;white-space:normal;text-shadow:none;letter-spacing:normal}
+#ccx-return-state[data-wait=text] .caption {position:static;width:auto;white-space:normal;text-shadow:none;letter-spacing:normal}
 #ccx-return-state[data-wait=text].return-failed {top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);background:#7c1524;padding:8px 13px;font-size:14px}
-body:has(#notice-hint:not([hidden])) #ccx-return-state.return-failed {top:calc(env(safe-area-inset-top,0px) + 74px)}
-body:has(#ccx-return-state[data-wait=c]) #notice-hint[data-notice-state=checking],
-body:has(#notice-hint[data-notice-state=retry]:not([hidden])) #ccx-return-state.return-failed {display:none}
-#ccx-return-state button[hidden]{display:none}
+body:has(#notice-hint:not([hidden]):not([data-notice-state=checking])) > #ccx-return-state.return-failed {top:calc(env(safe-area-inset-top,0px) + 74px)}
+body:has(#ccx-return-state[data-request=c],#ccx-return-state.report-retry) #notice-hint[data-notice-state=checking],
+body:has(#notice-hint[data-notice-state=retry]:not([hidden])) > #ccx-return-state.return-failed {display:none}
+#ccx-return-state .wait-retry[hidden],#ccx-return-state .wait-retry span:empty,#ccx-return-state button[hidden]{display:none}
+#ccx-return-state .wait-retry {display:flex;flex:none;align-items:center;gap:8px;font:600 14px/1.45 system-ui,sans-serif}
+/* A notice banner outside a modal cannot be seen or tapped. Keep the
+   retry in the open dialog without covering its close/refresh controls. */
+dialog[open] > #ccx-return-state[data-wait=text].return-failed {top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+#ccx-return-state.report-retry[data-wait=d] .wait-retry {
+ position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);
+ width:max-content;max-width:calc(100vw - 24px);padding:8px 12px;border-radius:16px;background:#7c1524;color:white;
+}
+#ccx-return-state.report-retry[data-wait=text] {flex-direction:column}
+@media (max-height:440px){
+ #ccx-return-state.report-retry[data-wait=d] :is(.wait-art,.caption){margin-top:-32px}
+}
 #ccx-return-state button{pointer-events:auto;min-height:44px;flex:none;border:0;border-radius:11px;padding:9px 12px;color:#8c1426;background:#fff;font:inherit}
 
 

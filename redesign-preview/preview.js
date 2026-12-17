@@ -57,7 +57,7 @@ let lastLocalRaw=null,localSerial=0,localBlocked=false,localConflict=false;
 let backupUid=null,cloudBase,cloudReady=false,cloudReading=false,cloudWriting=false,cloudConflict=false;
 let cloudPhase='waiting',cloudAt=null,retryDelay=5000,sessionEpoch=0;
 let latestOrder=null,latestMessage='',latestRequest=0,directoryRecords=[],directoryCursor=null,directoryMore=false,directoryDate='',directoryMessage='',directoryRequest=0;
-let preparedExport=null,orderOpenRequest=0,noticeDetailFlight=null;
+let preparedExport=null,orderOpenRequest=0,noticeDetailFlight=null,firstRead=null;
 let peerArchivePage=null,peerArchiveDetail=null;
 let orderSaveNotice=null;
 const moreSections={};
@@ -480,8 +480,55 @@ function rebaseOpenChoice(before,record){
  toast(choiceAuthor(record,id)+(draft.items[id].quantity?'已填 ':'更新为 ')+value);
 }
 let cellReview=null;
+// A head identifies a single version. A tab tap or foreground check must
+// never supersede a still valid read of that same version.
+function currentDetail(record=peerLatest){
+ const r=noticeDetailFlight;
+ return r&&r.client===peerApi&&r.epoch===sessionEpoch&&r.request===orderOpenRequest&&
+  record?.stage==='finalized'&&r.id===record.orderId&&r.revision===record.revision&&r.mutation===record.mutationId?r:null;
+}
+function matchingFinal(){
+ return shopLive()&&peerViewing&&peerLatest?.stage==='finalized'&&peerLatest.localId===draft?.id;
+}
+function retireDetail(){
+ const old=noticeDetailFlight;
+ if(old){
+  noticeDetailFlight=null;
+  clearTimeout(old.timer);old.release();
+ }
+}
+function readDetail(record,pinned){
+ const prior=currentDetail(record);if(prior)return prior;
+ retireDetail();
+ const flight=noticeDetailFlight={client:peerApi,id:record.orderId,epoch:sessionEpoch,revision:record.revision,
+  mutation:record.mutationId,tab:tryLeave.serial};
+ // A new head, logout or timeout releases any notification waiter even
+ // when the original transport never settles. Its payload is then inert.
+ flight.task=new Promise(resolve=>{flight.release=resolve;});
+ const finish=error=>{
+  if(flight!==noticeDetailFlight)return;
+  const active=currentDetail()===flight;
+  retireDetail();
+  if(active&&error){
+   if(!shopLive())status=error.message;
+   if(shopLive()&&peerViewing){
+    failedDetail={id:record.orderId,mutation:record.mutationId,epoch:sessionEpoch};
+    wakeFailed={client:peerApi,epoch:sessionEpoch};wakeNeeded=true;
+    if(!returnPanel&&screen!=='more')beginReturnPanel(peerApi);
+   }
+   render();
+  }
+  updateReturnPanel();
+ };
+ if(shopLive())flight.timer=setTimeout(()=>finish(Error('明细读取超时，请重新核对')),16000);
+ openOrder(record.orderId,!pinned,order?.id===record.orderId,flight).then(()=>finish(),finish);
+ return flight;
+}
 function peerReceive(record,force=false){
  if(record&&peerLatest&&record.revision<peerLatest.revision)return;
+ if(noticeDetailFlight&&!currentDetail(record)){
+  retireDetail();Promise.resolve().then(updateReturnPanel);
+ }
  if(cellReview?.asking&&record&&record.revision>cellReview.revision)Entry.sheet.cancel();
  if(setup84?.adjust&&!matchesScopeHead(setup84,record)){
   const saving=setup84.saving;
@@ -544,16 +591,7 @@ function peerReceive(record,force=false){
    keypad=false;textMode=false;editId=null;editRaw=null;
    // The finalized order is read through the existing verified export path.
    if(!pinned||pinned===record.orderId){
-    const flight=noticeDetailFlight={client:peerApi,id:record.orderId,epoch:sessionEpoch};
-    flight.task=openOrder(record.orderId,!pinned,order?.id===record.orderId).catch(e=>{
-     if(flight!==noticeDetailFlight||flight.epoch!==sessionEpoch||flight.client!==peerApi)return;
-     status=e.message;
-     if(shopLive()&&peerLatest?.mutationId===record.mutationId){
-      failedDetail={id:record.orderId,mutation:record.mutationId,epoch:sessionEpoch};
-      wakeFailed={client:peerApi,epoch:sessionEpoch};wakeNeeded=true;
-     }
-     render();
-    }).finally(()=>{if(flight===noticeDetailFlight){noticeDetailFlight=null;updateReturnPanel();}});
+    readDetail(record,pinned);
    }
   }
   pos=Math.min(pos||0,draft.catalog.length-1);saveLocalEnvelope();checkpoint(record);
@@ -621,8 +659,13 @@ async function visitLatestNotice(tag,active){
  if(peerLatest.stage!=='finalized')return 'retry';
  // A later synchronous notification can arrive while the finalized detail is
  // still loading. Do not show the old quantities as the notification target.
- const detail=noticeDetailFlight;
- if(detail?.client===client&&detail.id===id&&order?.mutationId!==peerLatest.mutationId)await detail.task;
+ while(valid()&&peerLatest?.orderId===id&&currentDetail()){
+  await noticeDetailFlight.task;
+ }
+ if(valid()&&peerLatest&&!wakeGate()&&!exportOffline()){
+  if(peerLatest.orderId!==id)return 'other';
+  if(peerLatest.stage==='draft')return 'draft';
+ }
  if(!valid()||peerLatest?.orderId!==id||!peerViewing||order?.id!==id||order.orderStage!=='finalized'||
     order.mutationId!==peerLatest.mutationId||detailNeedsRetry()||wakeGate())return 'retry';
  if(noticeEditing())return 'editing';
@@ -684,10 +727,14 @@ async function openSharedSession(authEpoch){
       // Private cloud backups are read only on explicit request from History.
       if(authEpoch!==sessionEpoch)return;
       if(PRODUCTION){shopEpoch=authEpoch;followCurrentEntry();}
-      const requested=PRODUCTION?null:entryOrderId();
-      peerApi=sharedCountStore(db,user.uid,member.name,Core(),source,MODE.test,approvalRequired?approveCount:null,reviewNow);await Promise.all([peerStart(),shopLive()?syncShopClock(true):Promise.resolve()]);
-      if(authEpoch!==sessionEpoch)return;
-      if(PRODUCTION&&new URLSearchParams(location.search).get('view')==='order'&&peerLatest?.stage==='finalized'&&!cloudConflict)screen='order';
+      peerApi=sharedCountStore(db,user.uid,member.name,Core(),source,MODE.test,approvalRequired?approveCount:null,reviewNow);
+      await startSharedReader(authEpoch);
+}
+async function startSharedReader(authEpoch,retry=false){
+      const requested=PRODUCTION?null:entryOrderId(),tab=tryLeave.serial;
+      const [started]=await Promise.all([peerStart(retry),shopLive()?syncShopClock(true):Promise.resolve()]);
+      if(authEpoch!==sessionEpoch||started===false)return;
+      if(PRODUCTION&&tab===tryLeave.serial&&screen!=='more'&&new URLSearchParams(location.search).get('view')==='order'&&peerLatest?.stage==='finalized'&&!cloudConflict)screen='order';
       if(requested&&requested!==peerLatest?.orderId)await openOrder(requested);
       render();
       if(authEpoch===sessionEpoch){
@@ -697,13 +744,38 @@ async function openSharedSession(authEpoch){
       }
       if(PRODUCTION&&authEpoch===sessionEpoch)window.ccxNoticeNavigation?.ready({latest:visitLatestNotice,editing:noticeEditing,openCurrent:openNotifiedCurrent,read:readNotifiedRevision});
 }
-async function peerStart(){
- const epoch=sessionEpoch;peerViewing=true;
- const panel=beginReturnPanel(peerApi,true);
+// Bound the actual read, not just its animation. A delayed reply after a
+// timeout cannot restore an old order, start a count, or undo a later retry.
+async function readWithLimit(promise,ms){
+ let timer;
+ try{return await Promise.race([promise,new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(Error('读取超时，请重新核对')),ms);
+ })]);}finally{clearTimeout(timer);}
+}
+async function peerStart(retry=false){
+ const epoch=sessionEpoch,client=peerApi;peerViewing=true;
+ const opening=firstRead={client,epoch};
+ opening.panel=beginReturnPanel(client,true);
+ if(shopLive())render();
  let record;
- try{record=await peerApi.read();}catch(error){if(panel&&panel===returnPanel)endReturnPanel();throw error;}
- if(epoch!==sessionEpoch)return;
- if(panel&&panel===returnPanel){panel.opening=false;Promise.resolve().then(updateReturnPanel);}
+ try{
+  const read=client.read();
+  record=shopLive()?await readWithLimit(read,16000):await read;
+  if(retry&&!record)throw Error('暂未读到当前共同单');
+ }catch(error){
+  if(firstRead!==opening||epoch!==sessionEpoch||client!==peerApi)return false;
+  if(!shopLive()||!retry&&error.code==='unavailable'&&exportOffline()&&openLocalOnly(user)){
+   firstRead=null;if(opening.panel===returnPanel)endReturnPanel();
+   if(!shopLive())throw error;
+   return false;
+  }
+  opening.failed=true;wakeFailed=opening;wakeNeeded=true;
+  if(opening.panel&&opening.panel===returnPanel)opening.panel.opening=false;
+  updateReturnPanel();render();return false;
+ }
+ if(firstRead!==opening||epoch!==sessionEpoch||client!==peerApi)return false;
+ firstRead=null;
+ if(opening.panel&&opening.panel===returnPanel){opening.panel.opening=false;Promise.resolve().then(updateReturnPanel);}
  peerSubscribe(epoch);
  if(record){
   if(peerSavedBase?.localId===record.localId&&draft?.id===record.localId){peerBase=peerSavedBase;peerSavedBase=null;}
@@ -825,7 +897,7 @@ async function peerFinalize(){
   }
   if(sessionChanged())return;
   window.ccxPhone?.finalized?.(result.orderId,result.mutationId);
-  peerReceive(result);screen='order';
+  peerReceive(result);screen='order';showSubmittedDetail();
   toast('已定稿 · '+readableDay(reviewed.date)+' · '+Time.show(timedHead(result)?.updatedAt||reviewed.reviewedAt,reviewed.date));
  }finally{visual?.stop();busy=false;render();}
 }
@@ -836,7 +908,7 @@ async function peerOpenCurrent(){
  if(readPlain()===false||commitOrderEdit()===false)return;
  if(dirtyCount()||peerDirty()&&cloudConflict)throw Error('请先保存或下载当前修改备份');
  await peerSave();if(peerDirty()||cloudConflict)throw Error('请先保存当前盘货修改');
- const token=peerLocalToken(),client=peerApi,read=await client.read();
+ const token=peerLocalToken(),client=peerApi,read=await readWithLimit(client.read(),16000);
  if(epoch!==sessionEpoch||client!==peerApi)return;
  if(amendLocked())throw Error('请先在订单页处理本机修改');
  if(token!==peerLocalToken())throw Error('读取期间内容发生变化，已保留当前输入，请重新打开');
@@ -1560,14 +1632,18 @@ async function saveAmendments(){
   // A watch can already have delivered an even newer head. Never install an
   // older acknowledgement or enable copy before its matching order is loaded.
   a.changes={};a.requestId=null;a.expanded=false;amendmentCell=null;rememberAmendment(a);
-  peerReceive(record);
+  peerReceive(record);showSubmittedDetail();
   toast('修改已保存');
  }catch(e){
   if(epoch!==sessionEpoch||currentAmendment()!==a)return;
   a.error=e.code==='shared/conflict'?'云端已更新，请核对后保存':'尚未收到确认，重试时先核对上次保存结果';
   if(e.code==='shared/conflict'){
    a.requestId=null;rememberAmendment(a);
-   try{const fresh=await peerApi.read();if(epoch===sessionEpoch&&currentAmendment()===a)peerReceive(fresh,true);}catch{}
+   visual?.stop();
+   const check=cloudWait?.begin('a',{plain:true,label:'云端已更新，正在核对当前订单'});
+   try{const fresh=await readWithLimit(peerApi.read(),12000);if(epoch===sessionEpoch&&currentAmendment()===a)peerReceive(fresh,true);}
+   catch{if(epoch===sessionEpoch&&currentAmendment()===a)a.error='核对失败，本机修改已保留，请联网后重新核对';}
+   finally{check?.stop();}
   }
  }finally{visual?.stop();a.saving=false;if(epoch===sessionEpoch&&currentAmendment()===a)render();}
 }
@@ -1593,14 +1669,24 @@ let wakeNeeded=false,wakeRead=null,wakeFailed=null,watchFailure=null,cachedHead=
 // One foreground check, independent of autosaves and subscription renders.
 // Keep the status outside #app: painting it must never replace an active input.
 let returnPanel=null,focusAway=false;
-let openingOverlap=!!document.querySelector('#ccx-welcome');
+let openingOverlap=!!(window.ccxOpeningShown||document.querySelector('#ccx-welcome'));
+function showSubmittedDetail(){
+ if(!shopLive()||!currentDetail()||returnPanel)return;
+ const p=beginReturnPanel(peerApi);
+ if(p)p.handoff=true;
+}
+function retryCurrent(){
+ if(exportOffline()){toast('请联网后重试');return;}
+ if(wakeRead||firstRead&&!firstRead.failed)return;
+ wakeNeeded=true;return recheckOnReturn();
+}
 window.addEventListener('ccx-notice-open',()=>{
  if(returnPanel?.opening){returnPanel.notice=true;updateReturnPanel();}
 });
 function endReturnPanel(){
  const p=returnPanel;returnPanel=null;
  if(!p)return;
- clearTimeout(p.delay);clearTimeout(p.limit);p.visual?.stop();
+ clearTimeout(p.delay);p.visual?.stop();
 }
 function updateReturnPanel(){
  const p=returnPanel;
@@ -1610,9 +1696,8 @@ function updateReturnPanel(){
  }
  const waiting=p.opening||wakeRead?.client===p.client;
  const problem=wakeFailed?.client===p.client||exportOffline();
- const detail=peerViewing&&peerLatest?.stage==='finalized'&&
-   (order?.id!==peerLatest.orderId||order?.mutationId!==peerLatest.mutationId||detailNeedsRetry())&&
-   noticeDetailFlight?.client===p.client&&noticeDetailFlight.id===peerLatest.orderId;
+ const detail=peerViewing&&currentDetail()&&
+   (order?.id!==peerLatest.orderId||order?.mutationId!==peerLatest.mutationId||detailNeedsRetry());
  if(!waiting&&!detail&&!problem){endReturnPanel();return;}
  if(!p.ready&&!problem)return;
  const options={
@@ -1621,14 +1706,12 @@ function updateReturnPanel(){
    p.notice?'正在核对订单更新':detail?'已定稿，正在读取明细':'正在核对最新订单',
   retry:()=>{
    if(returnPanel!==p||!shopLive()||p.client!==peerApi||p.epoch!==sessionEpoch)return;
-   if(exportOffline()){toast('请联网后重试');return;}
-   wakeNeeded=true;recheckOnReturn();
+   void retryCurrent();
   }
  };
  if(p.visual)p.visual.update(options);
  else p.visual=cloudWait.begin(options.kind,options);
  p.problem=!!problem;
- if(problem)clearTimeout(p.limit);
 }
 function beginReturnPanel(client,opening=false,notice=false){
  if(!shopLive()||!document.createElement||document.visibilityState==='hidden')return;
@@ -1640,17 +1723,6 @@ function beginReturnPanel(client,opening=false,notice=false){
  endReturnPanel();
  const p=returnPanel={client,epoch:sessionEpoch,ready,opening,notice,handoff};
  p.delay=setTimeout(()=>{if(returnPanel===p){p.ready=true;updateReturnPanel();}},ready?0:300);
- // Do not leave the spinner over a failed detail read. The existing open
- // request counter prevents a late reply replacing the result of a retry.
- p.limit=setTimeout(()=>{
-  if(p!==returnPanel||p.client!==peerApi||p.epoch!==sessionEpoch)return;
-  if(p.opening){endReturnPanel();return;}
-  if(!wakeRead&&noticeDetailFlight?.client===client&&peerViewing&&peerLatest?.stage==='finalized'&&
-    (!order||order.id!==peerLatest.orderId||order.mutationId!==peerLatest.mutationId||detailNeedsRetry())){
-   wakeFailed={client,epoch:p.epoch};wakeNeeded=true;updateSupplierNetworkNotes();
-  }
-  updateReturnPanel();
- },16000);
  return p;
 }
 function foregroundFocus(){
@@ -1672,7 +1744,19 @@ function wakeGate(){
  return '';
 }
 function recheckOnReturn(trailing=false,noticeId=null){
- if(!wakeNeeded||!peerEnabled||sample||!user||!peerApi?.read||exportOffline()||(!shopLive()&&(!peerViewing||entryOrderId())))return;
+ if(!wakeNeeded||isolatedDraft||!peerEnabled||sample||!user||!peerApi?.read||exportOffline()||(!shopLive()&&(!peerViewing||entryOrderId())))return;
+ if(firstRead?.client===peerApi&&firstRead.epoch===sessionEpoch){
+  if(!firstRead.failed){
+   if(!returnPanel)firstRead.panel=beginReturnPanel(peerApi,true);
+   return;
+  }
+  wakeFailed=null;wakeNeeded=false;
+  return startSharedReader(sessionEpoch,true);
+ }
+ if(!noticeId&&!trailing&&shopLive()&&!noticeEditing()){
+  const resumed=window.ccxNoticeNavigation?.resume?.();
+  if(resumed)return resumed;
+ }
  const supersedes=!!wakeRead&&wakeRead.client===peerApi&&wakeRead.epoch===sessionEpoch;
  // An explicit new return invalidates the earlier result. Queue one fresh read
  // when the first settles; a further return may replace that queued read.
@@ -1680,7 +1764,7 @@ function recheckOnReturn(trailing=false,noticeId=null){
   wakeRead.outdated=true;
   if(noticeId)wakeRead.noticeId=noticeId;
   if(!returnPanel)beginReturnPanel(peerApi,false,!!wakeRead.noticeId);
-  else if(noticeId){returnPanel.notice=true;updateReturnPanel();}
+  else {if(noticeId)returnPanel.notice=true;updateReturnPanel();}
   return wakeRead.task;
  }
  const req={client:peerApi,epoch:sessionEpoch,cacheNotice,trailing,noticeId,archive:!peerViewing?order?.id:null};wakeNeeded=false;wakeFailed=null;wakeRead=req;
@@ -2775,7 +2859,13 @@ function render(){
  document.body.classList.toggle('count-search',screen==='count'&&!!query);
  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===screen));
  const outdated=screen!=='more'&&order?.orderStage==='finalized'&&supplierOrderSuperseded();
- const html=screen!=='more'&&heldAmendment()
+ const liveFinal=matchingFinal()&&(!order||outdated);
+ const loadingCard=screen!=='more'&&liveFinal&&!heldAmendment()&&!cloudConflict;
+ const html=screen!=='more'&&firstRead?.client===peerApi&&shopLive()
+  ? '<div class="card"><h2>门店当前单</h2><p>'+(firstRead.failed?'暂未核实当前订单，本机记录仍保留。':'正在核对最新订单')+'</p>'+
+   (firstRead.failed&&!returnPanel?'<button class="primary" type="button" data-act="wake-retry">重新核对</button>':'')+'</div>'
+  : loadingCard?finalDetailCard()
+  : screen!=='more'&&heldAmendment()
   ? '<div class="card"><h2>订单已变化，本机修改未提交</h2><p>请先记下要核对的内容。放弃后可打开当前盘货，这些数量不会自动转入新单。</p>'+amendmentSummary()+'</div>'
   : outdated
   ? '<div class="card"><h2>当前盘货已更新</h2><p>新版载入后即可查看数量。若等待后仍未显示，请重新读取。</p><button type="button" class="primary" data-act="peer-current">重新读取当前盘货</button></div>'
@@ -2897,7 +2987,17 @@ function draftDockContent(save=''){
   const blocked=finalizeBlock();
   return '<p>'+E(note)+'</p>'+save+(missing.length?'<button class="primary" data-act="review-gap">去核对剩余 '+missing.length+' 项</button>':'<span data-confirm-network '+(blocked?'':'hidden')+'>'+E(blocked)+'</span><button class="primary" data-act="confirm" '+(busy||blocked?'disabled':'')+'>确认整单</button>');
 }
+function finalDetailCard(){
+ const pending=currentDetail()||wakeRead?.client===peerApi;
+ const retry=!pending&&(!returnPanel||returnPanel.client!==peerApi);
+ // No submit or manual open action is valid once the shared head is final.
+ return '<div class="card" data-final-detail><h2>'+E(peerLatest.date)+' · 已定稿</h2>'+
+  (pending?'':'<p>商品明细暂未读到，无需再次提交。</p>')+
+  (retry?'<button class="primary" type="button" data-act="wake-retry">重新核对</button>':'')+'</div>';
+}
 function draftOrderHtml(){
+ if(matchingFinal())return finalDetailCard();
+ if(shopLive()&&draft.status==='reviewed')return '<div class="card"><h2>云端订单尚未打开</h2><p>本机记录仍保留，请先核对云端状态。</p><button type="button" class="primary" data-act="wake-retry">重新核对</button></div>';
  if(draft.status==='reviewed')return `<div class="card"><h2>${E(draftDate(draft))} · 云端订单尚未打开</h2><p>这份盘货已完成本机复核，当前尚未读到对应的云端订单。请打开云端订单后修改数量；本机记录仍保留。</p><p>${E(status)}</p><button class="primary" data-act="resume-order">打开这次盘货的云端订单</button><p>如果上次提交失败，可重试提交同一份盘货，不会用本机旧数量覆盖已有云端订单。</p><button class="ghost" data-act="confirm">重试提交</button></div>`;
  const head=peerEnabled?(draft.scope?'未定稿 · 可在订单页修改订货数量':'未定稿 · 可在订单页修改订货数量；库存在盘货页修改'):currentStageText();
  const save=peerEnabled&&!peerApi?.amend?'<button class="ghost" type="button" data-act="peer-save">保存到云端</button>':'';
@@ -3249,14 +3349,19 @@ async function performOrderSave(automatic=false){
 }
 async function resumeReviewedOrder(){
  if(sample||order||draft?.status!=='reviewed')return;
+ if(shopLive()){
+  if(currentDetail()&&!returnPanel)beginReturnPanel(peerApi);
+  return;
+ }
  screen='order';keypad=false;textMode=false;editId=null;editRaw=null;
  if(!api){status='请先登录并联网，再读取云端订单';render();return;}
  try{await openOrder(C.cloudOrderId(draft.id,MODE.test),!entryOrderId());}
  catch(e){status='云端订单暂未打开。'+Entry.sheet.message(e);render();}
 }
-async function openOrder(id,fixed=false,preserveView=false){
+async function openOrder(id,fixed=false,preserveView=false,flight=null){
  if(shopLive()&&amendLocked()&&(id!==order.id||heldAmendment()))throw Error('请先在订单页保存或放弃本机修改');
  const request=++orderOpenRequest,headRevision=peerLatest?.orderId===id?peerLatest.revision:null;
+ if(flight)flight.request=request;
  if(peerEnabled&&peerLatest?.orderId===id&&peerLatest.stage==='draft'){
  if(peerDirty()||cloudConflict)throw Error('本机仍有修改，请先保存或下载备份');peerViewing=true;order=null;peerBase=null;peerReceive(peerLatest);screen='order';render();return;}
  if(peerEnabled&&peerViewing&&peerDirty()){await peerSave();if(peerDirty()||cloudConflict)throw Error('请先保存当前盘货修改');}
@@ -3265,15 +3370,33 @@ async function openOrder(id,fixed=false,preserveView=false){
  if(unfinishedOrderInput())throw Error('请先完成当前数字，再切换订单');
  guardTest(id);sample=false;demoRole=null;
  const epoch=sessionEpoch,previous=order,previousQty=JSON.stringify([order?.quantities,order?.units,order?.stockEdits,order?.stockUnits]),previousRaw=editRaw;
- const data=await api.read(id);if(epoch!==sessionEpoch||request!==orderOpenRequest||headRevision!==null&&(peerLatest?.orderId!==id||peerLatest.revision!==headRevision))return;
+ const data=await api.read(id);
+ if(flight&&currentDetail()!==flight)return;
+ if(epoch!==sessionEpoch||request!==orderOpenRequest||headRevision!==null&&(peerLatest?.orderId!==id||peerLatest.revision!==headRevision))return;
  if(shopLive()&&amendLocked()&&(id!==order.id||heldAmendment()))throw Error('已保留刚才的修改，请先在订单页核对');
  if(order!==previous||JSON.stringify([order?.quantities,order?.units,order?.stockEdits,order?.stockUnits])!==previousQty||editRaw!==previousRaw)throw Error('读取期间你又修改了内容，已保留当前输入。请保存后再打开。');
  if(peerEnabled)peerViewing=peerLatest?.orderId===id;
+ if(flight&&shopLive()&&(!data||data.id!==id||data.mutationId!==flight.mutation||data.orderStage!=='finalized')){
+  throw Error('商品明细和当前定稿版本不一致，请重新核对');
+ }
+ if(flight&&shopLive()){
+  const items=JSON.parse(data.snapshot)?.catalog;
+  if(data.date!==peerLatest.date||!Array.isArray(items)||!items.length||items.some(item=>!item?.id)){
+   throw Error('商品目录或日期和当前定稿不一致，请重新核对');
+  }
+ }
+ if(flight&&(flight.tab!==tryLeave.serial||screen==='more'))preserveView=true;
  acceptOrder(data,preserveView);
+ if(flight&&flight===noticeDetailFlight)updateReturnPanel();
  const url=new URL(location.href);if(fixed||shopLive())url.searchParams.delete('order');else url.searchParams.set('order',id);url.searchParams.delete('sample');historyReplace(url);
  const firstView=!preserveView&&shopLive()&&(archivedOrder()||peerLatest?.orderId!==id);
  render();
  if(firstView)window.scrollTo?.(0,0);
+ // Revision history is supplemental and must not keep the detail waiter open.
+ if(flight){void readHistory(id,data,epoch,request,firstView);return;}
+ await readHistory(id,data,epoch,request,firstView);
+}
+async function readHistory(id,data,epoch,request,firstView){
  try{const versions=await api.history(id,data.orderStage==='finalized'?data.revision:undefined);if(epoch!==sessionEpoch||request!==orderOpenRequest||order?.id!==id)return;history=versions;}catch(e){if(epoch!==sessionEpoch||request!==orderOpenRequest)return;toast('修改记录没读到');}
  // A delayed revision list must not replace the active editor or reset the reader.
  if(screen==='order'&&!keypad&&!textMode&&!orderSearchOpen&&!amendmentCell){
@@ -3475,6 +3598,7 @@ function tryLeave(next){
  else if(commitOrderEdit()===false)return;
  recordOrderSearch();resetOrderSearch();
  const departing=screen,leavingY=window.scrollY;
+ tryLeave.serial=(tryLeave.serial||0)+1;
  keypad=false;textMode=false;
  if(next!=='order')editId=null;
  moduleScroll[departing]=leavingY;
@@ -3646,7 +3770,21 @@ document.body.addEventListener('click',async e=>{
   if(act==='all-orders'){const input=document.getElementById('orderDate');if(input)input.value='';await findOrders();return;}
   if(act==='older-orders'){await findOrders(directoryDate,true);return;}
   if(act==='latest-order'){if(dirtyCount()||editId){toast('请先保存当前修改并收起键盘，再打开最新订单');return;}busy=true;const latest=await checkLatest();if(dirtyCount()||editId){toast('已保留刚才的输入，请保存后再打开');return;}if(latest){await openOrder(latest.id,true);if(screen==='order'&&peerViewing&&order?.id===latest.id)noticeCleanupSignal('enter');}return;}
-  if(act==='wake-retry'){wakeNeeded=true;await recheckOnReturn();return;}
+  if(act==='wake-retry'){await retryCurrent();return;}
+  if(act==='peer-current'&&firstRead?.client===peerApi&&shopLive()){
+   // A manual open during boot joins the same read. A failed boot retries
+   // through the session initializer, including the live subscription.
+   tryLeave('order');
+   if(firstRead.failed)void retryCurrent();
+   else if(!returnPanel)firstRead.panel=beginReturnPanel(peerApi,true);
+   return;
+  }
+  if(act==='peer-current'&&matchingFinal()&&(!order||supplierOrderSuperseded())&&!amendLocked()&&!cloudConflict){
+   tryLeave('order');
+   if(currentDetail()){if(!returnPanel)beginReturnPanel(peerApi);}
+   else void retryCurrent();
+   return;
+  }
   if(act==='peer-current'){busy=true;await peerOpenCurrent();return;}
   if(act==='new-blank'){busy=true;await peerNewBlank();return;}
   if(act==='draft-archives'||act==='draft-archives-more'){busy=true;await loadPeerArchives(act==='draft-archives-more');return;}
@@ -3658,7 +3796,13 @@ document.body.addEventListener('click',async e=>{
   if(act==='backup-retry'){if(localBlocked||localConflict){toast('请先下载备份，再重新打开页面读取已保存版本');return;}saveLocalEnvelope();cloudReady=false;await pullDraft();return;}
   if(act==='backup-remote'){if(!await ask('读取云端草稿','保留副本并读取','将先保留一份本机恢复副本，再读取云端草稿。继续吗？'))return;await pullDraft(true);return;}
   if(act==='backup-local'){if(!await ask('使用本机草稿','备份并继续','将先在这部手机保留云端草稿副本，再用本机这份内容备份。继续吗？'))return;await pullDraft(false,true);await flushCloud();return;}
-  if(act==='tab'){tryLeave(b.dataset.tab);if(screen==='order'){busy=true;await resumeReviewedOrder();}return;}
+  if(act==='tab'){
+   tryLeave(b.dataset.tab);
+   if(screen==='more'&&(currentDetail()||firstRead)&&!returnPanel?.notice)endReturnPanel();
+   else if(screen!=='more'&&firstRead&&!firstRead.failed&&!returnPanel)firstRead.panel=beginReturnPanel(peerApi,true);
+   if(screen==='order'){busy=true;await resumeReviewedOrder();}
+   return;
+  }
   if(act==='open-order-search'){openOrderSearch();return;}
   if(act==='submit-search'){submitOrderSearch();return;}
   if(act==='history-find'){submitOrderSearch(b.dataset.query);return;}
@@ -3813,7 +3957,7 @@ function networkStatus(){
  if(note)note.hidden=typeof navigator==='undefined'||navigator.onLine!==false;
 }
 networkStatus();
-window.addEventListener('online',()=>{networkStatus();if(!archiveAmounts&&user&&member)void loadArchives();loadReferences();if(shopLive())wakeNeeded=true;recheckOnReturn();updateSupplierNetworkNotes();flushOrder();if(cloudPending)flushCloud();paintBackupStatus();});
+window.addEventListener('online',()=>{networkStatus();updateReturnPanel();if(!archiveAmounts&&user&&member)void loadArchives();loadReferences();if(shopLive())wakeNeeded=true;recheckOnReturn();updateSupplierNetworkNotes();flushOrder();if(cloudPending)flushCloud();paintBackupStatus();});
 window.addEventListener('offline',()=>{networkStatus();updateReturnPanel();updateSupplierNetworkNotes();cloudPending=true;paintBackupStatus();});
 window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!==lastLocalRaw){localConflict=true;clearTimeout(cloudTimer);paintBackupStatus();}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){focusAway=false;recheckOnReturn();if(cloudPending)flushCloud();}else endReturnPanel();});
@@ -3872,7 +4016,7 @@ function openLocalOnly(u){
   if(e.backupUid!==u.uid||peerSavedBase.localId!==draft.id||peerSavedBase.stage!=='draft'||peerSavedBase.draft.id!==draft.id)return false;
   Recovery.validate(draft,source);Recovery.validate(peerSavedBase.draft,source);
  }catch{return false;}
- isolatedDraft=true;screen='count';peerBase=peerSavedBase;peerViewing=true;
+ isolatedDraft=true;peerApi=null;screen='count';peerBase=peerSavedBase;peerViewing=true;
  status='离线盘货 · 仅存本机，联网后核对';render();return true;
 }
 function localOnlyHtml(){
@@ -4126,6 +4270,7 @@ async function boot(){
   const firebaseApp=initializeApp(cfg.firebase);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);
   onAuthStateChanged(auth,async u=>{
    noticeCleanupSignal('stop');endReturnPanel();cloudWait?.reset();focusAway=false;
+   firstRead=null;retireDetail();orderOpenRequest++;wakeRead=null;wakeFailed=null;failedDetail=null;
    Entry.sheet.cancel();setup84=null;vaultRunning=false;vaultStatus='';
    traceRefresh=statsRefresh=null;document.querySelector('.ccx-trace')?.close();document.querySelector('#ccx-order-stats')?.close();
    isolatedDraft=false;productSpeech.stop();if(peerBase)peerSavedBase=peerBase;amendment=null;amendmentCell=null;sessionEpoch++;baseline=null;archives=[];archiveAmounts=null;archiveNotice='';peerArchivePage=null;peerArchiveDetail=null;peerFlight=null;peerRestoreFlight=null;if(peerStop)peerStop();peerStop=null;peerApi=null;peerBase=null;peerLatest=null;peerConflict='';clearTimeout(orderTimer);orderAutoBlocked=false;orderBase=null;orderObserved='';cloudReady=false;cloudConflict=false;clearTimeout(cloudTimer);
