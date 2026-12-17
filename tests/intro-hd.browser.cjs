@@ -105,13 +105,20 @@ function setup(id){
   },ids);
   assert.deepEqual(cached,sha);
   cases.push('all five saved in the existing optional cache with exact byte hashes');
-  await first.close();
+  // Keep one origin page open. WebKit may discard ephemeral context data
+  // when the last tab closes. This checks use across pages in one profile.
+  await first.evaluate(()=>window.dispatchEvent(new Event('ccx-notice-open')));
   for(const id of ids){
    const page=await open(id);
    const result=await page.evaluate(async()=>{
     const [url]=qa.plays,blob=qa.blobs.get(url);
     return [qa.plays.length,url.startsWith('blob:'),blob?.type,blob&&await qa.hash(await blob.arrayBuffer()),qa.revoked.includes(url)];
    });
+   if(!result[1])console.error('HD cache diagnostic',await page.evaluate(async id=>{
+    const hd=window.ccxIntroHD,r=await caches.match(hd.path(id),{cacheName:hd.cache});
+    return {id,plays:qa.plays,marker:localStorage.getItem(hd.key(id)),status:r?.status,
+     type:r?.headers.get('Content-Type'),valid:!!await hd.verify(id,r)};
+   },id));
    assert.deepEqual(result,[1,true,'video/mp4',sha[id],true],id);
    assert.equal(requests.length,5);
    cases.push('new opening '+id+' plays and releases the exact local HD blob without HD network');

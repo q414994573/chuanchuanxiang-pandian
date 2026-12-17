@@ -146,6 +146,10 @@ async function exercise(browser,{opts,run}){
     // Removing the overlay must never unlock yesterday's order after 03:00.
     const button=p.locator('[data-act=copy]').first();
     await button.waitFor();
+    // The fixture's virtual 17 s jump advances the UI before the independent
+    // HEAD response necessarily settles. Await the date, never the desired
+    // copy state. The immediate safety check above and all final assertions stay.
+    await p.waitForFunction(()=>!!handoff.state().day);
     const final=await p.evaluate(()=>({...handoff.state(),copy:!document.querySelector('[data-act=copy]').disabled}));
     assert.equal(final.day,'2026-12-17',JSON.stringify(final));
     assert.equal(final.verifying,false,JSON.stringify(final));

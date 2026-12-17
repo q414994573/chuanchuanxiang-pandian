@@ -41,8 +41,12 @@ const server=http.createServer((req,res)=>{
   await page.goto('http://127.0.0.1:'+server.address().port+'/ordering/check.html');
   await page.addScriptTag({content:code});
   async function check(){
+   // On reopening, the previous successful text survives until toggle fires.
+   // Require a new check, not an old result sampled between click and toggle.
+   const before=await page.evaluate(()=>healthRequest);
    await page.click('summary');
-   await page.waitForFunction(()=>document.querySelector('#cache-health').textContent.includes('资源完整'),null,{timeout:12000});
+   await page.waitForFunction(n=>healthRequest>n&&document.querySelector('#ccx-health').open&&
+    document.querySelector('#cache-health').textContent.includes('资源完整'),before,{timeout:12000});
    const text=await page.locator('#cache-health').innerText();
    assert(text.includes(manifest.version));
    assert(await page.locator('[data-storage-estimate]').count()<=1);
