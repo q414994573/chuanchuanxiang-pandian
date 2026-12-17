@@ -7,6 +7,7 @@
 // https://webaudio.github.io/web-audio-api/#dom-audiocontext-resume
 const GAP_MS=40;
 const SOUND_SECONDS=0.03;
+const {rate,clips}=require('./keypad-clips.cjs');
 
 function create(win,options={}){
  const key=options.key||'ccx-interaction-feedback-v1';
@@ -16,6 +17,15 @@ function create(win,options={}){
  try{canVibrate=typeof nav?.vibrate==='function';}catch(e){}
  try{storage=win?.localStorage;}catch(e){}
  const available={sound:typeof Audio==='function',vibration:canVibrate};
+ let digits=true;
+ try{digits=storage?.getItem(key+':digits')!=='off';}catch(e){}
+ const buffers=new Map();
+ let keypadNode=null;
+ function setDigits(on){
+  digits=on===true;
+  if(!digits&&keypadNode?.name!=='del')stopKeypad();
+  try{storage?.setItem(key+':digits',digits?'on':'off');}catch(e){}
+ }
  let prefs={sound:false,vibration:false};
  try{
   const saved=JSON.parse(storage?.getItem(key)||'null');
@@ -38,12 +48,14 @@ function create(win,options={}){
  }
  function release(node){
   active.delete(node);
+  if(keypadNode===node)keypadNode=null;
   try{node.osc.onended=null;}catch(e){}
   try{node.osc.disconnect();}catch(e){}
   try{node.gain.disconnect();}catch(e){}
  }
  function stopSound(){
   generation++;resuming=null;
+  buffers.clear();
   for(const node of [...active]){
    try{node.osc.stop();}catch(e){}
    release(node);
@@ -58,6 +70,12 @@ function create(win,options={}){
    try{node.osc.stop();}catch(e){}
    release(node);
   }
+ }
+ function stopKeypad(){
+  if(!keypadNode)return;
+  const old=keypadNode;
+  try{old.osc.stop();}catch(e){}
+  release(old);
  }
  function soundMuted(){
   try{return options.soundMuted?.()===true;}catch(e){return false;}
@@ -89,17 +107,66 @@ function create(win,options={}){
    }
   }catch(e){if(context===ctx)stopSound();}
  }
- function sound(){
+ function audioContext(){
+  if(context?.state==='closed')stopSound();
+  if(!context)context=new Audio({latencyHint:'interactive'});
+  const ctx=context;
+  if(ctx.state!=='running')resume(ctx);
+  return context===ctx?ctx:null;
+ }
+ function prepareKeypad(event){
+  // Give the first touch that opens the pad a chance to unlock Web Audio,
+  // including when the name announcement has suppressed its normal click.
+  if(event?.isTrusted!==true||!prefs.sound||!visible())return;
+  try{audioContext();}catch(e){}
+ }
+ function bufferFor(ctx,name){
+  if(buffers.has(name))return buffers.get(name);
+  // The same integrity-checked app bundle supplies all twelve recordings.
+  // Decode just this short key on first use. No fetch or delayed callback.
+  const bytes=win.atob(clips[name]);
+  if(!bytes.length||bytes.length%2)throw Error('Invalid keypad recording');
+  const buffer=ctx.createBuffer(1,bytes.length/2,rate);
+  const data=buffer.getChannelData(0);
+  for(let i=0;i<data.length;i++){
+   const value=bytes.charCodeAt(2*i)|(bytes.charCodeAt(2*i+1)<<8);
+   data[i]=((value<<16)>>16)/32768;
+  }
+  buffers.set(name,buffer);
+  return buffer;
+ }
+ function keypadSound(ctx,name){
+  let node;
+  try{
+   const buffer=bufferFor(ctx,name);
+   node={osc:ctx.createBufferSource(),gain:ctx.createGain(),name};
+   node.osc.buffer=buffer;
+   node.gain.gain.setValueAtTime(0.72,ctx.currentTime);
+   node.osc.connect(node.gain);node.gain.connect(ctx.destination);
+   node.osc.onended=()=>release(node);
+   duckSound();
+   options.interruptSpeech?.();
+   active.add(node);keypadNode=node;
+   node.osc.start(ctx.currentTime);
+   return true;
+  }catch(e){
+   if(node)release(node);
+   return false;
+  }
+ }
+ function sound(name){
   let ctx,node;
   try{
-   if(context?.state==='closed')stopSound();
-   if(!context)context=new Audio({latencyHint:'interactive'});
-   ctx=context;
-   if(ctx.state!=='running')resume(ctx);
-   if(context!==ctx)return false;
+   ctx=audioContext();
+   if(!ctx)return false;
    // Pending/interrupted audio is skipped, not queued. The underlying app
    // action continues immediately even if the browser never permits audio.
    if(ctx.state!=='running')return true;
+   if(name){
+    if(keypadSound(ctx,name))return true;
+    // On older engines fall back to the normal click, respecting narration.
+    if(soundMuted())return false;
+   }
    if(active.size>=2)return false;
    node={osc:ctx.createOscillator(),gain:ctx.createGain()};
    active.add(node);
@@ -118,21 +185,26 @@ function create(win,options={}){
    return false;
   }
  }
- function play(event){
+ function play(event,keyName){
   try{
    if(!event||event.isTrusted!==true)return false;
    if(!visible()){stop();return false;}
    if((!prefs.sound&&!prefs.vibration)||events.has(event))return false;
+   const pad=typeof keyName==='string'&&Object.prototype.hasOwnProperty.call(clips,keyName);
+   const name=pad&&(digits||keyName==='del')?keyName:null;
+   stopKeypad();
    const at=now();
-   if(at>=lastAt&&at-lastAt<GAP_MS)return false;
+   // Accepted distinct key events must not be folded into one another.
+   if(!pad&&at>=lastAt&&at-lastAt<GAP_MS)return false;
    lastAt=at;events.add(event);
    let attempted=false;
    if(prefs.vibration){try{nav.vibrate(8);vibrationStarted=true;attempted=true;}catch(e){}}
-   if(prefs.sound&&!soundMuted())attempted=sound()||attempted;
+   if(prefs.sound&&(name||!soundMuted()))attempted=sound(name)||attempted;
    return attempted;
   }catch(e){return false;}
  }
- return {support,settings,set,play,stop,duckSound};
+ return {support,settings,set,play,stop,duckSound,stopKeypad,prepareKeypad,
+  digitsEnabled:()=>digits,setDigits};
 }
 
 module.exports={create};

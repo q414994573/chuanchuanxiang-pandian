@@ -304,7 +304,7 @@ input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
 
 .final-quantity-status{color:#514a43;font-size:0.9375rem;font-weight:500;white-space:nowrap}
 
-/* Keep the four device preferences equal, including unavailable controls. */
+/* Two paired rows and a full-width numeric narration preference. */
 [data-feedback] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -320,6 +320,7 @@ input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
   padding: 8px 4px;
   line-height: 1.25;
 }
+[data-feedback] button[data-kind="digits"] { grid-column: 1 / -1; }
 [data-feedback] button[aria-pressed]:disabled { color: #595553; background: #f2efed; opacity: 1; }
 [data-feedback] [data-act="feedback-test"] { justify-self: start; }
 @media (max-width: 350px) {

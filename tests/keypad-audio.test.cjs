@@ -1,0 +1,127 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createHash}=require('node:crypto'),fs=require('node:fs'),vm=require('node:vm');
+const Feedback=require('../redesign-preview/interaction-feedback.cjs');
+const {rate,clips}=require('../redesign-preview/keypad-clips.cjs');
+const Cleanup=require('../redesign-preview/storage-cleanup.cjs');
+const Core=require('../count-core.js'),source=require('../current-order.json');
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const tap=()=>({isTrusted:true});
+const names=[...'0123456789.','del'];
+// Independent fingerprints of the accepted second audition. Prevent silent
+// remapping even if both the controller and the browser fixture load new data.
+const ids=['33243ccb503fe8dc','8603334bd35f1a8f','78d19f9ce825cf99','11e3c9fe65a07fd1',
+ '3cd40709b3e70f8b','b93f8b09c3bdb502','1478109dfa70e42e','ca2fcf6d5856ca65',
+ '99889673f5b4af63','13fe72ba2d2a60af','40a94efea80071fb','8a691cc37774eb51'];
+function device({store=new Map(),state='running',fail='',talking=false}={}){
+ let current=null;
+ const d={starts:[],ended:[],resumes:[],contexts:[],interrupts:0,alerts:[],talking,store};
+ const win=d.win={atob,document:{visibilityState:'visible'},performance:{now:()=>123},
+  localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},
+  navigator:{vibrate:n=>d.alerts.push(n)},
+  webkitAudioContext:class{
+   constructor(){this.state=state;this.currentTime=1;this.destination={};d.contexts.push(this);}
+   close(){this.state='closed';}
+   resume(){return new Promise(r=>d.resumes.push(()=>{this.state='running';r();}));}
+   createBuffer(n,count,hz){
+    if(fail==='buffer')throw Error('unavailable');
+    const pcm=new Float32Array(count);
+    return {pcm,hz,getChannelData:()=>pcm};
+   }
+   createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},linearRampToValueAtTime(){}}};}
+   createOscillator(){return {frequency:{setValueAtTime(){}},start(){d.starts.push('click');},stop(){},connect(){},disconnect(){}};}
+   createBufferSource(){
+    return {connect(){},disconnect(){},start(){
+     if(fail==='start')throw Error('rejected');
+     if(current)d.overlap=true;
+     current=this;d.starts.push(this.buffer);d.ended.push(this.onended);
+    },stop(){if(current===this)current=null;}};
+   }
+  }};
+ d.f=Feedback.create(win,{key:'dev',soundMuted:()=>d.talking,interruptSpeech(){d.interrupts++;d.talking=false;}});
+ return d;
+}
+for(const [i,name] of names.entries())test('accepted keypad audio and one event per tap: '+name,()=>{
+ const d=device({talking:true}),event=tap();d.f.set('sound',true);d.f.set('vibration',true);
+ d.f.play(event,name);d.f.play(event,name);
+ assert.equal(d.starts.length,1);assert.deepEqual(d.alerts,[8]);assert.equal(d.interrupts,1);
+ const {pcm,hz}=d.starts[0];assert.equal(hz,22050);
+ const bytes=Buffer.alloc(pcm.length*2);
+ pcm.forEach((v,i)=>bytes.writeInt16LE(Math.round(v*32768),i*2));
+ assert.equal(hash(bytes).slice(0,16),ids[i]);
+ assert.ok(pcm.length/hz<.4&&pcm.length/hz>.2);
+ if(name==='del')assert.ok(Math.abs(pcm.length/hz-.268)<.0001);
+});
+for(const first of names)test('new taps take priority without stale onended dropping the new key: '+first,()=>{
+ const d=device();d.f.set('sound',true);d.f.play(tap(),first);
+ for(const [i,next] of names.entries()){
+  d.f.play(tap(),next);d.ended[i]();
+ }
+ assert.equal(d.overlap,undefined);assert.equal(d.starts.length,13);
+ assert.equal(d.starts[0],d.starts[1+names.indexOf(first)]);
+ d.f.play(tap(),'del');assert.equal(d.overlap,undefined);
+ assert.equal(d.contexts.length,1);
+});
+for(const sound of [true,false])for(const digits of [true,false])for(const vibe of [true,false]){
+ test('independent sound, numeric voice and vibration '+[sound,digits,vibe],()=>{
+  const d=device();assert.equal(d.f.digitsEnabled(),true);
+  d.f.set('sound',sound);d.f.setDigits(digits);d.f.set('vibration',vibe);
+  const other=device({store:d.store});assert.equal(other.f.digitsEnabled(),digits);
+  assert.equal(device().f.digitsEnabled(),true);
+  for(const k of ['7','.','del'])other.f.play(tap(),k);
+  assert.deepEqual(other.alerts,vibe?[8,8,8]:[]);
+  assert.deepEqual(other.starts.map(x=>typeof x==='string'?x:'recording'),
+   sound?[digits?'recording':'click',digits?'recording':'click','recording']:[]);
+  if(!sound)assert.equal(other.contexts.length,0);
+ });
+}
+for(const fail of ['start','buffer','decode'])test('ordinary click fallback if keypad audio fails at '+fail,()=>{
+ const d=device({fail});if(fail==='decode')d.win.atob=()=>{throw Error('bad data');};
+ d.f.set('sound',true);d.f.play(tap(),'del');assert.deepEqual(d.starts,['click']);
+});
+test('late permission cannot replay an old digit or a deleted value',async()=>{
+ const d=device({state:'suspended'});d.f.set('sound',true);
+ d.f.prepareKeypad(tap());d.f.play(tap(),'1');d.f.play(tap(),'del');
+ assert.equal(d.resumes.length,1);d.resumes[0]();await Promise.resolve();assert.deepEqual(d.starts,[]);
+ d.f.play(tap(),'2');assert.equal(d.starts.length,1);
+});
+test('only trusted visible keyboard events can play, and audio stops on hiding',()=>{
+ const d=device();d.f.set('sound',true);
+ d.f.prepareKeypad({});d.f.play({isTrusted:false},'9');assert.equal(d.contexts.length,0);
+ d.f.play(tap(),'1');d.win.document.visibilityState='hidden';d.f.play(tap(),'del');
+ assert.equal(d.starts.length,1);assert.equal(d.contexts[0].state,'closed');
+});
+test('daily and manual cleanup preserve all media preferences, clips and loader assets',async()=>{
+ const key='ccx-ordering-draft-v1',current=Core.create(source,'2026-12-18','count-current');
+ const raw=JSON.stringify({draft:current}),store=new Map([[key,raw],[key+':before-shared:1',raw]]);
+ const prefs=new Map([[key+':feedback:digits','off'],[key+':feedback','{"sound":true}'],['ccx-persistence-asked','1']]);
+ for(const id of 'abcde'){
+  prefs.set('ccx:marks5:sound:'+id,'off');prefs.set('ccx:marks5:hd:'+id,'ready');
+ }
+ for(const [p,v] of prefs)store.set(p,v);
+ const s={get length(){return store.size;},key:i=>[...store.keys()][i],getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const opts={key,source,legacy:true};
+ assert.equal(Cleanup.dailyDuplicates(s,opts).removed,1);
+ const old=Core.create(source,'2026-12-16','count-old');
+ store.set(key+':recovery:2',JSON.stringify({draft:old}));
+ const plan=await Cleanup.verifyArchives(Cleanup.inspect(s,opts),source,async id=>({localId:id,draft:old}));
+ assert.equal(Cleanup.execute(s,plan).removed,1);
+ for(const [p,v] of prefs)assert.equal(store.get(p),v);
+ assert.equal(store.get(key),raw);
+ const worker=fs.readFileSync(require.resolve('../ordering/phone-service.js'),'utf8');
+ const manifest=JSON.parse(worker.match(/^const shellManifest=(.*);$/m)[1]);
+ for(const file of ['../redesign-preview/preview.bundle.js','../redesign-preview/preview.css','./assets/emblem-small.png','./assets/overlay-relief-aligned.png']){
+  const bytes=fs.readFileSync(__dirname+'/../ordering/'+file);
+  assert.equal(manifest.digests[Object.keys(manifest.digests).find(k=>k.split('?')[0]===file)],hash(bytes));
+  if(file.endsWith('.js'))for(const clip of Object.values(clips))assert.ok(bytes.includes(clip));
+ }
+ // Simulate activation in the presence of the current shell, its predecessor
+ // and the independent video/notification caches.
+ const keep='ccx-ordering-opening-'+manifest.version;
+ const caches=new Set([keep,'ccx-intro-media-v1','ccx-notification-receipts-v1','ccx-ordering-opening-old']);
+ const events={};
+ vm.runInNewContext(worker,{URL,self:{registration:{scope:'https://ccx.invalid/ordering/'},addEventListener:(k,v)=>events[k]=v},
+  indexedDB:{},caches:{open:async()=>({match:async()=>true}),keys:async()=>[...caches],delete:async k=>caches.delete(k)}});
+ let task;events.activate({waitUntil:p=>task=p});await task;
+ assert.deepEqual([...caches],[keep,'ccx-intro-media-v1','ccx-notification-receipts-v1']);
+});

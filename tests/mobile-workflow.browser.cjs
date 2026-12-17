@@ -81,13 +81,16 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
    await page.route('**/*',async route=>{if(route.request().url()==='https://ccx.invalid/ordering/')await route.fulfill({status:200,contentType:'text/html',body:html});else if(route.request().url()==='https://ccx.invalid/ordering/assets/overlay-relief-aligned.png')await route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../ordering/assets/overlay-relief-aligned.png'))});else{report.errors.push('Blocked network '+route.request().url());await route.abort();}});
    await page.goto('https://ccx.invalid/ordering/');await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
    const prefix=`${width}px ${role}`;
-   await runCase(prefix+' four equal device feedback controls',async()=>{
+   await runCase(prefix+' four paired controls and full-width digit speech',async()=>{
     await page.locator('[data-tab="more"]').click();
     const boxes=await page.locator('[data-feedback] button[aria-pressed]').evaluateAll(items=>items.map(el=>{
       const {x,y,width,height}=el.getBoundingClientRect();return {x,y,width,height};
     }));
-    assert.equal(boxes.length,4);
-    for(const box of boxes){assert.ok(Math.abs(box.width-boxes[0].width)<=1);assert.equal(box.height,boxes[0].height);assert.ok(box.height>=44);}
+    assert.equal(boxes.length,5);
+    assert.ok(Math.abs(boxes[4].x-boxes[0].x)<=1 && boxes[4].height>=44);
+    assert.ok(Math.abs(boxes[4].x+boxes[4].width-boxes[1].x-boxes[1].width)<=1);
+    assert.ok(boxes[4].y>=boxes[3].y+boxes[3].height);
+    for(const box of boxes.slice(0,4)){assert.ok(Math.abs(box.width-boxes[0].width)<=1);assert.equal(box.height,boxes[0].height);assert.ok(box.height>=44);}
     if(width>350){assert.equal(boxes[0].y,boxes[1].y);assert.equal(boxes[2].y,boxes[3].y);assert.equal(boxes[0].x,boxes[2].x);}
     await page.evaluate(role=>window.__ccx.setup(role),role);return {boxes};
    });

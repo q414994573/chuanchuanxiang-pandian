@@ -25,7 +25,7 @@ const CATS=Flow.CATS;
 const PRODUCTION=document.documentElement?.dataset.orderMode==='production';
 const MODE=Entry.settings(PRODUCTION);let KEY=MODE.key;
 const productSpeech=Speech.create(window,{key:KEY+':product-speech',onActiveChange:on=>{if(on)interactionFeedback.duckSound?.();}});
-const interactionFeedback=Feedback.create(window,{key:KEY+':feedback',soundMuted:()=>productSpeech.active()});
+const interactionFeedback=Feedback.create(window,{key:KEY+':feedback',soundMuted:()=>productSpeech.active(),interruptSpeech:()=>productSpeech.stop()});
 const searchActivity=S.createActivity(window,{key:KEY+':search-activity'});
 let releaseLocked=PRODUCTION,configFailed=false;
 const app=document.getElementById('app');
@@ -2111,6 +2111,7 @@ function typeKey(key){
  const p=draft.catalog[pos],r=draft.items[p.id];
  if(field==='stock'&&!p.hasStock){field='qty';captureEntered(true);render();return;}
  const cur=field==='stock'?r.stock:r.quantity;
+ if(key==='del'&&!cur)return;
  if(Entry.input.guardZero(key,field,cur,keySelected('count',p.id,field))){toast('已保留原数量。取消请先删除，输入小数请先点小数点。');return;}
  let next=cur;
  if(key!=='del'&&keySelected('count',p.id,field))next=key==='.'?'0.':key;
@@ -2126,6 +2127,7 @@ function typeKey(key){
  clearKeySelection();
  if(draft.scope ? seen(p.id) : next&&!next.endsWith('.'))markSeen(p.id);
  try{persistLocal();}finally{render();scrollActive();}
+ return true;
 }
 function writeCell(value,explicit=false){
  try{requirePeerDraft();}catch(e){toast(Entry.sheet.message(e));return;}
@@ -2366,6 +2368,7 @@ function stepQty(delta){
  editRaw=String(next);applyQty(editId,editRaw);render();scrollActive();
 }
 function typeOrderKey(key){
+ if(key==='del'&&!editRaw)return;
  const next=Entry.input.nextKey(editRaw,key,keySelected('order',editId,editField),Flow.numericFragment);
  if(next===null)return;
  const previousVersion=draft?.contentVersion;
@@ -2381,9 +2384,9 @@ function typeOrderKey(key){
   if(!order&&draft?.contentVersion!==previousVersion){editRaw=zero?'':next;clearKeySelection();render();scrollActive();}
   throw error;
  }
- if(zero){clearKeySelection();editRaw='';toast(Entry.input.zeroMessage(scopeOf()));render();return;}
+ if(zero){clearKeySelection();editRaw='';toast(Entry.input.zeroMessage(scopeOf()));render();return true;}
  editRaw=next;clearKeySelection();
- render();scrollActive();
+ render();scrollActive();return true;
 }
 function cancelLine(id){
  const cur=qtyOf(id);
@@ -2800,6 +2803,7 @@ function spokenNameHtml(p,showProgress=false){
  return productSpeech.settings().enabled?`<button class="spoken-name" type="button" data-act="speak-product" data-id="${E(p.id)}" aria-label="${E(label)}">${name}</button>`:name;
 }
 function performProductAction(action,event){
+ interactionFeedback.stopKeypad?.();
  // Every explicit way of selecting a product returns its accepted destination.
  // Failed validation and list boundaries return nothing, so they cannot announce
  // a product that was never selected. Background/programmatic movement is silent.
@@ -2809,7 +2813,10 @@ function performProductAction(action,event){
  // first. Normal navigation, copying and sharing stay in the original gesture.
  function announce(id){
   const p=id&&product(id);
-  if(p)productSpeech.speak(Flow.largeName(p),event);
+  if(p){
+   if(keypad||amendmentCell)interactionFeedback.prepareKeypad?.(event);
+   productSpeech.speak(Flow.largeName(p),event);
+  }
   interactionFeedback.play(event);
   return id;
  }
@@ -3161,8 +3168,9 @@ function openingAudioHtml(){
 }
 function feedbackHtml(){
  const supported=interactionFeedback.support(),settings=interactionFeedback.settings(),speech=productSpeech.settings();
+ const digits=interactionFeedback.digitsEnabled?.()??true;
  const toggle=(kind,label)=>`<button class="ghost" type="button" data-act="feedback-toggle" data-kind="${kind}" aria-pressed="${settings[kind]}" ${supported[kind]?'':'disabled'}>${label}：${supported[kind]?(settings[kind]?'开':'关'):'不支持'}</button>`;
- return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">仅对本机生效。播报时暂停按键音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p>${PRODUCTION?'<button class="ghost opening-choice" data-act="toggle-intro" type="button" role="switch" aria-checked="'+openingChoice()+'">随机开场动画<span>'+(openingChoice()?'开':'关')+'</span></button>':''}${openingAudioHtml()}</div>`;
+ return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">仅本机生效。打开声音后，数字可逐键播报，删除时响警示音。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button><button class="ghost speech-toggle" type="button" data-act="feedback-toggle" data-kind="digits" aria-pressed="${digits&&supported.sound}" ${supported.sound?'':'disabled'}>数字播报：${supported.sound?(digits?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">关闭数字播报后，数字键恢复普通按键音。声音不代表已保存，请看云端提示。</p>${PRODUCTION?'<button class="ghost opening-choice" data-act="toggle-intro" type="button" role="switch" aria-checked="'+openingChoice()+'">随机开场动画<span>'+(openingChoice()?'开':'关')+'</span></button>':''}${openingAudioHtml()}</div>`;
 }
 function restoreVersion(v){
  C.units.checkChange(order.units,v.units);order.quantities=C.clone(v.quantities);order.units=C.clone(v.units);orderDirty=true;morePane='';screen='order';render();toast('旧数量和订货单位已放回，还没保存');
@@ -3493,6 +3501,7 @@ function readPlain(){
  return true;
 }
 function closePad(){
+ interactionFeedback.stopKeypad?.();
  if(readPlain()===false)return false;
  if(screen==='count'&&!sharedCount()&&draft&&!finishTyping())return false;
  if(screen==='count'&&!sharedCount()){if(leaveCountCell()===false)return false;}
@@ -3640,7 +3649,7 @@ document.body.addEventListener('click',async e=>{
  if(!e.target.closest('.action-help'))document.querySelectorAll('.action-help[open]').forEach(el=>{el.open=false;});
  if(e.target.closest('input.plain,select[data-unit],[data-amend-qty],[data-amend-unit]'))return;
  const b=e.target.closest('[data-act]');
- if(!b){if(amendmentCell&&e.target.closest('#rows')&&!e.target.closest('.pad')){amendmentCell=null;render();return;}if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
+ if(!b){if(amendmentCell&&e.target.closest('#rows')&&!e.target.closest('.pad')){interactionFeedback.stopKeypad?.();amendmentCell=null;render();return;}if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
  if(busy||b.disabled)return;
  const act=b.dataset.act;
  // A live scope change may have dismissed the pad during this gesture.
@@ -3694,8 +3703,9 @@ document.body.addEventListener('click',async e=>{
   }
   if(act==='feedback-toggle'){
    const kind=b.dataset.kind;
-   if(kind!=='sound'&&kind!=='vibration')return;
-   interactionFeedback.set(kind,!interactionFeedback.settings()[kind]);
+   if(kind==='digits')interactionFeedback.setDigits(!interactionFeedback.digitsEnabled());
+   else if(kind==='sound'||kind==='vibration')interactionFeedback.set(kind,!interactionFeedback.settings()[kind]);
+   else return;
    interactionFeedback.play(e);
    const card=document.querySelector('[data-feedback]');if(card)card.outerHTML=feedbackHtml();
    return;
@@ -3724,7 +3734,9 @@ document.body.addEventListener('click',async e=>{
   if(act==='feedback-test'&&productSpeech.settings().enabled)productSpeech.speak('川川香',e);
   // Local feedback never waits for audio or network, preserving the user
   // activation required by iPhone clipboard/share. It is not a saved signal.
-  interactionFeedback.play(e);
+  // Editors give feedback only for accepted input, never on an incoming sync
+  // or a rejected key. Every other action keeps normal device feedback.
+  if(act!=='key'&&act!=='amend-key')interactionFeedback.play(e);
   if(act==='feedback-test')return;
   if(act==='scope-backup'){if(!canCount()||!member)return;const k=b.dataset.key;if(!k.startsWith(KEY+':before-shared:'))return;const v=localStorage.getItem(k);if(!v)throw Error('副本不存在');const a=document.createElement('a'),u=URL.createObjectURL(new Blob([v],{type:'application/json'}));a.href=u;a.download='川川香-保留副本.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);return;}
   if(act==='scope-adjust'||act==='scope-new'){
@@ -3764,14 +3776,15 @@ document.body.addEventListener('click',async e=>{
    if(act==='amend-close'){amendmentCell=null;render();return;}
    if(act==='amend-key'){
     const input=app.querySelector('[data-amend-qty]'),key=b.dataset.key;
-    if(!input||input.dataset.amendQty!==amendmentCell)return;
+    if(!input||input.dataset.amendQty!==amendmentCell||(key==='del'&&!input.value))return;
     if(Entry.input.guardZero(key,'qty',input.value,amendReplace)){toast('已保留原数量。取消请点「本次不订」，输入小数请先点小数点。');return;}
     let raw=amendReplace?'':input.value;
     if(key==='del')raw=raw.slice(0,-1);
     else if(key==='.'){if(raw.includes('.'))return;raw=(raw||'0')+'.';}
     else if(/^\d$/.test(key)&&raw.length<16)raw+=key;else return;
     amendReplace=false;input.className="append-value";input.value=raw;
-    setAmendment(amendmentCell,raw,currentAmendment().changes[amendmentCell]?.unit??order.units[amendmentCell]);return;
+    setAmendment(amendmentCell,raw,currentAmendment().changes[amendmentCell]?.unit??order.units[amendmentCell]);
+    interactionFeedback.play(e,key);return;
    }
    if(act==='amend-zero'){if(id!==amendmentCell)return;setAmendment(id,'0',a.changes[id]?.unit??order.units[id]);amendReplace=true;render();return;}
    if(act==='amend-save'){await saveAmendments();return;}
@@ -3842,7 +3855,11 @@ document.body.addEventListener('click',async e=>{
   if(act==='clear-history'){if(await ask('清空搜索历史','确认清空','清空这部设备的搜索历史？热搜榜也会重新开始统计。',true)){searchActivity.clear();paintRows();}return;}
   if(act==='clear-find'){clearFind();return;}
   if(act==='cancel-find'){cancelFind();return;}
-  if(act==='key'){if(orderEditing()&&editId){typeOrderKey(b.dataset.key);return;}typeKey(b.dataset.key);return;}
+  if(act==='key'){
+   const key=b.dataset.key;
+   if(orderEditing()&&editId?typeOrderKey(key):typeKey(key))interactionFeedback.play(e,key);
+   return;
+  }
   if(act==='close'){closePad();return;}
   if(act==='mode'){
    clearKeySelection();
@@ -3936,6 +3953,11 @@ document.body.addEventListener('pointerdown',e=>{
  rowTap=null;
  if(releaseLocked||busy||e.isPrimary===false||e.button>0)return;
  skipActUntil=0;
+ // Returning from the background may leave a visible keypad with its audio
+ // context closed. Only unlock here. The accepted click chooses the sound.
+ if(e.target.closest('[data-act="key"]:enabled,[data-act="amend-key"]:enabled')){
+  interactionFeedback.prepareKeypad?.(e);
+ }
  if(e.target.closest('#find')){wantFind=true;rememberSearchOrigin();return;}
  wantFind=false;
  if(e.target.closest('[data-act="clear-find"]')){e.preventDefault();interactionFeedback.play(e);clearFind();skipAct();return;}
@@ -4313,7 +4335,7 @@ async function boot(){
    firstRead=null;retireDetail();orderOpenRequest++;wakeRead=null;wakeFailed=null;failedDetail=null;
    Entry.sheet.cancel();setup84=null;vaultRunning=false;vaultStatus='';
    traceRefresh=statsRefresh=null;document.querySelector('.ccx-trace')?.close();document.querySelector('#ccx-order-stats')?.close();
-   isolatedDraft=false;productSpeech.stop();if(peerBase)peerSavedBase=peerBase;amendment=null;amendmentCell=null;sessionEpoch++;baseline=null;archives=[];archiveAmounts=null;archiveNotice='';peerArchivePage=null;peerArchiveDetail=null;peerFlight=null;peerRestoreFlight=null;if(peerStop)peerStop();peerStop=null;peerApi=null;peerBase=null;peerLatest=null;peerConflict='';clearTimeout(orderTimer);orderAutoBlocked=false;orderBase=null;orderObserved='';cloudReady=false;cloudConflict=false;clearTimeout(cloudTimer);
+   isolatedDraft=false;productSpeech.stop();interactionFeedback.stopKeypad?.();if(peerBase)peerSavedBase=peerBase;amendment=null;amendmentCell=null;sessionEpoch++;baseline=null;archives=[];archiveAmounts=null;archiveNotice='';peerArchivePage=null;peerArchiveDetail=null;peerFlight=null;peerRestoreFlight=null;if(peerStop)peerStop();peerStop=null;peerApi=null;peerBase=null;peerLatest=null;peerConflict='';clearTimeout(orderTimer);orderAutoBlocked=false;orderBase=null;orderObserved='';cloudReady=false;cloudConflict=false;clearTimeout(cloudTimer);
    const authEpoch=sessionEpoch;
    latestRequest++;directoryRequest++;latestOrder=null;latestMessage='';directoryRecords=[];directoryCursor=null;directoryMore=false;directoryMessage='';
    selectLocalAccount(u?.uid);
