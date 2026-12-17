@@ -38,7 +38,7 @@ const adapters=`
   start:mock.write,save:mock.write,amend:mock.write,finalize:mock.write,reopen:mock.write};}
  window.ccxPhone={session(){},finalized:mock.write};
 `;
-const probe='\nmock.state=()=>({rev:order?.revision,screen,gate:wakeGate()});';
+const probe='\nmock.state=()=>({rev:order?.revision,screen,gate:wakeGate(),verifying:!!wakeRead,dispatch:dispatchBlock(),day:verifiedDay()});';
 const js=require('esbuild').buildSync({stdin:{contents:adapters+raw+probe,resolveDir:dir,sourcefile:'handoff-fixture.js'},
  bundle:true,format:'iife',write:false}).outputFiles[0].text;
 const html=require(path.join(root,'tests/fixture-entry.cjs'))(js);
@@ -145,7 +145,13 @@ async function exercise(browser,{opts,run}){
    if(tab==='order'){
     // Removing the overlay must never unlock yesterday's order after 03:00.
     const button=p.locator('[data-act=copy]').first();
-    await button.waitFor();assert.equal(await button.isEnabled(),!opts.yesterday);
+    await button.waitFor();
+    const final=await p.evaluate(()=>({...handoff.state(),copy:!document.querySelector('[data-act=copy]').disabled}));
+    assert.equal(final.day,'2026-12-17',JSON.stringify(final));
+    assert.equal(final.verifying,false,JSON.stringify(final));
+    assert.equal(final.gate,'',JSON.stringify(final));
+    assert.equal(!final.dispatch,!opts.yesterday,JSON.stringify(final));
+    assert.equal(final.copy,!opts.yesterday,JSON.stringify(final));
    }
   };
   const retry=async()=>{
@@ -203,18 +209,44 @@ test('disconnected first read recovers the live subscription',{hold:true,blank:t
  await p.context().setOffline(false);await wait('head');await reply('head');await wait();await reply();await done();
  await p.evaluate(()=>handoff.publishNext());await wait();await reply();await done(2);
 });
-for(const timeout of [false,true]){
- test('return during first head read, then '+(timeout?'timeout':'success'),{hold:true},
-  async({p,panel,wait,reply,shown,retry,done})=>{
+// A return while signing in queues one independent head verification. A
+// visible detail alone is not a signal that this second read has settled.
+for(const order of ['head first','detail first','immediate','timeout']){
+ test('return during first head read, then '+order,{hold:true},
+  async({p,panel,wait,reply,shown,retry,safe,done})=>{
    await wait('head');await shown('a',/核对/);
    await p.evaluate(()=>handoff.visible(false));await panel.waitFor({state:'detached'});
-   await p.evaluate(()=>handoff.visible(true));await p.clock.fastForward(500);
-   assert.equal(await panel.isVisible(),true,'The outstanding first read needs a visible status on return');
-   await p.evaluate(()=>handoff.hold=false);
-   if(timeout){await p.clock.fastForward(17000);await retry();}
-   else await reply('head');
-   await wait();await reply();await done();
-   if(timeout){await reply('head',true);await done();}
+   await p.evaluate(()=>handoff.visible(true));await shown('a',/核对/);
+   if(order==='timeout'){
+    await p.evaluate(()=>handoff.hold=false);
+    await p.clock.fastForward(17000);await retry();
+    await wait();await reply();await done();
+    await reply('head',true);await done();return;
+   }
+   if(order==='immediate'){
+    await p.clock.fastForward(500);
+    await p.evaluate(()=>handoff.hold=false);
+   }
+   await reply('head');await wait();
+   await p.waitForFunction(()=>handoff.requests.filter(r=>r.key==='head').length===2);
+   if(order==='immediate'){
+    await reply();
+   }else{
+    await wait('head');
+    if(order==='detail first'){
+     await reply();
+     await p.waitForFunction(()=>handoff.state().rev===1);
+     assert.ok(await p.evaluate(()=>handoff.state().gate));
+     await safe();await reply('head');
+    }else{
+     await reply('head');
+     await p.waitForFunction(()=>!handoff.state().verifying);
+     await safe();await reply();
+    }
+   }
+   await p.waitForFunction(()=>!handoff.state().verifying);
+   await done();
+   assert.deepEqual(await p.evaluate(()=>handoff.requests.map(r=>r.key).sort()),['head','head','order']);
   });
 }
 for(const fail of [false,true]){
