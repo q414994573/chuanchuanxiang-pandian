@@ -18,6 +18,7 @@ async function simulate(browser,width,height,mode,index=0){
  // events, storage, transitions, safe-area geometry and timers.
  await page.addInitScript(({mode,index})=>{
   localStorage.setItem('splash-test-order','unchanged');
+  if(mode==='sound')localStorage.setItem('ccx:marks5:sound:a','off');
   if(mode==='disabled')localStorage.setItem('ccx:marks5:enabled','off');
   if(mode==='no-repeat')localStorage.setItem('ccx:marks5:last','a');
   if(mode==='storage-failure')Object.defineProperty(window,'localStorage',{get(){throw Error('disabled');}});
@@ -74,8 +75,10 @@ async function simulate(browser,width,height,mode,index=0){
   else if(mode==='sound'){
    await page.locator('.sound').tap();
    assert.equal(await page.evaluate(()=>window.movie.muted),false);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('ccx:marks5:sound:a')),'on');
    assert.equal(await page.locator('.sound').getAttribute('aria-pressed'),'true');
    await page.locator('.sound').tap();assert.equal(await page.evaluate(()=>window.movie.muted),true);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('ccx:marks5:sound:a')),'off');
    await page.locator('.sound').tap();await page.touchscreen.tap(150,400);
    assert.equal(await page.evaluate(()=>window.movie.muted&&!window.movie.hasAttribute('src')),true);
   }else if(mode==='expiry')await active.waitFor({state:'detached',timeout:7000});

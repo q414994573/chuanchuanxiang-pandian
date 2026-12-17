@@ -642,6 +642,8 @@ dialog[open] > #ccx-return-state[data-wait=text].return-failed {top:auto;bottom:
 .choice-review strong{font-size:14px}
 .choice-review span,.textbar .choice-review span{font-size:15px;font-weight:700;color:#51270a}
 .pad:has(.choice-review) :is(.step,.undo,.endgo){display:none}
+[data-feedback] .opening-music summary{cursor:pointer;min-height:44px;font-weight:700;padding:11px 0}
+[data-feedback] .opening-music button{margin-top:8px}
 [data-feedback] .opening-choice{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between}
 .opening-choice span{display:inline-block;border-radius:1em;padding:.1em .8em;color:#fff;background:#716660}
 .opening-choice[aria-checked=true] span{background:var(--red)}

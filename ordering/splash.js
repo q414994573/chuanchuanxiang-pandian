@@ -1,6 +1,18 @@
 // Inline, before the app. Only isolated presentation preferences are read here.
 (() => {
  'use strict';
+ // The preference belongs to the artwork, independent of media rendition,
+ // release and account. A browser's temporary autoplay policy is never saved.
+ const audio=window.ccxOpeningAudio={
+  titles:{a:'一笔生香',b:'炉火初燃',c:'锦扇开屏',d:'鲜味入碗',e:'万点流金'},
+  enabled(id){
+   try{return localStorage.getItem('ccx:marks5:sound:'+id)!=='off';}catch{return true;}
+  },
+  set(id,on){
+   if(!Object.hasOwn(this.titles,id))return false;
+   try{localStorage.setItem('ccx:marks5:sound:'+id,on?'on':'off');return true;}catch{return false;}
+  }
+ };
  const welcome=document.getElementById('ccx-welcome');
  if(!welcome)return;
  const film=welcome.querySelector('video'),sound=welcome.querySelector('.sound'),skip=welcome.querySelector('.skip');
@@ -45,8 +57,9 @@
   for(const timer of [beginTimer,endTimer,exitTimer,stallTimer])clearTimeout(timer);
   if(theme)theme.content=original;
   welcome.remove();
+  film.muted=true;
   if(film.hasAttribute('src')){
-   film.muted=true;film.pause();film.removeAttribute('src');film.load();
+   film.pause();film.removeAttribute('src');film.load();
   }
   freeMovie();
   release();
@@ -86,6 +99,13 @@
   const choices=[...'abcde'].filter(id=>id!==last);
   const id=choices[Math.floor(Math.random()*choices.length)];
   welcome.dataset.film=id;
+  let requested=audio.enabled(id),saved=true;
+  const reflect=()=>{
+   const note=!saved?'本次有效':requested&&film.muted?'点按开声':'';
+   sound.setAttribute('aria-pressed',String(!film.muted));
+   sound.setAttribute('aria-label',(film.muted?'开启':'关闭')+'《'+audio.titles[id]+'》配乐'+(note?'，'+note:''));
+   sound.setAttribute('data-note',note);
+  };
   // The order bundle can finish loading after the film has already gone.
   window.ccxOpeningShown=true;
   if(theme)theme.content=getComputedStyle(welcome).getPropertyValue('--base').trim()||original;
@@ -129,14 +149,17 @@
    stop(e);
    if(finished||leaving||!playing)return;
    const version=++soundVersion;
-   film.muted=!film.muted;
-   const reflect=()=>{
-    sound.setAttribute('aria-pressed',String(!film.muted));
-    sound.setAttribute('aria-label',film.muted?'开启本次配乐':'关闭本次配乐');
-   };
+   requested=film.muted;
+   film.muted=!requested;
+   saved=audio.set(id,requested);
    reflect();
-   if(!film.muted){
-    const denied=()=>{if(!finished&&version===soundVersion){film.muted=true;reflect();}};
+   if(requested){
+    const denied=()=>{
+     if(finished||leaving||version!==soundVersion)return;
+     film.muted=true;reflect();
+     if(film.paused&&!film.ended)try{film.play()?.catch(()=>{});}catch{}
+    };
+    // Stay within the tap gesture, including on iPhone.
     try{film.play()?.catch(denied);}catch{denied();}
    }
   });
@@ -151,7 +174,7 @@
   endTimer=setTimeout(done,4800);
   // Save-data mode uses a short, static brand mark. Restore order state independently.
   if(navigator.connection?.saveData||navigator.onLine===false||!/^(maybe|probably)$/.test(film.canPlayType('video/mp4')))return fallback();
-  film.muted=true;film.playsInline=true;
+  film.defaultMuted=film.muted=!requested;film.playsInline=true;
   beginTimer=setTimeout(fallback,900);
   film.addEventListener('playing',()=>{
    clearTimeout(stallTimer);stallTimer=null;
@@ -159,7 +182,7 @@
    playing=true;
    clearTimeout(beginTimer);
    welcome.classList.add('playing');
-   sound.hidden=false;
+   reflect();sound.hidden=false;
    try{localStorage.setItem(seenKey,id);}catch{}
   });
   // One uninterrupted stall has one deadline, even on repeated waiting events.
@@ -193,7 +216,16 @@
    try{
     if(bytes)objectURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
     film.src=objectURL||'./intro/'+id+'.mp4';
-    film.play()?.catch(failed);
+    const rejected=error=>{
+     if(attempt!==current||finished||leaving||still||playing||retiring)return;
+     // A policy refusal is not a broken movie. Keep this source and the
+     // original start deadline. A tap on the speaker can enable audio.
+     if(error?.name!=='NotAllowedError')return failed();
+     if(film.muted)return fallback();
+     film.defaultMuted=film.muted=true;
+     try{film.play()?.catch(rejected);}catch(next){rejected(next);}
+    };
+    try{film.play()?.catch(rejected);}catch(error){rejected(error);}
    }catch{failed();}
   };
   film.addEventListener('error',()=>{

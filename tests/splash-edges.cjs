@@ -19,7 +19,7 @@ module.exports=async function measure(page,width,height,id){
  assert.ok(Math.abs(data.x-width/2)<1&&Math.abs(data.y-height/2)<1,'emblem centered');
  assert.ok(data.ratio>=.406&&data.ratio<=.61,'keep original emblem and fan in view');
  assert.ok(data.visible&&data.skip<=height-10&&data.sound<=height-5);
- assert.equal(data.modal,'true');assert.equal(data.title,false);assert.equal(data.inline,true);assert.equal(data.muted,true);
+ assert.equal(data.modal,'true');assert.equal(data.title,false);assert.equal(data.inline,true);assert.equal(data.muted,false);
  assert.equal(data.theme,data.base);assert.equal(data.src,'./intro/'+id+'.mp4');
  assert.equal(data.entry,['ink-in','ember-in','fan-in','broth-in','silk-in']['abcde'.indexOf(id)]);
  await page.evaluate(()=>{

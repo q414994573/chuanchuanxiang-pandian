@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="천천향 盘货">
 <meta name="referrer" content="no-referrer">
-<link rel="preload" as="script" href="../redesign-preview/preview.bundle.js?v=9c98bcd4060c3df9" integrity="sha256-nJi81AYMPfmaVJF+8OP4xQySKratUQQK1UhJyHH+ve0=">
+<link rel="preload" as="script" href="../redesign-preview/preview.bundle.js?v=14a9d73b75a839ea" integrity="sha256-FKnXO3WoOeqFBvLocZlZcx+W785qHrK1TIcI0hW9WHg=">
 <script id="ccx-config-request">
 window.ccxBootConfig=fetch('./firebase-config.json',{cache:'no-store'}).catch(()=>null);
 </script>
@@ -15,7 +15,7 @@ window.ccxBootConfig=fetch('./firebase-config.json',{cache:'no-store'}).catch(()
 <title>천천향 盘货</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-v67.png">
-<link rel="stylesheet" media="print" onload="this.media='all'" href="../redesign-preview/preview.css?v=b298fff88c983c4b">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="../redesign-preview/preview.css?v=f9032e32d1de9d69">
 <meta name="ccx-opening" content="marks5">
 <style>
 html:has(#ccx-welcome),body:has(>#ccx-welcome){background:#a8001c}
@@ -60,6 +60,7 @@ html:has(#ccx-welcome),body:has(>#ccx-welcome){background:#a8001c}
 #ccx-welcome .skip span{position:absolute;bottom:calc(23px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);letter-spacing:.12em;font-size:13px;opacity:.86}
 #ccx-welcome .sound{right:max(16px,env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));width:46px;height:46px;padding:11px;border-radius:50%}
 #ccx-welcome .sound::before{position:absolute;inset:4px;content:"";border-radius:50%;border:1px solid;opacity:.32}
+#ccx-welcome .sound[data-note]:not([data-note=""])::after{content:attr(data-note);position:absolute;right:0;bottom:100%;white-space:nowrap;font:600 13px/1.4 system-ui;padding:4px 9px;border-radius:12px;color:white;background:rgba(39,19,16,.76)}
 #ccx-welcome .sound svg{display:block;width:100%;height:100%}
 #ccx-welcome .sound[aria-pressed=true] .off,#ccx-welcome .sound[aria-pressed=false] .on{display:none}
 #ccx-welcome.leaving button{opacity:0;transition:opacity .16s}
@@ -95,9 +96,9 @@ body:has(#ccx-start-help) .tabs{display:none}
 </head>
 <body>
 <div id="ccx-welcome" role="dialog" aria-modal="true" aria-label="川川香开场">
- <div class="film-field" aria-hidden="true"><div class="film"><video muted playsinline webkit-playsinline disablepictureinpicture disableremoteplayback preload="none"></video></div></div>
+ <div class="film-field" aria-hidden="true"><div class="film"><video playsinline webkit-playsinline disablepictureinpicture disableremoteplayback preload="none"></video></div></div>
  <button type="button" class="skip" aria-label="跳过开场，进入订货网页"><span>轻点跳过</span></button>
- <button type="button" class="sound" aria-label="开启本次配乐" aria-pressed="false" hidden>
+ <button type="button" class="sound" aria-label="关闭本款配乐" aria-pressed="true" hidden>
   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round">
    <path d="M3 9h4l5-4v14l-5-4H3z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
   </svg>
@@ -107,6 +108,18 @@ body:has(#ccx-start-help) .tabs{display:none}
 // Inline, before the app. Only isolated presentation preferences are read here.
 (() => {
  'use strict';
+ // The preference belongs to the artwork, independent of media rendition,
+ // release and account. A browser's temporary autoplay policy is never saved.
+ const audio=window.ccxOpeningAudio={
+  titles:{a:'一笔生香',b:'炉火初燃',c:'锦扇开屏',d:'鲜味入碗',e:'万点流金'},
+  enabled(id){
+   try{return localStorage.getItem('ccx:marks5:sound:'+id)!=='off';}catch{return true;}
+  },
+  set(id,on){
+   if(!Object.hasOwn(this.titles,id))return false;
+   try{localStorage.setItem('ccx:marks5:sound:'+id,on?'on':'off');return true;}catch{return false;}
+  }
+ };
  const welcome=document.getElementById('ccx-welcome');
  if(!welcome)return;
  const film=welcome.querySelector('video'),sound=welcome.querySelector('.sound'),skip=welcome.querySelector('.skip');
@@ -151,8 +164,9 @@ body:has(#ccx-start-help) .tabs{display:none}
   for(const timer of [beginTimer,endTimer,exitTimer,stallTimer])clearTimeout(timer);
   if(theme)theme.content=original;
   welcome.remove();
+  film.muted=true;
   if(film.hasAttribute('src')){
-   film.muted=true;film.pause();film.removeAttribute('src');film.load();
+   film.pause();film.removeAttribute('src');film.load();
   }
   freeMovie();
   release();
@@ -192,6 +206,13 @@ body:has(#ccx-start-help) .tabs{display:none}
   const choices=[...'abcde'].filter(id=>id!==last);
   const id=choices[Math.floor(Math.random()*choices.length)];
   welcome.dataset.film=id;
+  let requested=audio.enabled(id),saved=true;
+  const reflect=()=>{
+   const note=!saved?'本次有效':requested&&film.muted?'点按开声':'';
+   sound.setAttribute('aria-pressed',String(!film.muted));
+   sound.setAttribute('aria-label',(film.muted?'开启':'关闭')+'《'+audio.titles[id]+'》配乐'+(note?'，'+note:''));
+   sound.setAttribute('data-note',note);
+  };
   // The order bundle can finish loading after the film has already gone.
   window.ccxOpeningShown=true;
   if(theme)theme.content=getComputedStyle(welcome).getPropertyValue('--base').trim()||original;
@@ -235,14 +256,17 @@ body:has(#ccx-start-help) .tabs{display:none}
    stop(e);
    if(finished||leaving||!playing)return;
    const version=++soundVersion;
-   film.muted=!film.muted;
-   const reflect=()=>{
-    sound.setAttribute('aria-pressed',String(!film.muted));
-    sound.setAttribute('aria-label',film.muted?'开启本次配乐':'关闭本次配乐');
-   };
+   requested=film.muted;
+   film.muted=!requested;
+   saved=audio.set(id,requested);
    reflect();
-   if(!film.muted){
-    const denied=()=>{if(!finished&&version===soundVersion){film.muted=true;reflect();}};
+   if(requested){
+    const denied=()=>{
+     if(finished||leaving||version!==soundVersion)return;
+     film.muted=true;reflect();
+     if(film.paused&&!film.ended)try{film.play()?.catch(()=>{});}catch{}
+    };
+    // Stay within the tap gesture, including on iPhone.
     try{film.play()?.catch(denied);}catch{denied();}
    }
   });
@@ -257,7 +281,7 @@ body:has(#ccx-start-help) .tabs{display:none}
   endTimer=setTimeout(done,4800);
   // Save-data mode uses a short, static brand mark. Restore order state independently.
   if(navigator.connection?.saveData||navigator.onLine===false||!/^(maybe|probably)$/.test(film.canPlayType('video/mp4')))return fallback();
-  film.muted=true;film.playsInline=true;
+  film.defaultMuted=film.muted=!requested;film.playsInline=true;
   beginTimer=setTimeout(fallback,900);
   film.addEventListener('playing',()=>{
    clearTimeout(stallTimer);stallTimer=null;
@@ -265,7 +289,7 @@ body:has(#ccx-start-help) .tabs{display:none}
    playing=true;
    clearTimeout(beginTimer);
    welcome.classList.add('playing');
-   sound.hidden=false;
+   reflect();sound.hidden=false;
    try{localStorage.setItem(seenKey,id);}catch{}
   });
   // One uninterrupted stall has one deadline, even on repeated waiting events.
@@ -299,7 +323,16 @@ body:has(#ccx-start-help) .tabs{display:none}
    try{
     if(bytes)objectURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
     film.src=objectURL||'./intro/'+id+'.mp4';
-    film.play()?.catch(failed);
+    const rejected=error=>{
+     if(attempt!==current||finished||leaving||still||playing||retiring)return;
+     // A policy refusal is not a broken movie. Keep this source and the
+     // original start deadline. A tap on the speaker can enable audio.
+     if(error?.name!=='NotAllowedError')return failed();
+     if(film.muted)return fallback();
+     film.defaultMuted=film.muted=true;
+     try{film.play()?.catch(rejected);}catch(next){rejected(next);}
+    };
+    try{film.play()?.catch(rejected);}catch(error){rejected(error);}
    }catch{failed();}
   };
   film.addEventListener('error',()=>{
@@ -366,7 +399,7 @@ body:has(#ccx-start-help) .tabs{display:none}
 
 <script defer src="../count-core.js?v=bb8ff85ed3ca2f75" integrity="sha256-u4/4XtPKL3UmDnT8oSu7mCkPIj0sFgNaN2wv46LmNjU="></script>
 <script defer src="./phone-push.js?v=20261216-clean1"></script>
-<script defer src="../redesign-preview/preview.bundle.js?v=9c98bcd4060c3df9" integrity="sha256-nJi81AYMPfmaVJF+8OP4xQySKratUQQK1UhJyHH+ve0="></script>
+<script defer src="../redesign-preview/preview.bundle.js?v=14a9d73b75a839ea" integrity="sha256-FKnXO3WoOeqFBvLocZlZcx+W785qHrK1TIcI0hW9WHg="></script>
 <script defer src="../redesign-preview/keyboard-fit.js?v=20261212-safe1"></script>
 </body>
 </html>

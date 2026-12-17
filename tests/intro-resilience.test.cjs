@@ -5,9 +5,10 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const scriptSource=fs.readFileSync(path.join(__dirname,'../ordering/splash.js'),'utf8'),script=new vm.Script(scriptSource);
 const films='abcde',key='ccx:marks5:last';
-function start(id,{previous='',skip='',brokenStore=false,hd}={}){
+function start(id,{previous='',skip='',brokenStore=false,hd,preferences={}}={}){
  let now=0,sequence=0,removed=0,ended=0;
  const timers=new Map(),requests=[],theme={content:'red'},store=new Map([[key,previous],['draft','keep']]);
+ for(const [film,value] of Object.entries(preferences))store.set('ccx:marks5:sound:'+film,value);
  function tick(ms){
   const end=now+ms;
   for(;;){
@@ -154,7 +155,7 @@ for(const id of films){
   });
  }
  for(const order of ['old','new','old-new','new-old','old-muted','throw','after-end'])probe('audio '+order,()=>{
-  const r=start(id);r.film.send('playing');
+  const r=start(id,{preferences:{[id]:'off'}});r.film.send('playing');
   const toggle=()=>r.sound.send('click');
   toggle();toggle();
   if(order==='throw')r.film.throwOnPlay=true;
@@ -247,4 +248,36 @@ for(const id of films){
    r.check();assert.equal(r.requests.length,mode==='notice'?0:1);assert.deepEqual(r.released,[]);
   });
  }
+}
+
+// The actual production controller, with exact policy denial and isolation.
+for(const id of films)for(const pref of [undefined,'on','off','unknown'])for(const policy of ['allowed','denied','denied-twice'])for(const brokenStore of [false,true]){
+ test('sound preference '+id+' '+pref+' '+policy+' '+brokenStore,()=>{
+  const preferences=Object.fromEntries([...films].filter(x=>x!==id).map(x=>[x,'off']));
+  if(pref!==undefined)preferences[id]=pref;
+  const r=start(id,{preferences,brokenStore}),soundKey='ccx:marks5:sound:'+id;
+  const initial=pref!=='off';
+  assert.equal(r.film.muted,!initial);
+  assert.equal(r.window.ccxOpeningAudio.enabled(id),initial);
+  if(initial&&policy!=='allowed'){
+   r.requests[0]({name:'NotAllowedError'});
+   assert.equal(r.film.muted,true);assert.equal(r.requests.length,2);
+   assert.equal(r.store.get(soundKey),pref);
+   if(policy==='denied-twice'){
+    r.requests[1]({name:'NotAllowedError'});r.tick(380);r.check();return;
+   }
+  }
+  r.film.send('playing');
+  assert.equal(r.sound['aria-pressed'],String(!r.film.muted));
+  for(let i=0;i<4;i++){
+   const on=r.film.muted;r.sound.send('click');
+   assert.equal(r.film.muted,!on);
+   assert.equal(r.sound['aria-pressed'],String(on));
+   assert.equal(r.store.get(soundKey),brokenStore?pref:on?'on':'off');
+   for(const x of films)if(x!==id)assert.equal(r.store.get('ccx:marks5:sound:'+x),'off');
+  }
+  assert.equal(r.window.ccxOpeningAudio.set('invalid',true),false);
+  assert.equal(r.store.has('ccx:marks5:sound:invalid'),false);
+  interrupts.escape(r);r.check();
+ });
 }

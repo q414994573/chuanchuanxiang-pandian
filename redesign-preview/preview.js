@@ -3137,10 +3137,19 @@ let phonePushUrl=null;
 function openingChoice(){
  try{return localStorage.getItem('ccx:marks5:enabled')!=='off';}catch{return true;}
 }
+function openingAudioHtml(){
+ const audio=window.ccxOpeningAudio;
+ if(!PRODUCTION||!audio)return '';
+ const rows=Object.entries(audio.titles).map(([id,title])=>{
+  const on=audio.enabled(id);
+  return `<button class="ghost opening-choice" type="button" role="switch" aria-checked="${on}" aria-label="${E(title)}配乐" data-act="intro-sound" data-film="${id}">${E(title)}<span aria-hidden="true">${on?'开':'关'}</span></button>`;
+ });
+ return `<details class="opening-music"><summary>开场配乐</summary><p class="muted">每款单独记住。若手机限制自动出声，轻点开场右下角的喇叭即可播放。</p>${rows.join('')}</details>`;
+}
 function feedbackHtml(){
  const supported=interactionFeedback.support(),settings=interactionFeedback.settings(),speech=productSpeech.settings();
  const toggle=(kind,label)=>`<button class="ghost" type="button" data-act="feedback-toggle" data-kind="${kind}" aria-pressed="${settings[kind]}" ${supported[kind]?'':'disabled'}>${label}：${supported[kind]?(settings[kind]?'开':'关'):'不支持'}</button>`;
- return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">仅对本机生效。播报时暂停按键音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p>${PRODUCTION?'<button class="ghost opening-choice" data-act="toggle-intro" type="button" role="switch" aria-checked="'+openingChoice()+'">随机开场动画<span>'+(openingChoice()?'开':'关')+'</span></button>':''}</div>`;
+ return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">仅对本机生效。播报时暂停按键音，数字照常输入。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">声音受手机音量和系统语音影响。播报仅用于确认商品，保存结果请看云端提示。</p>${PRODUCTION?'<button class="ghost opening-choice" data-act="toggle-intro" type="button" role="switch" aria-checked="'+openingChoice()+'">随机开场动画<span>'+(openingChoice()?'开':'关')+'</span></button>':''}${openingAudioHtml()}</div>`;
 }
 function restoreVersion(v){
  C.units.checkChange(order.units,v.units);order.quantities=C.clone(v.quantities);order.units=C.clone(v.units);orderDirty=true;morePane='';screen='order';render();toast('旧数量和订货单位已放回，还没保存');
@@ -3653,6 +3662,13 @@ document.body.addEventListener('click',async e=>{
  productSpeech.stopHold?.();
  if(actSkipped()&&(act==='open'||act==='edit'||act==='speak-product'||act==='hot-find'||act==='clear-find'||act==='cancel-find'))return;
  try{
+  if(act==='intro-sound'&&PRODUCTION){
+   const on=b.getAttribute('aria-checked')!=='true';
+   if(!window.ccxOpeningAudio?.set(b.dataset.film,on)){toast('暂时无法保存本机设置');return;}
+   b.setAttribute('aria-checked',String(on));
+   b.querySelector('span').textContent=on?'开':'关';
+   return;
+  }
   if(act==='toggle-intro'&&PRODUCTION){
    const enabled=!openingChoice();
    try{
