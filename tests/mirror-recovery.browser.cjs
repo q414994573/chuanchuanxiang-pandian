@@ -23,6 +23,7 @@ const mirror=http.createServer((req,res)=>{
  res.end(fs.readFileSync(path.join(out,req.url)));
 });
 const main=http.createServer((req,res)=>{
+ if(req.url==='/ordering/seed.html')return res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end('<!doctype html><title>Setup</title>');
  const file=new URL(req.url,'http://localhost').pathname.slice(1).replace(/\/$/,'/index.html');
  if(!files.has(file))return res.writeHead(404).end();
  res.setHeader('Cache-Control','no-store');
@@ -38,19 +39,32 @@ const main=http.createServer((req,res)=>{
  try{
   for(const server of [main,mirror]){server.listen(0,'127.0.0.1');await once(server,'listening');}
   browser=await pw[engine].launch({headless:true});
-  const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
-  await ctx.route('**/*',r=>[origin(main),origin(mirror)].includes(new URL(r.request().url()).origin)?r.continue():r.abort());
-  const p=await ctx.newPage(),url=origin(main)+'/ordering/';
-  await p.goto(url);
-  await p.evaluate(async()=>{await navigator.serviceWorker.ready;localStorage.setItem('fixture-draft','qty-2');});
-  await p.reload();
-  await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  // Neither a prior repair nor the last document's memory cache may satisfy
+  // a different outage. Install the real worker without loading the app yet.
   for(const [phase,missing] of [['down','none'],['down','index.html'],['empty','preview.bundle.js'],['wrong','firebase-config.json'],['down','all'],['corrupt','preview.bundle.js'],['both','index.html'],['cors','index.html'],['healthy','all']]){
+   mode='healthy';
+   const ctx=await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
+   await ctx.route('**/*',r=>[origin(main),origin(mirror)].includes(new URL(r.request().url()).origin)?r.continue():r.abort());
+   const p=await ctx.newPage(),url=origin(main)+'/ordering/';
+   await p.goto(url+'seed.html');
+   await p.evaluate(async()=>{
+    await navigator.serviceWorker.register('./phone-service.js');
+    await navigator.serviceWorker.ready;
+    localStorage.setItem('fixture-draft','qty-2');
+   });
+   await p.reload();
+   await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
    mode=phase;requests=[];
-   await p.evaluate(async({missing,version})=>{
+   const removed=await p.evaluate(async({missing,version})=>{
     const c=await caches.open('ccx-ordering-opening-'+version);
-    for(const key of await c.keys())if(missing==='all'||key.url.includes(missing))await c.delete(key);
+    const dropped=[];
+    for(const key of await c.keys())if(missing==='all'||key.url.includes(missing)){
+     if(!await c.delete(key)||await c.match(key))throw Error('Could not remove '+key.url);
+     dropped.push(key.url);
+    }
+    return dropped;
    },{missing,version:manifest.version});
+   assert.equal(removed.length,missing==='none'?0:missing==='all'?Object.keys(manifest.digests).length:1,phase+' '+missing);
    const dest=url+'?check=isolated';
    await p.goto(dest,{waitUntil:'commit'});
    const blocked=['corrupt','both','cors'].includes(mode);
@@ -61,12 +75,17 @@ const main=http.createServer((req,res)=>{
    }
    assert.equal(await p.evaluate(()=>localStorage.getItem('fixture-draft')),'qty-2');
    if(missing==='none'||phase==='healthy')assert.equal(requests.length,0);
-   else assert(requests.length>0);
+   else{
+    const target=missing==='all'?'index.html':missing;
+    const ref=Object.keys(manifest.digests).find(key=>key.includes(target));
+    assert(ref&&requests.some(r=>r.url==='/recovery/'+manifest.digests[ref]+'.bin'),phase+' did not request '+target+' from the mirror');
+   }
    for(const r of requests){
     assert.match(r.url,/^\/recovery\/[a-f0-9]{64}\.bin$/);
     assert.equal(r.method,'GET');assert(!r.auth&&!r.cookie&&!r.ref);
    }
    console.log(engine,phase,missing,requests.length,blocked?'safe stop':'usable');
+   await ctx.close();
   }
  }finally{
   await browser?.close();main.close();mirror.close();fs.rmSync(dir,{recursive:true,force:true});
