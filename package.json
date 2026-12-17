@@ -38,12 +38,12 @@
   },
   "homepage": "https://github.com/q414994573/chuanchuanxiang-pandian#readme",
   "dependencies": {
-    "firebase": "13.0.0"
+    "firebase": "13.5.0"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
     "esbuild": "0.28.2",
-    "firebase-tools": "15.35.0"
+    "firebase-tools": "15.39.0"
   },
   "private": true,
   "engines": {"node": ">=22.14.0"},
