@@ -640,7 +640,9 @@ async function visitLatestNotice(tag,active){
  // A real editor must not lose its input. Block stale delivery until a
  // successful foreground verification, even if the user dismisses the hint.
  if(noticeEditing()||exportOffline()){
-  wakeFailed={client,epoch};
+  // Deferring a notice to protect an editor or a pending submission is
+  // not a network failure. Keep export locked without a false error layer.
+  wakeFailed={client,epoch,deferred:!exportOffline()};
   updateSupplierNetworkNotes();
   return exportOffline()?'retry':'editing';
  }
@@ -1695,7 +1697,7 @@ function updateReturnPanel(){
   endReturnPanel();return;
  }
  const waiting=p.opening||wakeRead?.client===p.client;
- const problem=wakeFailed?.client===p.client||exportOffline();
+ const problem=wakeFailed?.client===p.client&&!wakeFailed.deferred||exportOffline();
  const detail=peerViewing&&currentDetail()&&
    (order?.id!==peerLatest.orderId||order?.mutationId!==peerLatest.mutationId||detailNeedsRetry());
  if(!waiting&&!detail&&!problem){endReturnPanel();return;}
@@ -1740,6 +1742,7 @@ function wakeGate(){
  if(shopLive()&&wakeNeeded&&!wakeRead&&wakeFailed?.client!==peerApi&&watchFailure?.client!==peerApi)return '正在核对门店当前共同单，请稍后操作。';
  if(cachedHead===peerApi)return '暂时只读到本机缓存，正在核对门店当前单。';
  if(wakeRead?.client===peerApi&&wakeRead.epoch===sessionEpoch)return '正在核对门店当前共同单，核对后即可复制或分享。';
+ if(wakeFailed?.client===peerApi&&wakeFailed.epoch===sessionEpoch&&wakeFailed.deferred&&!watchFailure)return '收到订单通知，请先核对最新订单再复制或分享。';
  if((wakeFailed?.client===peerApi&&wakeFailed.epoch===sessionEpoch)||(watchFailure?.client===peerApi&&watchFailure.epoch===sessionEpoch))return '未能核对当前共同单，请重试后再复制或分享。';
  return '';
 }

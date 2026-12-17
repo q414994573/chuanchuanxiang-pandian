@@ -205,3 +205,18 @@ test('replacing incomplete details with the same version also waits for the fres
  assert.equal(h.run('detailNeedsRetry()'),false);
  expectResult(s,'current');
 });
+
+for(const busySource of ['busy','keypad']){
+ test('protected notice keeps export locked without reporting a failed request / '+busySource,async()=>{
+  const {s,h}=await openShop();
+  h.run(busySource+'=true');
+  s.tap(notices.current);await settle();
+  expectResult(s,'editing');
+  assert.match(h.run('wakeGate()'),/通知/);
+  h.run(busySource+'=false;returnPanel={client:peerApi,epoch:sessionEpoch,ready:true};updateReturnPanel()');
+  assert.equal(h.run('returnPanel'),null);
+  assert.ok(h.run('wakeGate()'));
+  await s.view.onclick();await settle();
+  expectResult(s,'current');assert.equal(h.run('wakeGate()'),'');
+ });
+}
