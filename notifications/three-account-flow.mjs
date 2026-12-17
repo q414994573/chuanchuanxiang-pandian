@@ -121,7 +121,7 @@ try{
    else {
     const mutationId=crypto.randomUUID();
     // Exercise the bundled worker's catalogue through both immediate and scan paths.
-    const ids=actor==='fixturea'?['kr:3','kr:4','kr:67','kr:6']:['kr:3','kr:4','other:25','other:3'];
+    const ids=actor==='fixturea'?['kr:3','kr:4','kr:67','kr:7']:actor==='boss'?['kr:3','kr:67','other:25','other:3']:['kr:3','kr:4','other:25','other:3'];
     const changes=ids.map(id=>({
      id,base:{amount:0,unit:head.draft.items[id].unit},quantity:'1.05',unit:head.draft.items[id].unit
     }));
