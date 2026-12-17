@@ -181,8 +181,23 @@ function showHeadTime(r){
  });
 }
 const overnightGrace=3*3600000;
+// A short clock regression is not evidence of the date. Keep export locked,
+// but repaint when the monotonic tick catches up instead of waiting for the
+// next ordinary clock refresh. At most one timer per anchor is outstanding.
+let clockRepaint=null;
 function verifiedDay(shift=0){
- return ClockWindow.verifiedDay(clockAnchor,sessionEpoch,clockTick(),Date.now(),shift);
+ const anchor=clockAnchor,tick=clockTick();
+ const delay=ClockWindow.recoveryDelay(anchor,sessionEpoch,tick);
+ if(delay&&clockRepaint?.anchor!==anchor){
+  if(clockRepaint)clearTimeout(clockRepaint.timer);
+  const retry=clockRepaint={anchor};
+  retry.timer=setTimeout(()=>{
+   if(clockRepaint!==retry)return;
+   clockRepaint=null;
+   if(clockAnchor===anchor&&anchor.epoch===sessionEpoch&&shopLive())updateSupplierNetworkNotes();
+  },delay);
+ }
+ return ClockWindow.verifiedDay(anchor,sessionEpoch,tick,Date.now(),shift);
 }
 function eligibleShopDate(date,day=verifiedDay()){
  return !!day&&(date===day||date===verifiedDay(overnightGrace));

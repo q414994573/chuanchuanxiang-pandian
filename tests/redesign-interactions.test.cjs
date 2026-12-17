@@ -1026,3 +1026,13 @@ test('More keeps lookup, count shortcuts, settings and maintenance separate acro
  }
  assert.doesNotMatch(h.run("user=null;member=null;moreHtml()"),/count-shortcuts|scope-adjust|trace-open|ccx-health/);
 });
+
+test('short negative clock age blocks export and schedules exactly one verified repaint',()=>{
+ const h=harness(true);let tick=976,callback,scheduled=0,repainted=0;
+ h.ctx.performance={now:()=>tick};
+ h.ctx.setTimeout=(fn,delay)=>{assert.equal(delay,25);scheduled++;callback=fn;return 1;};
+ h.ctx.repaint=()=>{repainted++;};
+ h.run("peerEnabled=true;shopEpoch=sessionEpoch;clockAnchor={epoch:sessionEpoch,ms:Date.parse('2026-12-17T08:45:00+09:00'),tick:1000,slack:0};updateSupplierNetworkNotes=()=>repaint()");
+ assert.equal(h.run('verifiedDay()'),'');assert.equal(h.run('verifiedDay()'),'');assert.equal(scheduled,1);
+ tick=1001;callback();assert.equal(repainted,1);assert.equal(h.run('verifiedDay()'),'2026-12-17');
+});
