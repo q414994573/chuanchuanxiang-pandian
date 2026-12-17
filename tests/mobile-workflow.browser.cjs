@@ -20,6 +20,7 @@ const modules={C:'cloud/core.cjs',A:'cloud/account.cjs',S:'redesign-preview/sear
 if(fs.existsSync(path.join(sourceDir,'redesign-preview/interaction-feedback.cjs')))modules.Feedback='redesign-preview/interaction-feedback.cjs';
 modules.Speech='redesign-preview/product-speech.cjs';
 modules.StockRepair='redesign-preview/stock-unit-corrections.cjs';
+modules.ClockWindow='redesign-preview/clock-window.cjs';
 const raw=fs.readFileSync(path.join(sourceDir,'redesign-preview/preview.js'),'utf8');
 const core=`window.CountCore=require(${JSON.stringify(path.join(sourceDir,'count-core.js'))});\n`;
 const imports=Object.entries(modules).map(([name,file])=>`const ${name}=require(${JSON.stringify(path.join(sourceDir,file))});`).join('\n');
