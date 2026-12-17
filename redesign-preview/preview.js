@@ -5,6 +5,7 @@ import {store} from '../cloud/store.js';
 import C from '../cloud/core.cjs';
 import A from '../cloud/account.cjs';
 import S from './search.cjs';
+import warmIntro from './intro-idle.cjs';
 import Flow from './count-flow.cjs';
 import Backup from './draft-backup.cjs';
 import Recovery from './recovery.cjs';
@@ -3951,6 +3952,13 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('pagehide',()=>{wakeNeeded=true;productSpeech.stop();interactionFeedback.stop();orderEdited();flushOrder();flushCloud();});
 window.addEventListener('pageshow',e=>{if(e.persisted){focusAway=false;wakeNeeded=true;recheckOnReturn();}});
 if(PRODUCTION){
+ // Wait for login restoration and the current shop order. A failed save or
+ // an unsent amendment remains higher priority even between retry attempts.
+ if(window.ccxIntroHD)warmIntro(window.ccxIntroHD,()=>sessionEpoch>0&&!releaseLocked&&!sample&&
+  (!user||member&&(!peerEnabled||peerLatest))&&!busy&&!firstRead&&!wakeFailed&&!cloudConflict&&
+  !(peerBase&&cloudPending)&&!amendmentCell&&!amendLocked()&&!orderLocalFailed&&
+  !wakeRead&&!noticeDetailFlight&&!cloudReading&&!cloudWriting&&!peerFlight&&!peerRestoreFlight&&
+  !orderFlight&&!orderStageWriting&&!keypad&&!textMode&&!editId&&!orderDirty&&!localSaveFailed);
  window.addEventListener('blur',()=>{focusAway=true;noticeCleanupSignal('stop');});
  window.addEventListener('focus',foregroundFocus);
  window.addEventListener('pagehide',endReturnPanel);

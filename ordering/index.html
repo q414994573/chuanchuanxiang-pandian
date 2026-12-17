@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="천천향 盘货">
 <meta name="referrer" content="no-referrer">
-<link rel="preload" as="script" href="../redesign-preview/preview.bundle.js?v=955916e8ce9dcb42" integrity="sha256-lVkW6M6dy0JyhS/1zbmmafywqauAJp5uNNHxb7CCLLk=">
+<link rel="preload" as="script" href="../redesign-preview/preview.bundle.js?v=9c98bcd4060c3df9" integrity="sha256-nJi81AYMPfmaVJF+8OP4xQySKratUQQK1UhJyHH+ve0=">
 <script id="ccx-config-request">
 window.ccxBootConfig=fetch('./firebase-config.json',{cache:'no-store'}).catch(()=>null);
 </script>
@@ -110,6 +110,27 @@ body:has(#ccx-start-help) .tabs{display:none}
  const welcome=document.getElementById('ccx-welcome');
  if(!welcome)return;
  const film=welcome.querySelector('video'),sound=welcome.querySelector('.sound'),skip=welcome.querySelector('.skip');
+ // HD uses the existing optional movie cache. Never point the decoder at
+ // a remote HD URL. A hint is not evidence that the browser kept the file.
+ const hdManifest={"a":{"sha":"c38c5902180cee028792187426bdc182e24619566ae655177014ea08c8056974","size":1156508},"b":{"sha":"032c2e39f2541e888122460ea06b6e8234d24a64638e8c1210b44d62e7128f2b","size":723587},"c":{"sha":"a6e110ec2cfc35fa5b579b75f601c2a80961ccb620a7058438ac46441a612346","size":1886354},"d":{"sha":"807d4af259441a44e44bd15e163cc5351925dc22b440210c7b44996f969f737c","size":878251},"e":{"sha":"2c00fc8b76e5ada9812ed39e66335afc2ebbca09a66b6d5c6f9143c378f02c3b","size":1920114}};
+ const hd={
+  manifest:hdManifest,cache:'ccx-intro-media-v1',
+  path:id=>'./intro/hd/'+id+'.mp4',key:id=>'ccx:marks5:hd:'+id,
+  async verify(id,r){
+   const {size,sha}=hdManifest[id];
+   if(!r||r.status!==200||r.redirected||!/^video\/mp4(?:\s*;|$)/i.test(r.headers.get('content-type')||'')||
+      Number(r.headers.get('content-length'))>size)return;
+   const bytes=await r.arrayBuffer();
+   if(bytes.byteLength!==size)return;
+   const digest=await crypto.subtle.digest('SHA-256',bytes);
+   if(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===sha)return bytes;
+  }
+ };
+ let objectURL='',readTimer;
+ function freeMovie(){
+  clearTimeout(readTimer);
+  if(objectURL){URL.revokeObjectURL(objectURL);objectURL='';}
+ }
  const theme=document.querySelector('meta[name=theme-color]'),original=theme?.content;
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
  let finished=false,leaving=false,playing=false,still=false,beginTimer,endTimer,exitTimer,stallTimer;
@@ -133,6 +154,7 @@ body:has(#ccx-start-help) .tabs{display:none}
   if(film.hasAttribute('src')){
    film.muted=true;film.pause();film.removeAttribute('src');film.load();
   }
+  freeMovie();
   release();
   window.dispatchEvent(new Event('ccx-opening-done'));
  };
@@ -152,12 +174,15 @@ body:has(#ccx-start-help) .tabs{display:none}
   film.muted=true;film.pause();
   // A late or undecodable clip must not delay login or restart after dismissal.
   if(film.hasAttribute('src')){film.removeAttribute('src');film.load();}
+  freeMovie();
   exitTimer=setTimeout(done,380);
  };
  try{
   const nav=performance.getEntriesByType('navigation')[0];
-  if(document.hidden||motion.matches||new URL(location.href).searchParams.has('notice')||
-    /\/rescue\.html$/.test(location.pathname)||nav?.type==='back_forward'||nav?.type==='reload')return done();
+  // Capture notice entry before navigation removes its query parameter.
+  if(new URL(location.href).searchParams.has('notice')||/\/rescue\.html$/.test(location.pathname))return done();
+  window.ccxIntroHD=hd;
+  if(document.hidden||motion.matches||nav?.type==='back_forward'||nav?.type==='reload')return done();
   const seenKey='ccx:marks5:last';
   let last='';
   try{
@@ -253,9 +278,50 @@ body:has(#ccx-start-help) .tabs{display:none}
    if(playing&&film.currentTime>=3.2)leave();
   });
   film.addEventListener('ended',leave,{once:true});
-  film.addEventListener('error',()=>playing?done():fallback(),{once:true});
-  film.src='./intro/'+id+'.mp4';
-  film.play()?.catch(fallback);
+  // One source per attempt. Neither a slow cache hit nor an obsolete play()
+  // rejection may replace an already started clip or revive a dismissed one.
+  let attempt=0,retiring=false;
+  // WebKit may deliver both error and play() rejection for the same source.
+  // Finish dispatching both before trying the lightweight clip exactly once.
+  const retry=()=>{
+   if(retiring||finished||still||leaving)return;
+   retiring=true;freeMovie();
+   readTimer=setTimeout(()=>{retiring=false;play();},0);
+  };
+  const play=bytes=>{
+   if(finished||still||leaving||playing)return;
+   const current=++attempt;
+   const failed=()=>{
+    if(attempt!==current||finished||leaving||still||playing)return;
+    if(bytes)retry();
+    else fallback();
+   };
+   try{
+    if(bytes)objectURL=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+    film.src=objectURL||'./intro/'+id+'.mp4';
+    film.play()?.catch(failed);
+   }catch{failed();}
+  };
+  film.addEventListener('error',()=>{
+   if(playing)return done();
+   if(retiring)return;
+   if(!objectURL)return fallback();
+   retry();
+  });
+  let ready=false;
+  try{ready=localStorage.getItem(hd.key(id))===hdManifest[id].sha&&!!window.caches&&!!URL.createObjectURL;}catch{}
+  if(!ready)return play();
+  readTimer=setTimeout(()=>play(),250);
+  Promise.resolve().then(async()=>{
+   return hd.verify(id,await caches.match(hd.path(id),{cacheName:hd.cache}));
+  }).catch(()=>{}).then(bytes=>{
+   // A listed but unreadable cache entry must not keep its ready hint.
+   if(!bytes)try{
+    if(localStorage.getItem(hd.key(id))===hdManifest[id].sha)localStorage.removeItem(hd.key(id));
+   }catch{}
+   clearTimeout(readTimer);
+   if(!attempt)play(bytes);
+  });
  }catch{done();}
 })();
 </script>
@@ -300,7 +366,7 @@ body:has(#ccx-start-help) .tabs{display:none}
 
 <script defer src="../count-core.js?v=bb8ff85ed3ca2f75" integrity="sha256-u4/4XtPKL3UmDnT8oSu7mCkPIj0sFgNaN2wv46LmNjU="></script>
 <script defer src="./phone-push.js?v=20261216-clean1"></script>
-<script defer src="../redesign-preview/preview.bundle.js?v=955916e8ce9dcb42" integrity="sha256-lVkW6M6dy0JyhS/1zbmmafywqauAJp5uNNHxb7CCLLk="></script>
+<script defer src="../redesign-preview/preview.bundle.js?v=9c98bcd4060c3df9" integrity="sha256-nJi81AYMPfmaVJF+8OP4xQySKratUQQK1UhJyHH+ve0="></script>
 <script defer src="../redesign-preview/keyboard-fit.js?v=20261212-safe1"></script>
 </body>
 </html>

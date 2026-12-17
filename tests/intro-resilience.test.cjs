@@ -3,9 +3,9 @@
 // Browser fixtures separately cover real pointer synthesis, styles and decoding.
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-const script=new vm.Script(fs.readFileSync(path.join(__dirname,'../ordering/splash.js'),'utf8'));
+const scriptSource=fs.readFileSync(path.join(__dirname,'../ordering/splash.js'),'utf8'),script=new vm.Script(scriptSource);
 const films='abcde',key='ccx:marks5:last';
-function start(id,{previous='',skip='',brokenStore=false}={}){
+function start(id,{previous='',skip='',brokenStore=false,hd}={}){
  let now=0,sequence=0,removed=0,ended=0;
  const timers=new Map(),requests=[],theme={content:'red'},store=new Map([[key,previous],['draft','keep']]);
  function tick(ms){
@@ -50,15 +50,24 @@ function start(id,{previous='',skip='',brokenStore=false}={}){
  const document={...target(),getElementById:()=>welcome,querySelector:()=>theme,hidden:skip==='hidden'};
  const choices=films.replace(previous,'');
  if(skip==='off')store.set('ccx:marks5:enabled','off');
+ const released=[];
+ const api=class extends URL{
+  static createObjectURL(){return 'blob:'+id;}
+  static revokeObjectURL(value){released.push(value);}
+ };
+ if(hd){
+  const row=JSON.parse(scriptSource.match(/^ const hdManifest=(.*);$/m)[1])[id];
+  store.set('ccx:marks5:hd:'+id,row.sha);window.caches={match:hd};
+ }
  script.runInNewContext({
-  document,window,URL,Event,AbortController,matchMedia:()=>motion,getComputedStyle:()=>({getPropertyValue:()=>'paper'}),
+  document,window,URL:api,crypto,Blob,caches:window.caches,Event,AbortController,matchMedia:()=>motion,getComputedStyle:()=>({getPropertyValue:()=>'paper'}),
   location:new URL('https://ccx.invalid/ordering/'+(skip==='notice'?'?notice=fixture':skip==='rescue'?'rescue.html':'')),
   performance:{getEntriesByType:()=>[{type:skip}]},navigator:{onLine:true},
-  localStorage:{getItem:k=>store.get(k),setItem(k,v){if(brokenStore)throw Error('quota');store.set(k,v);}},
+  localStorage:{getItem:k=>store.get(k),removeItem:k=>store.delete(k),setItem(k,v){if(brokenStore)throw Error('quota');store.set(k,v);}},
   Math:{...Object.fromEntries(['hypot','floor'].map(k=>[k,Math[k]])),random:()=>(choices.indexOf(id)+.5)/choices.length},
   setTimeout(fn,ms){timers.set(++sequence,{at:now+ms,fn});return sequence;},clearTimeout:k=>timers.delete(k)
  });
- if(!skip){
+ if(!skip&&!hd){
   assert.equal(film.src,'./intro/'+id+'.mp4');
   assert.equal(window.ccxOpeningShown,true);assert.equal(theme.content,'paper');
  }
@@ -77,7 +86,7 @@ function start(id,{previous='',skip='',brokenStore=false}={}){
   assert.equal(down,up);assert.equal(up,click);
   return click;
  }
- return {document,window,film,sound,button,motion,store,requests,welcome,tick,check,tap,ended:()=>ended};
+ return {document,window,film,released,sound,button,motion,store,requests,welcome,tick,check,tap,ended:()=>ended};
 }
 for(const skip of ['off','reduce','hidden','reload','back_forward','rescue','notice']){
  test('intro bypass without handoff '+skip,()=>{
@@ -174,4 +183,68 @@ for(const id of films){
   const r=start(id,{brokenStore:true});r.film.send('playing');r.tick(4799);
   assert.equal(r.ended(),0);r.tick(1);r.check();assert.equal(r.store.get(key),'');
  });
+}
+
+// Real bytes and digest. Simulate the two independent decoder failure signals,
+// pending local storage, and the exact timing of a handoff during a retry.
+const settle=()=>new Promise(setImmediate);
+for(const id of films){
+ const bytes=fs.readFileSync(path.join(__dirname,'../ordering/intro/hd/'+id+'.mp4'));
+ const response=()=>new Response(bytes,{headers:{'Content-Type':'video/mp4'}});
+ const light='./intro/'+id+'.mp4',blob='blob:'+id;
+ for(const mode of ['finish','error','reject','both','reversed','notice','skip','timeout','late-reject','both-fail']){
+  test('HD '+id+' decoder '+mode,async()=>{
+   const r=start(id,{hd:response});
+   const end=Date.now()+5000;
+   while(!r.film.src&&Date.now()<end)await new Promise(ok=>setTimeout(ok,2));
+   assert.equal(r.film.src,blob);
+   if(mode==='finish'){
+    r.film.send('playing');r.film.send('ended');r.tick(490);
+   }else if(mode==='timeout'){
+    r.tick(900);r.tick(380);
+   }else{
+    if(mode==='reject'||mode==='reversed')r.requests[0]();
+    if(mode!=='reject')r.film.send('error');
+    if(mode==='both')r.requests[0]();
+    if(mode==='notice')interrupts.notification(r);
+    if(mode==='skip')r.tap('touch');
+    r.tick(0);
+    if(!['notice','skip'].includes(mode)){
+     assert.equal(r.film.src,light);assert.equal(r.requests.length,2);
+     if(mode==='late-reject')r.requests[0]();
+     if(mode==='both-fail'){r.requests[1]();r.tick(380);}
+     else{r.film.send('playing');interrupts.escape(r);}
+    }
+   }
+   r.check();assert.deepEqual(r.released,[blob]);
+  });
+ }
+ for(const mode of ['missing','rejected','read-failure','wrong-size','html','partial','redirect','notice','late','late-error']){
+  test('HD '+id+' optional local read '+mode,async()=>{
+   let resolve;
+   const pending=new Promise(ok=>{resolve=ok;});
+   const r=start(id,{hd:async()=>{
+    if(mode==='rejected')throw Error('storage');
+    if(mode==='missing')return;
+    if(mode==='partial')return new Response(bytes,{status:206,headers:{'Content-Type':'video/mp4'}});
+    if(mode==='html')return new Response(bytes,{headers:{'Content-Type':'text/html'}});
+    if(mode==='wrong-size')return new Response('x',{headers:{'Content-Type':'video/mp4'}});
+    if(mode==='redirect')return {redirected:true,status:200};
+    if(mode==='read-failure')return {status:200,headers:new Headers({'Content-Type':'video/mp4'}),arrayBuffer(){throw Error('lost');}};
+    return pending;
+   }});
+   await settle();
+   if(['notice','late','late-error'].includes(mode)){
+    r.tick(249);assert.equal(r.requests.length,0);
+    if(mode==='notice')interrupts.notification(r);
+    r.tick(1);
+    if(mode!=='notice')assert.equal(r.film.src,light);
+    if(mode==='late-error')r.requests[0]();
+    resolve(null);await settle();
+    if(mode==='late-error')r.tick(380);
+   }else assert.equal(r.store.has('ccx:marks5:hd:'+id),false);
+   if(!r.ended()){assert.equal(r.film.src,light);r.film.send('playing');interrupts.escape(r);}
+   r.check();assert.equal(r.requests.length,mode==='notice'?0:1);assert.deepEqual(r.released,[]);
+  });
+ }
 }

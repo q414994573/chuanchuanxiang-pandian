@@ -4,17 +4,23 @@ const entry='ordering/index.html';
 let html=fs.readFileSync(entry,'utf8');
 // The startup controller is available before any external dependency. The
 // optional movies never enter the critical shell or its recovery inventory.
-const opening=fs.readFileSync('ordering/splash.js','utf8').trim();
-const slot=/<script id="ccx-opening">[\s\S]*?<\/script>/g;
-if(!opening||/<\/script|<!--/i.test(opening)||html.match(slot)?.length!==1)throw Error('Review inline opening controller');
-html=html.replace(slot,()=>'<script id="ccx-opening">\n'+opening+'\n</script>');
-const videos=Object.fromEntries(require('./intro-files.cjs').map(file=>{
- const bytes=fs.readFileSync(file);
- if(bytes.length>360*1024||bytes.toString('ascii',4,8)!=='ftyp'||bytes.indexOf('moov')<0||
+const videos={},hd={};
+for(const file of require('./intro-files.cjs')){
+ const bytes=fs.readFileSync(file),master=file.includes('/hd/');
+ // Repeated WebKit blob playback can reject files at the 2 MiB boundary.
+ if(bytes.length>(master?2*1024*1024-1:360*1024)||bytes.toString('ascii',4,8)!=='ftyp'||bytes.indexOf('moov')<0||
   bytes.indexOf('moov')>=bytes.indexOf('mdat'))throw Error('Check fast-start opening movie '+file);
- return [file.replace('ordering/','./'),{sha:hash(bytes),size:bytes.length}];
-}));
-if(new Set(Object.values(videos).map(v=>v.sha)).size!==5)throw Error('Missing distinct opening movies');
+ const row={sha:hash(bytes),size:bytes.length};
+ if(master)hd[file.at(-5)]=row;
+ else videos[file.replace('ordering/','./')]=row;
+}
+if(new Set([...Object.values(videos),...Object.values(hd)].map(v=>v.sha)).size!==10)throw Error('Missing distinct opening movies');
+const source='ordering/splash.js',opening=fs.readFileSync(source,'utf8').trim()
+ .replace(/^ const hdManifest=.*$/m,' const hdManifest='+JSON.stringify(hd)+';');
+const slot=/<script id="ccx-opening">[\s\S]*?<\/script>/g;
+if(!opening.includes(' const hdManifest='+JSON.stringify(hd))||/<\/script|<!--/i.test(opening)||html.match(slot)?.length!==1)throw Error('Review inline opening controller');
+fs.writeFileSync(source,opening+'\n');
+html=html.replace(slot,()=>'<script id="ccx-opening">\n'+opening+'\n</script>');
 for(const file of ['../count-core.js','../redesign-preview/preview.bundle.js']){
  const data=fs.readFileSync('ordering/'+file);
  if(!data.length)throw Error('Empty script '+file);

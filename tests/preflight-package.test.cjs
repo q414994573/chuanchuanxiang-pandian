@@ -46,8 +46,10 @@ test('offline shell matches staged bytes and is scoped to the deployment subdire
   assert(!cached.has(p),p);assert.deepEqual([...read(p).subarray(0,3)],[255,216,255]);
  }
 });
-test('only the five agreed opening videos are public, optional, identical and checked on both sites',async()=>{
+test('only the five agreed openings in both resolutions are public, optional, identical and checked on both sites',async()=>{
  const videos=[...'abcde'].map(id=>'ordering/intro/'+id+'.mp4');
+ const masters=videos.map(p=>p.replace('/intro/','/intro/hd/'));
+ const hd=JSON.parse(read('ordering/index.html').toString().match(/^ const hdManifest=(.*);$/m)[1]);
  const {check}=require('../scripts/check-site-assets.cjs');
  const {check:probe,expectations}=require('../ops/check-sites.cjs');
  const out=path.join(temp,'movie-standby');require('../ops/standby.cjs')(out);
@@ -56,16 +58,23 @@ test('only the five agreed opening videos are public, optional, identical and ch
  assert.deepEqual(Object.keys(movies),videos.map(p=>p.replace('ordering/','./')));
  assert.equal(new Set(Object.values(movies).map(v=>v.sha)).size,5);
  assert.doesNotMatch(JSON.stringify(shell),/intro\/|\.mp4/);
- assert.deepEqual(files.filter(p=>p.endsWith('.mp4')),videos);
+ assert.deepEqual(files.filter(p=>p.endsWith('.mp4')),[...videos,...masters]);
  assert.throws(()=>check(files.concat('ordering/intro/f.mp4')),/Unknown opening asset/);
- assert.equal(rows.length,10);
- for(const p of videos){
+ assert.equal(rows.length,20);
+ for(const p of [...videos,...masters]){
   assert.throws(()=>check(files.filter(f=>f!==p)),/unpublished resource/);
   const bytes=read(p),hash=sha(bytes);
   assert.equal(bytes.toString('ascii',4,8),'ftyp');
   assert(bytes.indexOf('moov')>0&&bytes.indexOf('moov')<bytes.indexOf('mdat'));
-  assert(bytes.length<=360*1024);
-  assert.deepEqual(movies[p.replace('ordering/','./')],{sha:hash,size:bytes.length});
+  if(masters.includes(p)){
+   assert(bytes.length<2*1024*1024);
+   assert.deepEqual(hd[p.at(-5)],{sha:hash,size:bytes.length});
+   const avc=bytes.indexOf('avc1',bytes.indexOf('stsd'));
+   assert(avc>0);assert.equal(bytes.readUInt16BE(avc+28),1080);assert.equal(bytes.readUInt16BE(avc+30),2640);
+  }else{
+   assert(bytes.length<=360*1024);
+   assert.deepEqual(movies[p.replace('ordering/','./')],{sha:hash,size:bytes.length});
+  }
   assert.equal(sha(readFileSync(path.join(out,p))),hash);
   const pair=rows.filter(r=>r.url.endsWith('/'+p));
   assert.equal(new Set(pair.map(r=>new URL(r.url).origin)).size,2);

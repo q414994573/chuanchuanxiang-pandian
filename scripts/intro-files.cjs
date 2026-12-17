@@ -1,3 +1,3 @@
 'use strict';
-// Source files or experiments under ordering/intro must never be published.
-module.exports=Object.freeze([...'abcde'].map(id=>'ordering/intro/'+id+'.mp4'));
+// Five fast first-use clips and their five optional HD masters. Nothing else.
+module.exports=Object.freeze(['','hd/'].flatMap(dir=>[...'abcde'].map(id=>'ordering/intro/'+dir+id+'.mp4')));
