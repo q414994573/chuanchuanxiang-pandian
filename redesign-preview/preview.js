@@ -7,6 +7,7 @@ import A from '../cloud/account.cjs';
 import S from './search.cjs';
 import warmIntro from './intro-idle.cjs';
 import Flow from './count-flow.cjs';
+import ClockWindow from './clock-window.cjs';
 import Backup from './draft-backup.cjs';
 import Recovery from './recovery.cjs';
 import Entry from './entry-mode.cjs';
@@ -181,10 +182,7 @@ function showHeadTime(r){
 }
 const overnightGrace=3*3600000;
 function verifiedDay(shift=0){
- if(!clockAnchor||clockAnchor.epoch!==sessionEpoch)return '';
- const age=clockTick()-clockAnchor.tick;if(age<0||age>21600000)return '';
- const low=clockAnchor.ms+age-shift,high=low+clockAnchor.slack;
- return koreaDay(low)===koreaDay(high)?koreaDay(low):'';
+ return ClockWindow.verifiedDay(clockAnchor,sessionEpoch,clockTick(),Date.now(),shift);
 }
 function eligibleShopDate(date,day=verifiedDay()){
  return !!day&&(date===day||date===verifiedDay(overnightGrace));
