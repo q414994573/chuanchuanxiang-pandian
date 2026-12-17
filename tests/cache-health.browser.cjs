@@ -18,7 +18,8 @@ const assets=new Map(Object.keys(manifest.digests).map(p=>{
  const u=new URL(p,'http://localhost/ordering/index.html');
  return [u.pathname+u.search,path.join(root,u.pathname)];
 }));
-let movieRequests=0,offline=false;
+let movieRequests=0,offline=false,bundleRequests=0;
+const bundle=[...assets.keys()].find(u=>u.includes('/preview.bundle.js?'));
 const movie=fs.readFileSync(path.join(root,'ordering/intro/a.mp4'));
 const server=http.createServer((req,res)=>{
  if(req.url.startsWith('/ordering/intro/')){
@@ -29,6 +30,11 @@ const server=http.createServer((req,res)=>{
  }
  if(req.url==='/ordering/check.html'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(fixture);}
  if(req.url==='/ordering/phone-service.js'){res.setHeader('Content-Type','application/javascript');return res.end(worker);}
+ if(req.url===bundle){
+  bundleRequests++;
+  res.setHeader('Cache-Control','no-store');
+  if(offline)return res.writeHead(503).end();
+ }
  if(assets.has(req.url))return res.end(fs.readFileSync(assets.get(req.url)));
  res.writeHead(404);res.end();
 });
@@ -72,6 +78,27 @@ const server=http.createServer((req,res)=>{
   assert.doesNotMatch(await check(),/重开后生效/);
   cases.push('controlled page');
   assert.equal(movieRequests,0,'worker installation never downloads movies');
+  // Damage a copy of the program that contains all twelve keypad clips.
+  // Do not rely on a successful online fetch as evidence of durable repair.
+  const name='ccx-ordering-opening-'+manifest.version;
+  const expected=fs.statSync(assets.get(bundle)).size;
+  await close();
+  await page.evaluate(async({name,bundle})=>{
+   await (await caches.open(name)).put(bundle,new Response('broken'));
+  },{name,bundle});
+  const prior=bundleRequests;
+  await page.click('summary');
+  await page.waitForFunction(()=>document.querySelector('#cache-health').textContent.includes('资源未齐'));
+  assert.equal(bundleRequests,prior,'diagnosis stays local');
+  const readBundle=()=>page.evaluate(async url=>(await (await fetch(url,{cache:'no-store'})).arrayBuffer()).byteLength,bundle);
+  assert.equal(await readBundle(),expected);
+  await page.waitForFunction(async({name,bundle,expected})=>{
+   const stored=await (await caches.open(name)).match(bundle);
+   return stored&&(await stored.arrayBuffer()).byteLength===expected;
+  },{name,bundle,expected});
+  assert.equal(bundleRequests,prior+1);
+  await close();await check();
+  cases.push('corrupt program detected and repaired from the matching version');
   const readRange=(file,range)=>page.evaluate(async({file,range})=>{
    const r=await fetch('./intro/'+file+'.mp4',{headers:{Range:range}});
    return [r.status,r.headers.get('content-range'),[...new Uint8Array(await r.arrayBuffer())].slice(0,4)];
@@ -80,6 +107,9 @@ const server=http.createServer((req,res)=>{
   assert.equal(movieRequests,1);
   await page.waitForFunction(async()=>!!await (await caches.open('ccx-intro-media-v1')).match('./intro/a.mp4'));
   offline=true;
+  assert.equal(await readBundle(),expected);
+  assert.equal(bundleRequests,prior+1);
+  cases.push('repaired keypad program is available without another request');
   assert.deepEqual(await readRange('a','bytes=4-7'),[206,'bytes 4-7/'+movie.length,[...movie.subarray(4,8)]]);
   assert.equal(movieRequests,1);
   assert.equal((await readRange('b','bytes=0-1'))[0],503);

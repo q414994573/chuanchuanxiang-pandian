@@ -74,7 +74,13 @@ const spec=String.raw`
   await runCase(role+' '+stage+' fold in '+(search?'order search':'order list'),async()=>{
    await page.goto(root);await page.evaluate(([r,s])=>window.__ccx.foldSetup(r,s),[role,stage]);
    await page.addScriptTag({path:path.join(sourceDir,'redesign-preview/keyboard-fit.js')});
-   if(search){await openSearch(page);await page.locator('#find').fill('菜');await page.locator('[data-act=submit-search]').click();}
+   if(search){
+    await openSearch(page);await page.locator('#find').fill('菜');await page.locator('[data-act=submit-search]').click();
+    // submitOrderSearch resets the results to the top on the next frame.
+    // Finish that scroll before deliberately positioning the chosen row.
+    await settle(page);
+    assert.equal(await page.evaluate(()=>window.scrollY),0,'submitted search starts at the top');
+   }
    const final=stage==='finalized',action=final?'amend-open':'edit';
    const buttons=page.locator('#rows [data-act="'+action+'"]'+(search&&!final?'[data-field=qty]':''));
    const n=await buttons.count();assert.ok(n>3,'long order fixture '+n);
@@ -86,8 +92,17 @@ const spec=String.raw`
     // Start just above the tabs; the first unsaved edit opens a taller save dock.
     await row.evaluate(el=>{const r=el.getBoundingClientRect(),tabs=document.querySelector('.tabs').getBoundingClientRect();window.scrollBy(0,r.bottom-tabs.top+12);});await settle(page);
    }
-   const before=(await row.boundingBox()).y;
-   await target.click();await page.locator('[data-act="'+(final?'amend-key':'key')+'"][data-key="3"]').click();
+   const before=await row.evaluate(el=>{
+    // Check the actual down event too. Auto-scrolling past a sticky bar
+    // between measuring and clicking must never pass as a restore test.
+    window.__foldTapTop=null;
+    el.addEventListener('pointerdown',()=>{window.__foldTapTop=el.getBoundingClientRect().top;},{once:true,capture:true});
+    return el.getBoundingClientRect().top;
+   });
+   await target.click();
+   const tapTop=await page.evaluate(()=>window.__foldTapTop);
+   assert.ok(Number.isFinite(tapTop)&&Math.abs(tapTop-before)<=3,id+' moved before tap: '+before+' to '+tapTop);
+   await page.locator('[data-act="'+(final?'amend-key':'key')+'"][data-key="3"]').click();
    await page.locator('[data-act="'+(final?'amend-close':'close')+'"]').click();await settle(page);
    const box=await row.boundingBox(),limits=await page.evaluate(()=>{
     const top=document.querySelector('.bar').getBoundingClientRect().bottom;

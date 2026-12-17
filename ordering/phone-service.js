@@ -139,15 +139,26 @@ function openDB(){
   r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
  });
 }
-async function saved(url){
- try{const hit=await(await caches.open(nameOfShell)).match(url);if(hit)return hit;}catch{}
+async function saved(url,verify=false){
+ // A damaged CacheStorage entry must not hide a valid IndexedDB fallback.
+ try{
+  const hit=await(await caches.open(nameOfShell)).match(url);
+  if(hit){
+   if(verify)await checkedAsset(hit.clone(),resources.get(url));
+   return hit;
+  }
+ }catch{}
  const db=await openDB();
  try{
   const row=await new Promise((resolve,reject)=>{
    const r=db.transaction('assets').objectStore('assets').get(url);
    r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
   });
-  if(row)return new Response(row.bytes,{headers:{'Content-Type':row.type}});
+  if(row){
+   const hit=new Response(row.bytes,{headers:{'Content-Type':row.type}});
+   if(verify)await checkedAsset(hit.clone(),resources.get(url));
+   return hit;
+  }
  }finally{db.close();}
 }
 async function stage(){
@@ -159,6 +170,10 @@ async function stage(){
   if(sum!==digest)throw Error('启动资源版本不一致');
   return [url,{bytes,type:r.headers.get('Content-Type')}];
  }));
+ await storeAssets(rows);
+ if(!(await complete()))throw Error('离线资源不完整');
+}
+async function storeAssets(rows){
  try{
   const c=await caches.open(nameOfShell);
   for(const [url,row] of rows){
@@ -173,9 +188,12 @@ async function stage(){
    tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
   });}finally{db.close();}
  }
- if(!(await complete()))throw Error('离线资源不完整');
 }
-async function complete(){return (await Promise.all([...resources.keys()].map(saved))).every(Boolean);}
+async function complete(verify=false){
+ // Only the explicit diagnostic hashes the entire shell. Normal navigation
+ // keeps its cheap presence check and validates each asset as it is served.
+ return (await Promise.all([...resources.keys()].map(url=>saved(url,verify)))).every(Boolean);
+}
 self.addEventListener('install',ev=>ev.waitUntil(stage().catch(async err=>{
  // Keep push available on a first installation even if the network drops.
  if(self.registration.active)throw err;
@@ -188,7 +206,7 @@ self.addEventListener('activate',ev=>ev.waitUntil((async()=>{
  }
 })()));
 self.addEventListener('message',ev=>{
- if(ev.data==='ccx-shell-status')ev.waitUntil(complete().catch(()=>false).then(ok=>ev.ports[0]?.postMessage({ok,version:shellManifest.version})));
+ if(ev.data==='ccx-shell-status')ev.waitUntil(complete(true).catch(()=>false).then(ok=>ev.ports[0]?.postMessage({ok,version:shellManifest.version})));
 });
 // Only recover exact public release bytes. Never pass through the incoming
 // navigation, notification tag, credentials or any private API requests.
@@ -213,7 +231,7 @@ async function recoverAsset(url){
  const ext=new URL(url).pathname.split('.').pop();
  const mime={html:'text/html;charset=utf-8',js:'application/javascript',css:'text/css',png:'image/png',json:'application/json'}[ext];
  if(!mime)throw Error('Unknown public resource');
- return new Response(bytes,{headers:{'Content-Type':mime,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
+ return {bytes,type:mime};
 }
 // Movies are optional. Never fetch them during installation or restoration.
 // The five exact URLs overwrite their own cache entries, independently of
@@ -271,7 +289,8 @@ self.addEventListener('fetch',ev=>{
  if(nav)ev.waitUntil(complete().catch(()=>false).then(ok=>{
   if(!ok)return repair??=stage().catch(()=>{}).finally(()=>{repair=null;});
  }));
- ev.respondWith((async()=>{
+ let write;
+ const result=(async()=>{
   const key=nav?rootURL:u.href;
   try{
    if(rescue){
@@ -280,14 +299,18 @@ self.addEventListener('fetch',ev=>{
        !(await r.clone().text()).includes('id="app"'))throw Error('Invalid rescue page');
     return r;
    }
-   const hit=await saved(key).catch(()=>null);
-   if(hit){
-    try{await checkedAsset(hit.clone(),resources.get(key));return hit;}catch{}
-   }
-   return await recoverAsset(key);
+   const hit=await saved(key,true).catch(()=>null);
+   if(hit)return hit;
+   const row=await recoverAsset(key);
+   // Persist only the verified public bytes. Never block a successful
+   // response on local space, a pending write, or a failed database.
+   write=storeAssets([[key,row]]).catch(()=>{});
+   return new Response(row.bytes,{headers:{'Content-Type':row.type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
   }catch(e){
    if(!nav&&!rescue)throw e;
    return new Response('<meta charset=utf-8><meta name="viewport" content="width=device-width"><p>本机启动资料不完整，请联网后重试。请勿清除草稿。</p><a href="./">重新打开</a><p>备用站需另行登录，未同步输入保留在本机原入口。</p><a rel="noreferrer noopener" target="_blank" href="https://ccx-standby-414994573.pages.dev/ordering/">打开独立备用站</a>',{headers:{'Content-Type':'text/html;charset=utf-8'}});
   }
- })());
+ })();
+ ev.waitUntil(result.then(()=>write).catch(()=>{}));
+ ev.respondWith(result);
 });
