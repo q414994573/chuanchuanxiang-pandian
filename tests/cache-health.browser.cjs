@@ -40,6 +40,13 @@ const server=http.createServer((req,res)=>{
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port+'/ordering/check.html');
   await page.addScriptTag({content:code});
+  async function close(){
+   // A close increments the same counter. Wait for that event before taking
+   // the baseline used to distinguish the next open from the previous one.
+   const before=await page.evaluate(()=>healthRequest);
+   await page.click('summary');
+   await page.waitForFunction(n=>healthRequest>n&&!document.querySelector('#ccx-health').open,before);
+  }
   async function check(){
    // On reopening, the previous successful text survives until toggle fires.
    // Require a new check, not an old result sampled between click and toggle.
@@ -56,7 +63,7 @@ const server=http.createServer((req,res)=>{
   const first=await check();
   if(!await page.evaluate(()=>!!navigator.serviceWorker.controller))assert.match(first,/重开后生效/);
   cases.push('first visit with newly activated worker');
-  await page.click('summary');await check();
+  await close();await check();
   await page.waitForFunction(async()=>!navigator.storage?.estimate||!(await navigator.storage.estimate()).quota||
    document.querySelectorAll('[data-storage-estimate]').length===1);
   cases.push('one estimate after reopening');
@@ -76,7 +83,7 @@ const server=http.createServer((req,res)=>{
   assert.deepEqual(await readRange('a','bytes=4-7'),[206,'bytes 4-7/'+movie.length,[...movie.subarray(4,8)]]);
   assert.equal(movieRequests,1);
   assert.equal((await readRange('b','bytes=0-1'))[0],503);
-  await page.click('summary');await check();
+  await close();await check();
   cases.push('verified optional video seeks offline and a missing video does not invalidate the app');
   assert.deepEqual(errors,[]);
   const report={engine,browserVersion:browser.version(),passed:cases.length,failed:0,cases,errors};
