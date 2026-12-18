@@ -1,1 +1,1 @@
-{"build":"d559de6d249d9d6d","version":"66e964902577edd2","entry":"a191abaf0c3c1fe3553d8055b186a824fece6717ebef4ea5827aa8a99895487a","summary":"优化自动登录和通知开场，支持在安全时机更新。盘货中不会自动刷新。"}
+{"build":"29e6120af31b5585","version":"27eec5453bfe5ee7","entry":"6b66d614caf3cb9ab901c70f49dc23b9e08f171cb6c85f4925b13b3282df468f","summary":"修正开场结束后仍在读单时的动画衔接，不增加等待时间。盘货中不会自动刷新。"}

@@ -162,3 +162,18 @@ test('statistics: synthetic submissions from the ten supported catalog versions 
   }
  }
 });
+
+// An actual scoped submission has a zero for every out-of-scope item.
+// The statistics reader deliberately excludes them from coverage/totals.
+test('real scoped order refuses a positive out-of-scope item before submission',()=>{
+ const Core=require('../count-core.js'),Cloud=require('../cloud/core.cjs'),source=require('../current-order.json');
+ const d=Core.create(source,from,'count-stats-scope-verification');d.scope=['kr'];
+ for(const p of d.catalog)if(Core.inScope(d,p))Core.finish(d,p.id,true);
+ d.status='reviewed';d.reviewedAt=from+'T10:00:00Z';
+ const out=d.catalog.find(p=>!Core.inScope(d,p)&&p.unit);
+ const o={...Cloud.submission(d,Core,source),id:d.id,revision:1,orderStage:'finalized'};
+ assert.equal(o.quantities[out.id],0);
+ assert.equal(report([o],source.products,from,from).items.find(r=>r.p.id===out.id).coverage.size,0);
+ d.items[out.id].decision='order';d.items[out.id].quantity='1';
+ assert.throws(()=>Cloud.submission(d,Core,source));
+});

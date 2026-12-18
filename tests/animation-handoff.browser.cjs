@@ -175,8 +175,8 @@ for(const [name,opts,kind] of [
  ['slow detail with reviewed cache',{},'a'],
  ['slow detail without cache',{blank:true},'a'],
  ['reduced motion with reviewed cache',{reduce:true},'text'],
- ['opening ended before app download, yesterday at 21:41',{late:true,yesterday:true},'text'],
- ['opening skipped before app download',{late:true,skip:true},'text']
+ ['opening ended before app download, yesterday at 21:41',{late:true,yesterday:true},'a'],
+ ['opening skipped before app download',{late:true,skip:true},'a']
 ]){
  test(name,opts,async({p,wait,reply,shown,safe,done})=>{
   await wait();await shown(kind,/读取.*明细/);await safe();

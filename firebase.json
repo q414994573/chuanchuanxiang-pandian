@@ -4,6 +4,7 @@
     "location": "asia-northeast3",
     "edition": "STANDARD",
     "rules": "firestore.rules",
+    "predeploy": ["node scripts/block-default-firestore-deploy.cjs"],
     "indexes": "firestore.indexes.json"
   },
   "emulators": {"firestore": {"port": 8080}, "ui": {"enabled": false}, "singleProjectMode": true}

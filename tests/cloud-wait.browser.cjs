@@ -75,8 +75,11 @@ const html='<!doctype html><html lang="zh-CN" data-order-mode="production"><head
   const gone=()=>progress.waitFor({state:'detached'});
   await page.evaluate(()=>testWait.opening());await page.waitForTimeout(390);
   assert.equal(await progress.count(),0);
-  await page.evaluate(()=>testWait.finish());await check('text',/正在核对最新订单/);
-  await page.evaluate(()=>testWait.settled());await gone();cases.push('splash to text, no second animation');
+  await page.evaluate(()=>testWait.finish());await check('a',/正在核对最新订单/);
+  await page.evaluate(()=>testWait.settled());await gone();cases.push('splash to normal orbit only while still reading');
+  await page.evaluate(()=>testWait.opening());await page.waitForTimeout(390);
+  await page.evaluate(()=>{testWait.settled();testWait.finish();});await gone();
+  cases.push('read finished under splash never paints a second animation');
   await page.evaluate(()=>{testWait.resume();testWait.reads.shift()();});
   await page.waitForTimeout(375);assert.equal(await progress.count(),0);
   cases.push('fast read leaves no delayed overlay');

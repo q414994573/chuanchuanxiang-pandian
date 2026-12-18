@@ -222,3 +222,22 @@ test('save on logout requests the committed amendment before detaching the phone
  assert.match(save,/^save count-entry-07\/.+/);
  assert.equal(notice,save.replace('save ','notice '));assert.deepEqual(exit,['detach','logout']);
 });
+
+// The live shared UI always uses peerNewBlank, not the obsolete local restart.
+// Verify its actual candidate date and commit gate with a false handset date.
+for(const role of ['owner','editor']){
+ test(role+' new shared blank uses checked Seoul date, not false handset calendar',async()=>{
+  const {h}=entry(role);
+  h.run('('+require('./order-audit/business-days.cjs').toString()+')("16","17")');
+  await start(h,'mon','2026-12-17');
+  h.ctx.confirm=()=>true;
+  h.run(`today=()=> '1999-01-01';
+   peerApi.newBlank=async(next,base,check)=>{
+    globalThis.testOpeningDate=next.date;check(next.date);
+    throw Error('synthetic stop before any write');
+   };`);
+  await assert.rejects(h.run('peerNewBlank()'),/synthetic stop before any write/);
+  assert.equal(h.run('testOpeningDate'),'2026-12-17');
+  assert.equal(h.run('order.date'),'2026-12-17');
+ });
+}

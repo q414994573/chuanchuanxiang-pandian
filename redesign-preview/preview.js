@@ -1696,7 +1696,6 @@ let wakeNeeded=false,wakeRead=null,wakeFailed=null,watchFailure=null,cachedHead=
 // One foreground check, independent of autosaves and subscription renders.
 // Keep the status outside #app: painting it must never replace an active input.
 let returnPanel=null,focusAway=false;
-let openingOverlap=!!(window.ccxOpeningShown||document.querySelector('#ccx-welcome'));
 function showSubmittedDetail(){
  if(!shopLive()||!currentDetail()||returnPanel)return;
  const p=beginReturnPanel(peerApi);
@@ -1746,8 +1745,9 @@ function beginReturnPanel(client,opening=false,notice=false){
  const inherited=opening&&entryVisual;
  const ready=!!inherited||continuing&&!!returnPanel.ready;
  notice=notice||!!(continuing&&returnPanel.notice)||!!(opening&&window.ccxNoticeNavigation?.hasPending?.());
- const handoff=!!(opening&&(openingOverlap||document.querySelector('#ccx-welcome'))||continuing&&returnPanel.handoff);
- if(opening)openingOverlap=false;
+ // A cold opening is a normal read once its curtain is gone. Only an
+ // actual submitted-detail handoff carries the compact presentation.
+ const handoff=!!(continuing&&returnPanel.handoff);
  endReturnPanel();
  const p=returnPanel={client,epoch:sessionEpoch,ready,opening,notice,handoff:handoff&&!inherited};
  if(inherited){p.visual=inherited;entryVisual=null;}
@@ -4563,7 +4563,7 @@ async function boot(){
    const userWasSignedIn=!!user;user=u;member=null;api=null;window.ccxPhone?.session(phonePushUrl,null,!u);
    if(!sample){order=null;editId=null;editRaw=null;keypad=false;textMode=false;orderDirty=false;orderSaveNotice=null;}
    if(!u){
-    finishEntry('signed-out');openingOverlap=false;
+    finishEntry('signed-out');
     if(PRODUCTION||userWasSignedIn){screen='more';moduleScroll.more=0;morePane='';window.scrollTo?.(0,0);}
     status=peerEnabled?'请登录账号，打开当前共同盘货。':'还没登录。本机盘货可以用，云端备份要等大伟登录。';
     if(!sample)order=null;
