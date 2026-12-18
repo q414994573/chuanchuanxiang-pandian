@@ -9,6 +9,7 @@ const assigned = {
  'search-hub': 'input',
  'splash': 'opening',
  'auth-entry': 'opening',
+ 'startup-integration': 'opening',
  'version-cross': 'opening',
  'version-panel': 'opening',
  'shell-upgrade': 'opening',
