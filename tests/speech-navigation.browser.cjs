@@ -95,7 +95,13 @@ const orderCell=(page,id)=>page.locator(`[data-act="edit"][data-id="${id}"]`).fi
 async function close(page){const fold=page.locator('[data-act="close"]');if(await fold.count())await tap(fold);await settle(page);}
 async function tab(page,which){await tap(page.locator(`[data-act="tab"][data-tab="${which}"]`));await settle(page);}
 async function setup(page,role,mode){await page.evaluate(({role,mode})=>window.__ccx.setup(role,mode),{role,mode});await settle(page);}
-async function settings(page,speech=true,sound=true){await tab(page,'more');if((await state(page)).speech.enabled!==speech){const before=(await metrics(page)).speech.texts.length;await tap(page.locator('[data-act="speech-toggle"]'));assert.equal((await metrics(page)).speech.texts.length,before,'changing a speech preference does not narrate');}if((await state(page)).feedback.sound!==sound)await tap(page.locator('[data-act="feedback-toggle"][data-kind="sound"]'));await settle(page);await finishSpeech(page);await page.evaluate(()=>window.__speech.reset());}
+async function openFeedback(page){
+ await tab(page,'more');
+ const panel=page.locator('details[data-more-section="feedback"]');
+ if(!await panel.evaluate(el=>el.open))await tap(panel.locator(':scope > summary'));
+ await panel.locator('[data-act="speech-toggle"]').waitFor({state:'visible'});
+}
+async function settings(page,speech=true,sound=true){await openFeedback(page);if((await state(page)).speech.enabled!==speech){const before=(await metrics(page)).speech.texts.length;await tap(page.locator('[data-act="speech-toggle"]'));assert.equal((await metrics(page)).speech.texts.length,before,'changing a speech preference does not narrate');}if((await state(page)).feedback.sound!==sound)await tap(page.locator('[data-act="feedback-toggle"][data-kind="sound"]'));await settle(page);await finishSpeech(page);await page.evaluate(()=>window.__speech.reset());}
 async function search(page,term){await tab(page,'order');await tap(page.locator('[data-act="open-order-search"]'));await page.locator('#find').fill(term);await settle(page);}
 async function finishSpeech(page,kind='end'){await page.evaluate(kind=>window.__speech.finish(kind),kind);await settle(page);}
 async function geometry(page){return page.evaluate(()=>{const rect=s=>{const r=document.querySelector(s)?.getBoundingClientRect();return r?{top:r.top,bottom:r.bottom,height:r.height,width:r.width}:null;};return {width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,pad:rect('.pad'),bar:rect('.bar'),rows:rect('#rows'),first:rect('#rows .line, #rows .order')};});}
@@ -247,7 +253,7 @@ async function nativeCapability(browser){
     });
     if(mode==='draft'){
      await runCase(prefix+' accepted hold plays a phrase before the next name and a new tap interrupts it',async()=>{
-      await ready(page,role,mode);await tab(page,'more');const toggle=action(page,'hold-speech-toggle');
+      await ready(page,role,mode);await openFeedback(page);const toggle=action(page,'hold-speech-toggle');
       await tap(toggle);
       try{
        await tab(page,'count');await tap(countCell(page,'kr:7','stock'));await resetSpeech(page);
@@ -255,7 +261,7 @@ async function nativeCapability(browser){
        let spoken=(await metrics(page)).speech.texts;assert.equal(spoken.length,1);assert.ok(['这项先待定','稍后再核对','留着回头定','这项待会儿看'].includes(spoken[0]));
        await finishSpeech(page);assert.equal((await metrics(page)).speech.texts.length,2);
        await tap(action(page,'defer'));await tap(action(page,'next'));assert.ok((await metrics(page)).speech.cancels>0);
-      }finally{await tab(page,'more');await tap(toggle);}
+      }finally{await openFeedback(page);await tap(toggle);}
      });
      await runCase(prefix+' defer narrates the next product in counting and search without changing the deferred values',async()=>{
       const results=[];

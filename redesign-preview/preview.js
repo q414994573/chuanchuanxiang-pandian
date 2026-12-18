@@ -63,6 +63,10 @@ let preparedExport=null,orderOpenRequest=0,noticeDetailFlight=null,firstRead=nul
 let peerArchivePage=null,peerArchiveDetail=null;
 let orderSaveNotice=null;
 const moreSections={};
+// Keep these panels open during in-place updates, but start each visit collapsed.
+function resetMoreSettings(){
+ moreSections.feedback=moreSections.notifications=false;
+}
 // Shared-order autosave is separate from the owner's private draft backup.
 let orderStageWriting=false,orderTimer=null,orderFlight=null,orderBase=null,orderAutoBlocked=false,orderRetry=5000;
 let orderObserved='',orderLocalRaw=null,orderLocalKey=null,orderLocalFailed=false,orderMutation=null;
@@ -2867,6 +2871,7 @@ function productNavigationAction(b){
 }
 function productTapTarget(target){return target.closest('[data-act="open"],[data-act="edit"]')||target.closest('[data-act="speak-product"]')||target.closest('[data-act="hot-find"]');}
 function render(){
+ if(screen!=='more'||isolatedDraft)resetMoreSettings();
  const windowChanged=paintedAmendBlock!==amendmentBlock();paintedAmendBlock=amendmentBlock();
  if(isolatedDraft){app.innerHTML=localOnlyHtml();return;}
  const scope=scopeOf();document.body.classList.toggle("qty-only",!!scope);if(scope){if(!scope.includes(viewCat))viewCat=scope[0];if(!scope.includes(orderCat))orderCat=scope[0];}
@@ -3164,13 +3169,14 @@ function openingAudioHtml(){
   const on=audio.enabled(id);
   return `<button class="ghost opening-choice" type="button" role="switch" aria-checked="${on}" aria-label="${E(title)}配乐" data-act="intro-sound" data-film="${id}">${E(title)}<span aria-hidden="true">${on?'开':'关'}</span></button>`;
  });
- return `<details class="opening-music"><summary>开场配乐</summary><p class="muted">每款单独记住。若手机限制自动出声，轻点开场右下角的喇叭即可播放。</p>${rows.join('')}</details>`;
+ const expanded=app.querySelector?.('[data-feedback] .opening-music')?.open;
+ return `<details class="opening-music"${expanded?' open':''}><summary>开场配乐</summary><p class="muted">每款单独记住。若手机限制自动出声，轻点开场右下角的喇叭即可播放。</p>${rows.join('')}</details>`;
 }
 function feedbackHtml(){
  const supported=interactionFeedback.support(),settings=interactionFeedback.settings(),speech=productSpeech.settings();
  const digits=interactionFeedback.digitsEnabled?.()??true;
  const toggle=(kind,label)=>`<button class="ghost" type="button" data-act="feedback-toggle" data-kind="${kind}" aria-pressed="${settings[kind]}" ${supported[kind]?'':'disabled'}>${label}：${supported[kind]?(settings[kind]?'开':'关'):'不支持'}</button>`;
- return `<div class="card" data-feedback><h2>操作反馈</h2><p class="muted">仅本机生效。打开声音后，数字可逐键播报，删除时响警示音。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button><button class="ghost speech-toggle" type="button" data-act="feedback-toggle" data-kind="digits" aria-pressed="${digits&&supported.sound}" ${supported.sound?'':'disabled'}>数字播报：${supported.sound?(digits?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">关闭数字播报后，数字键恢复普通按键音。声音不代表已保存，请看云端提示。</p>${PRODUCTION?'<button class="ghost opening-choice" data-act="toggle-intro" type="button" role="switch" aria-checked="'+openingChoice()+'">随机开场动画<span>'+(openingChoice()?'开':'关')+'</span></button>':''}${openingAudioHtml()}</div>`;
+ return `<div data-feedback><p class="muted">仅本机生效。打开声音后，数字可逐键播报，删除时响警示音。</p><div class="pair">${toggle('sound','声音')}${toggle('vibration','震动')}</div><button class="ghost speech-toggle" type="button" data-act="speech-toggle" aria-pressed="${speech.enabled}" ${productSpeech.support()?'':'disabled'}>商品名称播报：${productSpeech.support()?(speech.enabled?'开':'关'):'不支持'}</button><button class="ghost" type="button" data-act="hold-speech-toggle" aria-pressed="${!!productSpeech.holdEnabled?.()}" ${productSpeech.support()?'':'disabled'}>待定语音：${productSpeech.support()?(productSpeech.holdEnabled?.()?'开':'关'):'不支持'}</button><button class="ghost speech-toggle" type="button" data-act="feedback-toggle" data-kind="digits" aria-pressed="${digits&&supported.sound}" ${supported.sound?'':'disabled'}>数字播报：${supported.sound?(digits?'开':'关'):'不支持'}</button>${!supported.vibration?'<p class="muted">当前浏览器不支持网页震动。</p>':''}<button class="ghost" type="button" data-act="feedback-test" ${settings.sound||settings.vibration||speech.enabled?'':'disabled'}>${settings.sound||settings.vibration||speech.enabled?'试一下':'开启声音、震动或播报后可试用'}</button><p class="muted">关闭数字播报后，数字键恢复普通按键音。声音不代表已保存，请看云端提示。</p>${PRODUCTION?'<button class="ghost opening-choice" data-act="toggle-intro" type="button" role="switch" aria-checked="'+openingChoice()+'">随机开场动画<span>'+(openingChoice()?'开':'关')+'</span></button>':''}${openingAudioHtml()}</div>`;
 }
 function restoreVersion(v){
  C.units.checkChange(order.units,v.units);order.quantities=C.clone(v.quantities);order.units=C.clone(v.units);orderDirty=true;morePane='';screen='order';render();toast('旧数量和订货单位已放回，还没保存');
@@ -3205,8 +3211,8 @@ function moreHtml(){
   identity:who,actions,setup:member&&user&&canCount()?setupHtml84():'',
   resume:!peerEnabled&&order&&draft?.status==='draft'&&canCount()&&!sample?Orders.localReturnPanel(draft,E):'',
   date,restart:completed&&restart?'<div class="card">'+restart+'</div>':'',
-  lookup:lookup+(shopLive()&&user&&member&&api?.statistics?'<section class="card"><button class="ghost" style="width:100%" data-act="order-stats">订货统计</button><p class="muted">查看商品月历、订货排行和时段对比</p></section>':''),revisions,feedback:feedbackHtml(),
-  phone:phonePushUrl&&member&&!sample?'<ccx-phone-settings></ccx-phone-settings>':'',
+  lookup:lookup+(shopLive()&&user&&member&&api?.statistics?'<section class="card"><button class="ghost" style="width:100%" data-act="order-stats">订货统计</button><p class="muted">查看商品月历、订货排行和时段对比</p></section>':''),revisions,feedback:toolSection('feedback','操作反馈',feedbackHtml()),
+  phone:phonePushUrl&&member&&!sample?toolSection('notifications','定稿通知','<ccx-phone-settings></ccx-phone-settings>'):'',
   account,home,history:historyTools,backups,health:toolsHealth(),
   reset:!completed&&restart?toolSection('restart','作废与重新填写',restart):'',
   demo:!PRODUCTION?toolSection('demo','测试样例','<button class="ghost" data-act="sample">看一张样例订单（不写入云端）</button>'):''
@@ -4331,6 +4337,7 @@ async function boot(){
   if(!cfg.enabled){status=configFailed?'云端配置加载失败，尚未连接云端。本机草稿仍可继续盘货或下载备份；联网后刷新重试。':'云端没打开。本机照样能盘货。';render();return;}
   const firebaseApp=initializeApp(cfg.firebase);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);
   onAuthStateChanged(auth,async u=>{
+   resetMoreSettings();
    noticeCleanupSignal('stop');endReturnPanel();cloudWait?.reset();focusAway=false;
    firstRead=null;retireDetail();orderOpenRequest++;wakeRead=null;wakeFailed=null;failedDetail=null;
    Entry.sheet.cancel();setup84=null;vaultRunning=false;vaultStatus='';

@@ -94,6 +94,11 @@ async function exercise(browser,role,width){
   const tap=selector=>page.locator(selector).first().tap();
   const tab=name=>tap('[data-tab="'+name+'"]');
   const action=name=>tap('[data-act="'+name+'"]');
+  const openFeedback=async()=>{
+   await tab('more');
+   await tap('details[data-more-section="feedback"] > summary');
+   await page.locator('[data-kind=digits]').waitFor({state:'visible'});
+  };
   const toggle=name=>tap('[data-act="feedback-toggle"][data-kind="'+name+'"]');
   const key=k=>tap('.pad [data-key="'+k+'"]');
   const countCell='[data-act=open][data-id="kr:7"][data-field=qty]';
@@ -109,7 +114,7 @@ async function exercise(browser,role,width){
    assert.equal((await values()).reads,0);
   };
   await page.goto(url);await setup('draft');
-  await tab('more');
+  await openFeedback();
   assert.equal(await page.locator('[data-kind=digits]').count(),1);
   await toggle('sound');await ready();
   await tab('count');await tap(countCell);await clear();
@@ -136,7 +141,7 @@ async function exercise(browser,role,width){
   await page.evaluate(()=>window.__ccx.peerExample());
   assert.equal((await values()).draftValues['kr:8'].quantity,'6');
   await check('remote edits and repaint are silent',[]);
-  await tab('more');await action('speech-toggle');await tab('order');
+  await openFeedback();await action('speech-toggle');await tab('order');
   await tap('[data-act=edit][data-id="kr:7"]');
   assert.ok(await page.evaluate(()=>window.sounds.speaking?.text));
   await clear();await key('5');
@@ -147,19 +152,19 @@ async function exercise(browser,role,width){
   assert.ok(await page.evaluate(()=>window.sounds.speaking?.text));
   assert.equal(await page.evaluate(()=>window.sounds.active),0);
   mark('moving to a new product ends old PCM before the next name');
-  await action('close');await tab('more');await action('speech-toggle');
+  await action('close');await openFeedback();await action('speech-toggle');
   await toggle('digits');
   await clean();await page.reload();await setup('draft');
   await check('restoring preferences never autoplays',[]);
   await tab('order');await tap('[data-act=edit][data-id="kr:7"]');await ready();
   await clear();await page.waitForTimeout(80);await key('5');await key('del');
   await check('digits preference survives reload, preserves A delete',['click','del']);
-  await action('close');await tab('more');await toggle('digits');await toggle('sound');
+  await action('close');await openFeedback();await toggle('digits');await toggle('sound');
   await tab('count');await tap(countCell);await clear();
   await key('4');await key('6');await key('del');
   assert.equal((await values()).draftValues['kr:7'].quantity,'4');
   await check('master sound off keeps editing functional',[]);
-  await action('close');await tab('more');await toggle('sound');await ready();
+  await action('close');await openFeedback();await toggle('sound');await ready();
   await setup('draft');await action('open-order-search');await page.locator('#find').fill('腐竹');
   await tap('[data-act=edit][data-id="cn:33"][data-field=qty]');await clear();await key('9');
   assert.equal((await values()).draftValues['cn:33'].quantity,'9');

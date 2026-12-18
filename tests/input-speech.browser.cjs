@@ -78,7 +78,13 @@ const orderCell=(page,id)=>page.locator(`[data-act="edit"][data-id="${id}"]`).fi
 async function close(page){const fold=page.locator('[data-act="close"]');if(await fold.count())await tap(fold);await settle(page);}
 async function tab(page,which){await tap(page.locator(`[data-act="tab"][data-tab="${which}"]`));await settle(page);}
 async function setup(page,role,mode){await page.evaluate(({role,mode})=>window.__ccx.setup(role,mode),{role,mode});await settle(page);}
-async function settings(page,speech=true,sound=true){await tab(page,'more');if((await state(page)).speech.enabled!==speech){const before=(await metrics(page)).speech.texts.length;await tap(page.locator('[data-act="speech-toggle"]'));assert.equal((await metrics(page)).speech.texts.length,before,'changing a speech preference does not narrate');}if((await state(page)).feedback.sound!==sound)await tap(page.locator('[data-act="feedback-toggle"][data-kind="sound"]'));await settle(page);await finishSpeech(page);await page.evaluate(()=>window.__speech.reset());}
+async function openFeedback(page){
+ await tab(page,'more');
+ const panel=page.locator('details[data-more-section="feedback"]');
+ if(!await panel.evaluate(el=>el.open))await tap(panel.locator(':scope > summary'));
+ await panel.locator('[data-act="speech-toggle"]').waitFor({state:'visible'});
+}
+async function settings(page,speech=true,sound=true){await openFeedback(page);if((await state(page)).speech.enabled!==speech){const before=(await metrics(page)).speech.texts.length;await tap(page.locator('[data-act="speech-toggle"]'));assert.equal((await metrics(page)).speech.texts.length,before,'changing a speech preference does not narrate');}if((await state(page)).feedback.sound!==sound)await tap(page.locator('[data-act="feedback-toggle"][data-kind="sound"]'));await settle(page);await finishSpeech(page);await page.evaluate(()=>window.__speech.reset());}
 async function search(page,term){await tab(page,'order');await tap(page.locator('[data-act="open-order-search"]'));await page.locator('#find').fill(term);await settle(page);}
 async function finishSpeech(page,kind='end'){await page.evaluate(kind=>window.__speech.finish(kind),kind);await settle(page);}
 async function geometry(page){return page.evaluate(()=>{const rect=s=>{const r=document.querySelector(s)?.getBoundingClientRect();return r?{top:r.top,bottom:r.bottom,height:r.height,width:r.width}:null;};return {width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,pad:rect('.pad'),bar:rect('.bar'),rows:rect('#rows'),first:rect('#rows .line, #rows .order')};});}
@@ -145,14 +151,14 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
    await runCase(prefix+' disabling or hiding speech stops narration without altering either stored toggle unexpectedly',async()=>{
     await setup(page,role,mode);await settings(page,true,true);await tab(page,'order');await tap(name(page,'kr:7'));assert.equal((await state(page)).speaking,true);
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));assert.equal((await state(page)).speaking,false);assert.equal((await state(page)).feedback.sound,true);
-    await tab(page,'more');await tap(page.locator('[data-act="speech-toggle"]'));assert.equal((await state(page)).speech.enabled,false);await tab(page,'order');const count=(await metrics(page)).speech.texts.length;await tap(page.locator('.order[data-id="kr:8"] .num'));assert.equal((await metrics(page)).speech.texts.length,count);await close(page);
+    await openFeedback(page);await tap(page.locator('[data-act="speech-toggle"]'));assert.equal((await state(page)).speech.enabled,false);await tab(page,'order');const count=(await metrics(page)).speech.texts.length;await tap(page.locator('.order[data-id="kr:8"] .num'));assert.equal((await metrics(page)).speech.texts.length,count);await close(page);
     await settings(page,true,true);await tab(page,'order');await tap(name(page,'kr:7'));await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});assert.equal((await state(page)).speaking,false);assert.equal((await state(page)).speech.enabled,true);assert.equal((await state(page)).feedback.sound,true);
     await page.evaluate(()=>{delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'));});assert.equal((await state(page)).speaking,false);return {stops:(await metrics(page)).speech.cancels};
    });
    await runCase(prefix+' speech preference survives reload with no autoplay or account-specific behavior',async()=>{
     await setup(page,role,mode);await settings(page,true,true);await page.reload();await page.evaluate(({role,mode})=>window.__ccx.setup(role,mode,false),{role,mode});await settle(page);
     let m=await metrics(page);assert.equal(m.state.speech.enabled,true);assert.equal(m.state.feedback.sound,true);assert.equal(m.audio.created,0);assert.deepEqual(m.speech.texts,[]);
-    await tab(page,'more');assert.match(await page.locator('[data-act="speech-toggle"]').innerText(),/开/);await tab(page,'order');await tap(name(page,'kr:7'));m=await metrics(page);assert.equal(m.speech.texts.length,1);return {retained:m.state.speech};
+    await openFeedback(page);assert.match(await page.locator('[data-act="speech-toggle"]').innerText(),/开/);await tab(page,'order');await tap(name(page,'kr:7'));m=await metrics(page);assert.equal(m.speech.texts.length,1);return {retained:m.state.speech};
    });
    if(mode==='finalized'){
     await runCase(prefix+' readonly names speak while quantities stay locked and supplier text stays unchanged',async()=>{

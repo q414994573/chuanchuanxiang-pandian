@@ -1027,6 +1027,19 @@ test('More keeps lookup, count shortcuts, settings and maintenance separate acro
  assert.doesNotMatch(h.run("user=null;member=null;moreHtml()"),/count-shortcuts|scope-adjust|trace-open|ccx-health/);
 });
 
+test('More starts with two closed settings summaries and keeps the original notification eligibility',()=>{
+ const h=harness(true);
+ h.run("member={role:'editor',name:'成员'};user={uid:'fixture'};api={};peerEnabled=true;draft.scope=['kr'];phonePushUrl='example'");
+ for(const setup of ['sample=false','sample=true','sample=false;phonePushUrl=null',"phonePushUrl='example';member=null;user=null"]){
+  const html=h.run(setup+';moreHtml()');
+  assert.match(html,/<details class="card" data-more-section="feedback"\s*><summary>操作反馈<\/summary><div data-feedback>/);
+  assert.equal(html.split('操作反馈').length-1,1);
+  if(setup==='sample=false')
+   assert.match(html,/<details class="card" data-more-section="notifications"\s*><summary>定稿通知<\/summary><ccx-phone-settings>/);
+  else assert.doesNotMatch(html,/data-more-section="notifications"|<ccx-phone-settings>/);
+ }
+});
+
 test('short negative clock age blocks export and schedules exactly one verified repaint',()=>{
  const h=harness(true);let tick=976,callback,scheduled=0,repainted=0;
  h.ctx.performance={now:()=>tick};

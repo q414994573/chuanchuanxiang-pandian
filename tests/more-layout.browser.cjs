@@ -124,8 +124,13 @@ const errors=[];
      assert.ok(b.x+b.width<=b.edge+1&&b.edge+b.help<=width);
     }
     assert.match(await page.locator('.count-overview').innerText(),/17:05/);
+    const feedback=page.locator('details[data-more-section="feedback"]');
+    assert.equal(await feedback.evaluate(el=>el.open),false);
+    assert.equal(await feedback.locator(':scope > summary').innerText(),'操作反馈');
+    assert.equal(await feedback.locator('[data-feedback]').count(),1);
+    assert.equal(await feedback.locator('[data-kind=sound]').isVisible(),false);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
-     ['.count-shortcuts','.more-lookup','[data-feedback]','[data-more-section=backup]','#ccx-health']
+     ['.count-shortcuts','.more-lookup','details[data-more-section="feedback"]','[data-more-section=backup]','#ccx-health']
       .map(s=>document.querySelector(s).getBoundingClientRect().y).every((y,i,a)=>!i||a[i-1]<y)));
     if(mode==='archive'){
      assert.match(await page.locator('.more-lookup .archive-hint').innerText(),/2026-12-11 · 21:18/);
@@ -330,6 +335,7 @@ const errors=[];
     await soundTap(stats.locator('[data-go=close]'));
     assert.equal(await snapshot(),before);
     await page.evaluate(()=>{window.failStats=false;});
+    await soundTap(page.locator('details[data-more-section="feedback"] > summary'));
     const soundSwitch=page.locator('[data-act=feedback-toggle][data-kind=sound]');
     await soundTap(soundSwitch,0);
     assert.equal(await soundSwitch.getAttribute('aria-pressed'),'false');

@@ -47,10 +47,17 @@ async function runCase(name,fn){try{report.cases.push({name,pass:true,...(await 
    await page.route('**/*',async route=>{if(route.request().url()==='https://ccx.invalid/ordering/')await route.fulfill({status:200,contentType:'text/html',body:html});else if(route.request().url()==='https://ccx.invalid/ordering/assets/overlay-relief-aligned.png')await route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../ordering/assets/overlay-relief-aligned.png'))});else{report.errors.push('Blocked network '+route.request().url());await route.abort();}});
    await page.goto('https://ccx.invalid/ordering/');
    await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
+   const openFeedback=async()=>{
+    await page.locator('[data-tab="more"]').click();await settle(page);
+    const panel=page.locator('details[data-more-section="feedback"]');
+    assert.equal(await panel.evaluate(el=>el.open),false);
+    await panel.locator(':scope > summary').click();await settle(page);
+    assert.equal(await panel.locator('[data-kind="sound"]').isVisible(),true);
+   };
    const initial=await page.evaluate(()=>JSON.stringify(window.__ccx.state().order));
    await runCase(`${role}: default settings never create audio or autoplay`,async()=>{
     assert.equal((await metrics(page)).created,0);
-    await page.locator('[data-tab="more"]').click();await settle(page);
+    await openFeedback();
     assert.match(await page.locator('[data-kind="sound"]').innerText(),/关/);
     assert.equal(await page.locator('[data-act="feedback-test"]').isDisabled(),true);
     assert.equal((await metrics(page)).created,0);
@@ -88,7 +95,7 @@ async function runCase(name,fn){try{report.cases.push({name,pass:true,...(await 
     return {deliveryDelayMs:timings,audioContexts:m.created};
    });
    await runCase(`${role}: disabling sound stops it without changing data or later actions`,async()=>{
-    await page.locator('[data-tab="more"]').click();await settle(page);
+    await openFeedback();
     await page.locator('[data-kind="sound"]').click();await settle(page);
     assert.match(await page.locator('[data-kind="sound"]').innerText(),/关/);
     const before=await metrics(page);assert.ok(before.closed>=1);
@@ -97,12 +104,12 @@ async function runCase(name,fn){try{report.cases.push({name,pass:true,...(await 
     assert.equal(await page.evaluate(()=>JSON.stringify(window.__ccx.state().order)),initial);
    });
    await runCase(`${role}: preference survives reload without autoplay`,async()=>{
-    await page.locator('[data-tab="more"]').click();await page.locator('[data-kind="sound"]').click();
+    await openFeedback();await page.locator('[data-kind="sound"]').click();
     assert.match(await page.locator('[data-kind="sound"]').innerText(),/开/);
     await page.reload();await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
     assert.equal((await metrics(page)).created,0,'restoring an enabled preference must not autoplay');
     assert.equal(JSON.parse(await page.evaluate(()=>localStorage.getItem('ccx-ordering-draft-v1:feedback'))).sound,true);
-    await page.locator('[data-tab="more"]').click();await settle(page);
+    await openFeedback();
     assert.match(await page.locator('[data-kind="sound"]').innerText(),/开/);
    });
    await runCase(`${role}: trace entry and dynamic buttons share exactly one tone per accepted tap`,async()=>{

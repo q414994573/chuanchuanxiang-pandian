@@ -81,8 +81,14 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
    await page.route('**/*',async route=>{if(route.request().url()==='https://ccx.invalid/ordering/')await route.fulfill({status:200,contentType:'text/html',body:html});else if(route.request().url()==='https://ccx.invalid/ordering/assets/overlay-relief-aligned.png')await route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(__dirname,'../ordering/assets/overlay-relief-aligned.png'))});else{report.errors.push('Blocked network '+route.request().url());await route.abort();}});
    await page.goto('https://ccx.invalid/ordering/');await page.evaluate(role=>window.__ccx.setup(role),role);await settle(page);
    const prefix=`${width}px ${role}`;
+   const openFeedback=async()=>{
+    await page.locator('[data-tab=more]').tap();await settle(page);
+    const panel=page.locator('details[data-more-section="feedback"]');
+    assert.equal(await panel.evaluate(el=>el.open),false);
+    await panel.locator(':scope > summary').tap();await settle(page);
+   };
    await runCase(prefix+' four paired controls and full-width digit speech',async()=>{
-    await page.locator('[data-tab="more"]').click();
+    await openFeedback();
     const boxes=await page.locator('[data-feedback] button[aria-pressed]').evaluateAll(items=>items.map(el=>{
       const {x,y,width,height}=el.getBoundingClientRect();return {x,y,width,height};
     }));
@@ -96,7 +102,7 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
    });
    if(!baseline)await runCase(prefix+' per-device opening setting remains independent of order quantities',async()=>{
     const before=await page.evaluate(()=>window.__ccx.state().order);
-    await page.locator('[data-tab=more]').tap();await settle(page);
+    await openFeedback();
     const toggle=page.locator('[data-act="toggle-intro"]');
     await toggle.scrollIntoViewIfNeeded();
     assert.equal(await toggle.getAttribute('aria-checked'),'true');
@@ -106,7 +112,7 @@ async function runCase(name,fn){try{const detail=await fn();report.cases.push({n
      await toggle.tap();await settle(page);
      assert.equal(await page.evaluate(()=>localStorage.getItem('ccx:marks5:enabled')),choice);
      await page.locator('[data-tab=order]').tap();await settle(page);
-     await page.locator('[data-tab=more]').tap();await settle(page);
+     await openFeedback();
      assert.equal(await toggle.getAttribute('aria-checked'),String(choice==='on'));
     }
     assert.deepEqual(await page.evaluate(()=>window.__ccx.state().order),before);
