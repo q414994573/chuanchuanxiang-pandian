@@ -5,7 +5,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const scriptSource=fs.readFileSync(path.join(__dirname,'../ordering/splash.js'),'utf8'),script=new vm.Script(scriptSource);
 const films='abcde',key='ccx:marks5:last';
-function start(id,{previous='',skip='',brokenStore=false,hd,preferences={}}={}){
+function start(id,{previous='',skip='',notice=false,brokenStore=false,hd,preferences={}}={}){
  let now=0,sequence=0,removed=0,ended=0;
  const timers=new Map(),requests=[],theme={content:'red'},store=new Map([[key,previous],['draft','keep']]);
  for(const [film,value] of Object.entries(preferences))store.set('ccx:marks5:sound:'+film,value);
@@ -62,7 +62,7 @@ function start(id,{previous='',skip='',brokenStore=false,hd,preferences={}}={}){
  }
  script.runInNewContext({
   document,window,URL:api,crypto,Blob,caches:window.caches,Event,AbortController,matchMedia:()=>motion,getComputedStyle:()=>({getPropertyValue:()=>'paper'}),
-  location:new URL('https://ccx.invalid/ordering/'+(skip==='notice'?'?notice=fixture':skip==='rescue'?'rescue.html':'')),
+  location:new URL('https://ccx.invalid/ordering/'+((skip==='rescue'?'rescue.html':'')+(notice?'?notice=count-test/revision':''))),
   performance:{getEntriesByType:()=>[{type:skip}]},navigator:{onLine:true},
   localStorage:{getItem:k=>store.get(k),removeItem:k=>store.delete(k),setItem(k,v){if(brokenStore)throw Error('quota');store.set(k,v);}},
   Math:{...Object.fromEntries(['hypot','floor'].map(k=>[k,Math[k]])),random:()=>(choices.indexOf(id)+.5)/choices.length},
@@ -76,6 +76,7 @@ function start(id,{previous='',skip='',brokenStore=false,hd,preferences={}}={}){
   assert.equal(ended,1);assert.equal(removed,1);assert.equal(theme.content,'red');
   assert.ok(!film.src&&film.muted);assert.equal(store.get('draft'),'keep');
   assert.equal(!!window.ccxOpeningShown,!skip);
+  assert.equal(window.ccxOpeningState.active,false);
   tick(450);
   assert.equal(ended,1);assert.equal(timers.size,0);
   assert.ok(![document,window,motion].some(t=>t.active()),'page listeners released');
@@ -89,13 +90,14 @@ function start(id,{previous='',skip='',brokenStore=false,hd,preferences={}}={}){
  }
  return {document,window,film,released,sound,button,motion,store,requests,welcome,tick,check,tap,ended:()=>ended};
 }
-for(const skip of ['off','reduce','hidden','reload','back_forward','rescue','notice']){
- test('intro bypass without handoff '+skip,()=>{
-  const r=start('a',{skip});r.check();assert.equal(r.requests.length,0);
+for(const notice of [false,true])for(const skip of ['off','reduce','hidden','reload','back_forward','rescue']){
+ test('intro bypass without handoff '+skip+' notice='+notice,()=>{
+  const r=start('a',{skip,notice});r.check();assert.equal(r.requests.length,0);
+  assert.equal(r.window.ccxOpeningState.notice,notice);
  });
 }
+const notify=r=>r.window.send('ccx-notice-open');
 const interrupts={
- notification:r=>r.window.send('ccx-notice-open'),
  hidden:r=>{r.document.hidden=true;r.document.send('visibilitychange');},
  reduced:r=>r.motion.send('change',{matches:true}),
  pagehide:r=>r.window.send('pagehide'),
@@ -104,7 +106,32 @@ const interrupts={
 };
 for(const id of films){
  const probe=(name,fn)=>test('intro '+id+' '+name,fn);
+ probe('cold notice plays once and warm notices never restart the film',()=>{
+  const r=start(id,{notice:true});
+  const state=r.window.ccxOpeningState;
+  assert.ok(state.active&&state.notice&&!state.interacted);
+  r.film.send('playing');r.tick(3000);notify(r);notify(r);
+  assert.equal(r.ended(),0);assert.equal(r.requests.length,1);
+  r.film.currentTime=3.2;r.film.send('timeupdate');r.tick(490);
+  notify(r);assert.equal(r.requests.length,1);assert.equal(state.interacted,false);r.check();
+ });
  for(const state of ['starting','static','playing','sound','leaving','stalled']){
+  probe(state+' continues on new notice without extending the deadline',()=>{
+   const r=start(id);
+   const opening=r.window.ccxOpeningState;
+   assert.ok(opening.active&&!opening.notice&&!opening.interacted);
+   if(state==='static')r.requests[0]();
+   if(!['starting','static'].includes(state))r.film.send('playing');
+   if(state==='sound')r.sound.send('click');
+   if(state==='leaving')r.film.send('ended');
+   if(state==='stalled')r.film.send('waiting');
+   const limit={starting:1280,static:380,leaving:490,stalled:600}[state]||4800;
+   const calls=r.requests.length;
+   r.tick(215);notify(r);notify(r);
+   assert.ok(opening.active&&opening.notice);assert.equal(opening.interacted,state==='sound');
+   assert.equal(r.requests.length,calls);assert.equal(r.ended(),0);
+   r.tick(limit-216);assert.equal(r.ended(),0);r.tick(1);r.check();
+  });
   for(const [event,stop] of Object.entries(interrupts))probe(state+' interrupted by '+event,()=>{
    const r=start(id);
    if(state==='static')r.requests[0]();
@@ -114,6 +141,7 @@ for(const id of films){
    if(state==='stalled')r.film.send('waiting');
    r.tick(215);assert.equal(r.ended(),0);stop(r);
    assert.equal(r.ended(),1);
+   if(event==='escape')assert.equal(r.window.ccxOpeningState.interacted,true);
    r.film.send('playing');r.film.send('ended');r.film.send('error');
    for(const reject of r.requests)reject();
    r.check();assert.equal(r.store.get(key),['static','starting'].includes(state)?'':id);
@@ -134,6 +162,7 @@ for(const id of films){
    const r=start(id);r.film.send('playing');
    const point={pointerType:pointer,pointerId:12,clientX:23,clientY:55,target:finish==='speaker'?r.sound:r.button};
    assert.equal(r.document.send('pointerdown',point),finish!=='speaker');
+   assert.equal(r.window.ccxOpeningState.interacted,true);
    if(finish==='hold'||finish==='speaker'){r.film.send('ended');r.tick(510);}
    if(finish==='cancel'){r.document.send('pointercancel',point);interrupts.escape(r);}
    else assert.ok(r.document.send('pointerup',point));
@@ -160,7 +189,7 @@ for(const id of films){
   toggle();toggle();
   if(order==='throw')r.film.throwOnPlay=true;
   if(order!=='old-muted')toggle();
-  if(order==='after-end')interrupts.notification(r);
+  if(order==='after-end')interrupts.pagehide(r);
   if(order==='old'||order==='old-muted'||order==='old-new')r.requests[1]();
   if(order.includes('new')||order==='after-end')r.requests[2]();
   if(order==='new-old')r.requests[1]();
@@ -207,10 +236,10 @@ for(const id of films){
     if(mode==='reject'||mode==='reversed')r.requests[0]();
     if(mode!=='reject')r.film.send('error');
     if(mode==='both')r.requests[0]();
-    if(mode==='notice')interrupts.notification(r);
+    if(mode==='notice'){notify(r);assert.equal(r.ended(),0);assert.equal(r.window.ccxOpeningState.notice,true);}
     if(mode==='skip')r.tap('touch');
     r.tick(0);
-    if(!['notice','skip'].includes(mode)){
+    if(mode!=='skip'){
      assert.equal(r.film.src,light);assert.equal(r.requests.length,2);
      if(mode==='late-reject')r.requests[0]();
      if(mode==='both-fail'){r.requests[1]();r.tick(380);}
@@ -237,15 +266,15 @@ for(const id of films){
    await settle();
    if(['notice','late','late-error'].includes(mode)){
     r.tick(249);assert.equal(r.requests.length,0);
-    if(mode==='notice')interrupts.notification(r);
+    if(mode==='notice'){notify(r);assert.equal(r.ended(),0);assert.equal(r.window.ccxOpeningState.notice,true);}
     r.tick(1);
-    if(mode!=='notice')assert.equal(r.film.src,light);
+    assert.equal(r.film.src,light);
     if(mode==='late-error')r.requests[0]();
     resolve(null);await settle();
     if(mode==='late-error')r.tick(380);
    }else assert.equal(r.store.has('ccx:marks5:hd:'+id),false);
    if(!r.ended()){assert.equal(r.film.src,light);r.film.send('playing');interrupts.escape(r);}
-   r.check();assert.equal(r.requests.length,mode==='notice'?0:1);assert.deepEqual(r.released,[]);
+   r.check();assert.equal(r.requests.length,1);assert.deepEqual(r.released,[]);
   });
  }
 }

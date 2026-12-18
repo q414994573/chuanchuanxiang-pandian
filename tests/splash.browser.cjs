@@ -43,6 +43,7 @@ async function simulate(browser,width,height,mode,index=0){
    if(mode==='missing-script')html=html.replace(/<script id="ccx-opening">[\s\S]*?<\/script>/,'');
    return r.fulfill({contentType:'text/html',body:html});
   }
+  if(u.pathname.endsWith('/notice-navigation.js')&&mode==='notice')return r.fulfill({contentType:'text/javascript',path:path.join(root,u.pathname)});
   if(u.pathname.endsWith('preview.bundle.js'))return r.fulfill({contentType:'text/javascript',body:example(delay)});
   if(u.pathname.endsWith('preview.css'))return r.fulfill({contentType:'text/css',body:fs.readFileSync(path.join(root,'redesign-preview/preview.css'))});
   if(u.pathname.endsWith('.mp4'))return r.fulfill({contentType:'video/mp4',path:path.join(root,u.pathname)});
@@ -51,7 +52,7 @@ async function simulate(browser,width,height,mode,index=0){
  await page.goto(url+(mode==='notice'?'?notice=count-sample/initial':mode==='rescue'?'rescue.html':''),{waitUntil:'domcontentloaded'});
  const active=page.locator('#ccx-welcome');
  if(mode==='geometry')await require('./splash-edges.cjs')(page,width,height,'abcde'[index]);
- else if(['disabled','reduce','notice','rescue'].includes(mode)){
+ else if(['disabled','reduce','rescue'].includes(mode)){
   assert.equal(await active.count(),0);assert.equal(await page.evaluate(()=>window.plays),0);
  }else if(mode==='missing-script'){
   await active.waitFor({state:'hidden',timeout:7400});
@@ -64,7 +65,34 @@ async function simulate(browser,width,height,mode,index=0){
   assert.equal(await active.count(),1,mode);
   if(mode==='return')await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
   else if(mode==='hide')await page.evaluate(()=>dispatchEvent(new Event('pagehide')));
-  else if(mode==='warm-notice')await page.evaluate(()=>dispatchEvent(new Event('ccx-notice-open')));
+  else if(mode==='warm-notice'||mode==='notice'){
+   if(mode==='notice'){
+    assert.equal(await page.evaluate(()=>window.ccxNoticeNavigation.hasPending()&&!location.search),true);
+    assert.equal(await page.evaluate(()=>window.ccxOpeningState.notice),true);
+   }
+   assert.deepEqual(await page.evaluate(()=>{
+    dispatchEvent(new Event('ccx-notice-open'));dispatchEvent(new Event('ccx-notice-open'));
+    return [window.ends,window.plays,window.ccxOpeningState.active,window.ccxOpeningState.notice];
+   }),[0,1,true,true]);
+   await page.evaluate(()=>window.movie.dispatchEvent(new Event('ended')));
+   await active.waitFor({state:'detached'});
+   assert.deepEqual(await page.evaluate(()=>{
+    dispatchEvent(new Event('ccx-notice-open'));
+    return [window.ends,window.plays,window.ccxOpeningState.active,window.ccxOpeningState.interacted];
+   }),[1,1,false,false]);
+  }
+  else if(mode==='reload'){
+   // An update uses location.reload(). The new document must not replay
+   // the movie, and the next ordinary launch still gets its own opening.
+   assert.equal(await page.evaluate(()=>window.plays),1);
+   await page.evaluate(()=>window.movie.dispatchEvent(new Event('ended')));
+   await active.waitFor({state:'detached'});
+   await page.reload({waitUntil:'domcontentloaded'});
+   assert.deepEqual(await page.evaluate(()=>[window.plays,window.ends,window.ccxOpeningState.active]),[0,1,false]);
+   await page.goto(url+'?fixture=new-launch',{waitUntil:'domcontentloaded'});
+   assert.deepEqual(await page.evaluate(()=>[window.plays,window.ends,window.ccxOpeningState.active]),[1,0,true]);
+   await page.evaluate(()=>window.movie.dispatchEvent(new Event('ended')));
+  }
   else if(mode==='stall')await page.evaluate(()=>window.movie.dispatchEvent(new Event('waiting')));
   else if(mode==='keyboard'){await page.locator('.skip').focus();await page.keyboard.press('Enter');}
   else if(mode==='hold'){
@@ -91,6 +119,7 @@ async function simulate(browser,width,height,mode,index=0){
  if(mode!=='missing-script'){
   await active.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>window.ends),1);
  }
+ if(['mouse','touch','keyboard','hold','sound'].includes(mode))assert.equal(await page.evaluate(()=>window.ccxOpeningState.interacted),true);
  assert.equal(await page.evaluate(()=>window.clicked||0),0,'skip must not reach the order');
  await page.locator('#fixture-action').click();
  assert.equal(await page.evaluate(()=>window.clicked),1);
@@ -155,7 +184,7 @@ async function real(browser){
  };
  for(const [i,[w,h]] of devices.entries())await run(w,h,'geometry',i%5);
  for(const width of [320,390,430])for(const mode of ['mouse','touch','keyboard','hold','sound','return','blocked','bad-file','reduce','slow-app'])await run(width,844,mode);
- for(const mode of ['late','save-data','no-decoder','expiry','missing-script','hide','warm-notice','notice','rescue','no-repeat','disabled','storage-failure','stall'])await run(393,852,mode);
+ for(const mode of ['late','save-data','no-decoder','expiry','missing-script','hide','warm-notice','notice','reload','rescue','no-repeat','disabled','storage-failure','stall'])await run(393,852,mode);
  await real(browser);
  }finally{await browser.close();}
  report.passed=report.cases.length;fs.writeFileSync(path.join(output,'splash-report.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));if(report.errors.length)process.exitCode=1;

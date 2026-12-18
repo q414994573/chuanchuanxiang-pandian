@@ -38,12 +38,28 @@ const styles=fs.readFileSync('ordering/'+sheet);
 const ref=/href="\.\.\/redesign-preview\/preview\.css\?v=[^"]+"/;
 if(!styles.length||!ref.test(html))throw Error('Check stylesheet reference');
 html=html.replace(ref,'href="'+sheet+'?v='+hash(styles).slice(0,16)+'"');
-fs.writeFileSync(entry,html);
-const files=['index.html','./assets/emblem-small.png','./assets/overlay-relief-aligned.png','./firebase-config.json','../current-order.json','../redesign-preview/aliases.json',...Array.from(html.matchAll(/(?:src|href)="((?:\.\.?\/)[^"]+\.(?:js|css)(?:\?[^"]+)?)"/g),m=>m[1])];
-const digests=Object.fromEntries(files.map(path=>[path,hash(fs.readFileSync('ordering/'+path.split('?')[0]))]));
-const manifest=JSON.stringify({version:hash(JSON.stringify(digests)).slice(0,16),digests});
+// Runtime identity also covers worker-only changes. Keep this independent
+// from the digest of the final HTML (which contains the identity itself).
 const file='ordering/phone-service.js';
-const worker=fs.readFileSync(file,'utf8');
-if(!/^const introManifest=.*$/m.test(worker))throw Error('Missing optional media inventory');
-fs.writeFileSync(file,worker.replace(/^const shellManifest=.*$/m,'const shellManifest='+manifest+';')
- .replace(/^const introManifest=.*$/m,'const introManifest='+JSON.stringify(videos)+';'));
+const worker=fs.readFileSync(file,'utf8')
+ .replace(/^const introManifest=.*$/m,'const introManifest='+JSON.stringify(videos)+';');
+const install=hash(fs.readFileSync('ordering/install.js')).slice(0,16);
+html=html.replace(/src="[.]\/install[.]js[?]v=[^"]+"/,'src="./install.js?v='+install+'"');
+const meta=/<meta name="ccx-version" content="[0-9a-f]{16}">/;
+if(!html.includes('src="./install.js?v='+install+'"')||!meta.test(html))throw Error('Missing client build references');
+html=html.replace(meta,'<meta name="ccx-version" content="0000000000000000">');
+const files=['index.html','./assets/emblem-small.png','./assets/overlay-relief-aligned.png','./firebase-config.json','../current-order.json','../redesign-preview/aliases.json',...Array.from(html.matchAll(/(?:src|href)="((?:\.\.?\/)[^"]+\.(?:js|css)(?:\?[^"]+)?)"/g),m=>m[1])];
+const digests=Object.fromEntries(files.map(path=>[path,path==='index.html'?hash(html):hash(fs.readFileSync('ordering/'+path.split('?')[0]))]));
+const workerSlot=/^const shellManifest=.*$/m;
+if(!/^const introManifest=.*$/m.test(worker)||!workerSlot.test(worker))throw Error('Missing worker inventories');
+const build=hash(JSON.stringify(digests)+worker.replace(workerSlot,'')).slice(0,16);
+html=html.replace(meta,'<meta name="ccx-version" content="'+build+'">');
+fs.writeFileSync(entry,html);
+digests['index.html']=hash(html);
+const version=hash(JSON.stringify(digests)).slice(0,16);
+const manifest=JSON.stringify({version,build,digests});
+fs.writeFileSync(file,worker.replace(workerSlot,'const shellManifest='+manifest+';'));
+// Network-only. Keep release lookup out of both versioned shell caches and
+// the standby's mirror. Its payload is never used to choose a script URL.
+const summary='优化自动登录和通知开场，支持在安全时机更新。盘货中不会自动刷新。';
+fs.writeFileSync('ordering/release.json',JSON.stringify({build,version,entry:digests['index.html'],summary})+'\n');

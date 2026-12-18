@@ -652,3 +652,20 @@ dialog[open] > #ccx-return-state[data-wait=text].return-failed {top:auto;bottom:
 [data-feedback] .opening-choice{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between}
 .opening-choice span{display:inline-block;border-radius:1em;padding:.1em .8em;color:#fff;background:#716660}
 .opening-choice[aria-checked=true] span{background:var(--red)}
+
+/* Updates sit below the brand, outside the editable order and sticky controls. */
+.tabs button.has-release{position:relative}
+.tabs button.has-release::after{content:"";position:absolute;top:calc(50% - 11px);left:calc(50% + 21px);width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 0 1px #fff}
+.release-strip{display:flex;align-items:center;gap:8px;color:#48151a;background:#fffaf8;border:1px solid #edcfc6;border-radius:15px;margin:8px 12px 0;padding:10px}
+.release-strip svg{color:var(--red);flex:none}
+.release-strip div{flex:1;font-size:16px}
+.release-strip span{display:block;font-size:12px;font-weight:400;color:#715851;margin-top:3px}
+.release-strip button{min-height:44px;min-width:44px;font-size:14px;padding:6px 10px;width:auto}
+.release-strip button:not(.primary){color:#755e58;background:transparent;border:0}
+.update-info dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 8px;align-items:center;font-size:14px}
+.update-info dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.update-info dt{color:var(--muted)}
+.update-actions{display:flex;gap:8px}
+.update-actions button{flex:1;min-height:44px}
+.update-info [hidden]{display:none!important}
+@media(max-width:374px){.release-strip{gap:3px;padding:8px}.release-strip svg{display:none}.release-strip button{padding:5px 7px}.release-strip strong{font-size:15px}}

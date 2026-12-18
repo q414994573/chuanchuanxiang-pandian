@@ -22,7 +22,9 @@ const base='https://ccx.invalid/ordering/',rescue=require('../scripts/recovery-p
     return fs.existsSync(file)?r.fulfill({path:file}):r.abort();
    });
    await page.goto(base+'?fixture=1#keep',{waitUntil:'commit'});
-   await page.getByText('去登录',{exact:true}).first().waitFor({timeout:15000});
+   await page.locator('#login input[name=account]').waitFor({timeout:15000});
+   await page.locator('#login input[type=password]').waitFor({timeout:15000});
+   await page.locator('#login button[type=submit]').waitFor({timeout:15000});
    assert.equal(rescues,mode==='normal'?0:1);
    assert.equal(page.url(),base+(rescues?'rescue.html':'')+'?fixture=1#keep');
    assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('fixture'),!!window.stale]),['kept',false]);

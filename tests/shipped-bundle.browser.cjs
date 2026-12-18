@@ -76,6 +76,13 @@ const scenarios=[
     await page.evaluate(()=>document.documentElement.style.removeProperty('--safe-top'));
     await waitForStickyOffset();
     assert.deepEqual(await headerGeometry(),initial);
+    // The login form can mount under the opening. Verify what an operator
+    // actually sees when the cover has left before capturing the artifact.
+    await page.locator('#ccx-welcome').waitFor({state:'detached',timeout:10000});
+    await page.locator('#login input[name=account]').waitFor({state:'visible',timeout:5000});
+    await page.locator('#login input[type=password]').waitFor({state:'visible',timeout:5000});
+    await page.locator('#login button[type=submit]').waitFor({state:'visible',timeout:5000});
+    assert.equal(await page.locator('#ccx-return-state').count(),0);
     await page.screenshot({path:path.join(output,'production-login.png')});
    }
    if(scenario.mode==='normal'){

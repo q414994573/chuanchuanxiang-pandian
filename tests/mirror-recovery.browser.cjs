@@ -70,7 +70,9 @@ const main=http.createServer((req,res)=>{
    const blocked=['corrupt','both','cors'].includes(mode);
    if(blocked){await p.getByText('打开独立备用站',{exact:true}).waitFor({state:'visible',timeout:15000});assert.equal(await p.locator('#app').count(),0);}
    else{
-    await p.getByText('去登录',{exact:true}).first().waitFor({timeout:15000});
+    await p.locator('#login input[name=account]').waitFor({timeout:15000});
+    await p.locator('#login input[type=password]').waitFor({timeout:15000});
+    await p.locator('#login button[type=submit]').waitFor({timeout:15000});
     assert.equal(p.url(),dest);
    }
    assert.equal(await p.evaluate(()=>localStorage.getItem('fixture-draft')),'qty-2');

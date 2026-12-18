@@ -15,8 +15,10 @@ async function smoke(url){
   });
   await p.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
   if(p.url()!==url)throw Error('Unexpected navigation '+p.url());
-  await p.getByText('去登录',{exact:true}).click({timeout:20000});
-  await p.locator('input[type=password]').first().waitFor({state:'visible',timeout:10000});
+  await p.locator('#ccx-welcome').waitFor({state:'detached',timeout:20000});
+  await p.locator('#login input[name=account]').waitFor({state:'visible',timeout:20000});
+  await p.locator('#login input[type=password]').waitFor({state:'visible',timeout:10000});
+  await p.locator('#login button[type=submit]').waitFor({state:'visible',timeout:10000});
   if(p.url()!==url)throw Error('Fallback instead of requested page');
   if(url===standby&&!await p.locator('.banner').innerText().then(s=>s.includes('备用')))throw Error('Wrong site');
   console.log('Login form verified',url);

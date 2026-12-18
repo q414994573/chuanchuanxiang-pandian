@@ -7,7 +7,7 @@ const list=[
  'index.html','current-order.json','catalog-legacy.json','count-core.js',
  ...['aliases.json','keyboard-fit.js','preview.bundle.js','preview.css'].map(x=>'redesign-preview/'+x),
  ...['index.html','firebase-config.json','manifest.webmanifest','install.js','notice-navigation.js',
- 'phone-push.js','phone-service.js','assets/emblem-small.png','assets/overlay-relief-aligned.png',
+ 'phone-push.js','phone-service.js','release.json','assets/emblem-small.png','assets/overlay-relief-aligned.png',
  'assets/icons/apple-touch-v67.png','assets/icons/icon-192-v67.png','assets/icons/icon-512-v67.png'].map(x=>'ordering/'+x)
 ];
 if(require.main===module){

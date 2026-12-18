@@ -13,6 +13,9 @@
    try{localStorage.setItem('ccx:marks5:sound:'+id,on?'on':'off');return true;}catch{return false;}
   }
  };
+ // install.js loads later. Remember early gestures and notices even when the
+ // opening has already ended by the time the app or the updater is available.
+ const opening=window.ccxOpeningState={active:false,interacted:false,notice:false};
  const welcome=document.getElementById('ccx-welcome');
  if(!welcome)return;
  const film=welcome.querySelector('video'),sound=welcome.querySelector('.sound'),skip=welcome.querySelector('.skip');
@@ -44,7 +47,7 @@
  let pendingClick=false,lastTap,releaseTimer,soundVersion=0;
  const listen=(target,type,fn,capture=false)=>target.addEventListener?.(type,fn,{capture,signal:listeners?.signal});
  const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
- // A finger can still be down when a notice or the normal exit removes the film.
+ // A finger can still be down when the normal exit removes the film.
  const release=()=>{
   clearTimeout(releaseTimer);
   if(!finished||presses.size)return;
@@ -53,7 +56,7 @@
  };
  const done=()=>{
   if(finished)return;
-  finished=true;
+  finished=true;opening.active=false;
   for(const timer of [beginTimer,endTimer,exitTimer,stallTimer])clearTimeout(timer);
   if(theme)theme.content=original;
   welcome.remove();
@@ -87,7 +90,8 @@
  try{
   const nav=performance.getEntriesByType('navigation')[0];
   // Capture notice entry before navigation removes its query parameter.
-  if(new URL(location.href).searchParams.has('notice')||/\/rescue\.html$/.test(location.pathname))return done();
+  opening.notice=new URL(location.href).searchParams.has('notice');
+  if(/\/rescue\.html$/.test(location.pathname))return done();
   window.ccxIntroHD=hd;
   if(document.hidden||motion.matches||nav?.type==='back_forward'||nav?.type==='reload')return done();
   const seenKey='ccx:marks5:last';
@@ -107,9 +111,10 @@
    sound.setAttribute('data-note',note);
   };
   // The order bundle can finish loading after the film has already gone.
-  window.ccxOpeningShown=true;
+  window.ccxOpeningShown=true;opening.active=true;
   if(theme)theme.content=getComputedStyle(welcome).getPropertyValue('--base').trim()||original;
   listen(document,'pointerdown',e=>{
+   if(!finished)opening.interacted=true;
    pendingClick=false;
    const tap=lastTap;lastTap=null;
    if(finished){
@@ -137,16 +142,17 @@
    // Some engines omit the synthetic mouse click. A later keyboard or
    // accessibility activation (detail 0) belongs to the uncovered page.
    if(pendingClick&&(e.detail||e.pointerType)){pendingClick=false;stop(e);release();return;}
-   if(!finished&&!sound.contains(e.target)){stop(e);done();}
+   if(!finished&&!sound.contains(e.target)){opening.interacted=true;stop(e);done();}
   },true);
   listen(document,'keydown',e=>{
    if(finished)return;
+   opening.interacted=true;
    if(e.key==='Tab'){
     stop(e);(document.activeElement===skip&&!sound.hidden?sound:skip).focus({preventScroll:true});
    }else if(e.key==='Escape'||(e.target!==sound&&(e.key==='Enter'||e.key===' '))){stop(e);done();}
   },true);
   sound.addEventListener('click',e=>{
-   stop(e);
+   opening.interacted=true;stop(e);
    if(finished||leaving||!playing)return;
    const version=++soundVersion;
    requested=film.muted;
@@ -166,7 +172,9 @@
   listen(document,'visibilitychange',()=>{if(document.hidden)done();});
   listen(window,'pagehide',done);
   listen(window,'pageshow',e=>{if(e.persisted)done();});
-  listen(window,'ccx-notice-open',done);
+  // Order verification can proceed beneath this single opening. Neither a
+  // first nor a subsequent notice changes its source or its deadlines.
+  listen(window,'ccx-notice-open',()=>{opening.notice=true;});
   listen(motion,'change',e=>{if(e.matches)done();});
   welcome.addEventListener('animationend',e=>{
    if(e.target===welcome||leaving&&e.target.classList.contains('film-field')&&!e.pseudoElement)done();

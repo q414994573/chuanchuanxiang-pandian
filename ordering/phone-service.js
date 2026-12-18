@@ -127,8 +127,8 @@ self.addEventListener('notificationclick',event=>{
   event.waitUntil(Promise.all([openNotice(event.notification.tag),tracking?receipt(tracking,'seen'):Promise.resolve()]));
 });
 
-// A worker owns exactly one build. Leave the old worker in charge until its tabs close.
-const shellManifest={"version":"8db56e9a6ef29043","digests":{"index.html":"4e73029647e4db4e095f347639858fd26e557091512a745a169c16852846f8c9","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"4cec872cb7c4480b6f810d5e68b7b419b2ed04827c6b7e10e6fa4a6f3df0b80b","../redesign-preview/aliases.json":"db247a9ef78dfcfd6fc06d05e2793b574fe180a8136e01cda753716ad315e03a","../redesign-preview/preview.bundle.js?v=635fc2f7a4d4cfad":"635fc2f7a4d4cfade113896e4bc9a1dd7e481243488575786ae2d9836f6c369e","../redesign-preview/preview.css?v=e1cf2a27113a9756":"e1cf2a27113a97568de3848854cb7de44d6a2e1cc0b801d45e0cd537cfb09d24","./install.js?v=20261213-review2":"c2afd849560aab6d54cdbf2c1fdbacd6b45497093cde0a945427a0488b3a9dde","./notice-navigation.js?v=20261217-recheck3":"ef034912289d42e4ababfb0c32025c8af539f031bf2598850597bc23fdd561be","../count-core.js?v=28be7a2731e2d369":"28be7a2731e2d36925a7f7d508a11ac2ad445e7ab21482f83dffae340bf17d11","./phone-push.js?v=20261216-clean1":"e61378d1830678fed106c1c7e055639c1f7fd6c63a67ef2115f1478049344395","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
+// One build per worker. Only a verified, sole client can request an early switch.
+const shellManifest={"version":"66e964902577edd2","build":"d559de6d249d9d6d","digests":{"index.html":"a191abaf0c3c1fe3553d8055b186a824fece6717ebef4ea5827aa8a99895487a","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"4cec872cb7c4480b6f810d5e68b7b419b2ed04827c6b7e10e6fa4a6f3df0b80b","../redesign-preview/aliases.json":"db247a9ef78dfcfd6fc06d05e2793b574fe180a8136e01cda753716ad315e03a","../redesign-preview/preview.bundle.js?v=6be84c20cd3555a3":"6be84c20cd3555a3df3b1921f63fdd0eea010065a0ee6136d8c97ec0b263cf94","../redesign-preview/preview.css?v=5f22b7f17729cd42":"5f22b7f17729cd420f3e0dd64cc4c11c93fd13bcc8d2ca0e34cd9323cdb25e60","./install.js?v=a3cc696959b760a1":"a3cc696959b760a15e53a11c32de3de82c28f298a1a9bc68886cfafa74cc61c2","./notice-navigation.js?v=20261217-recheck3":"ef034912289d42e4ababfb0c32025c8af539f031bf2598850597bc23fdd561be","../count-core.js?v=28be7a2731e2d369":"28be7a2731e2d36925a7f7d508a11ac2ad445e7ab21482f83dffae340bf17d11","./phone-push.js?v=20261216-clean1":"e61378d1830678fed106c1c7e055639c1f7fd6c63a67ef2115f1478049344395","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
 const prefix='ccx-ordering-opening-',nameOfShell=prefix+shellManifest.version;
 const rootURL=new URL('index.html',self.registration.scope).href;
 const resources=new Map(Object.entries(shellManifest.digests).map(([p,d])=>[new URL(p,rootURL).href,d]));
@@ -171,7 +171,7 @@ async function stage(){
   return [url,{bytes,type:r.headers.get('Content-Type')}];
  }));
  await storeAssets(rows);
- if(!(await complete()))throw Error('离线资源不完整');
+ if(!(await complete(true)))throw Error('离线资源不完整');
 }
 async function storeAssets(rows){
  try{
@@ -190,7 +190,7 @@ async function storeAssets(rows){
  }
 }
 async function complete(verify=false){
- // Only the explicit diagnostic hashes the entire shell. Normal navigation
+ // Diagnostics and release transitions verify every byte. Normal navigation
  // keeps its cheap presence check and validates each asset as it is served.
  return (await Promise.all([...resources.keys()].map(url=>saved(url,verify)))).every(Boolean);
 }
@@ -198,15 +198,98 @@ self.addEventListener('install',ev=>ev.waitUntil(stage().catch(async err=>{
  // Keep push available on a first installation even if the network drops.
  if(self.registration.active)throw err;
 })));
-self.addEventListener('activate',ev=>ev.waitUntil((async()=>{
- if(!await complete().catch(()=>false))return;
- for(const key of await caches.keys().catch(()=>[]))if(key.startsWith(prefix)&&key!==nameOfShell)await caches.delete(key).catch(()=>{});
+let switching=false,previousShell;
+async function siteWindows(){
+ const scope=new URL(self.registration.scope);
+ return (await clients.matchAll({type:'window',includeUncontrolled:true})).filter(page=>{
+  const url=new URL(page.url);
+  return url.origin===scope.origin&&url.pathname.startsWith(scope.pathname);
+ });
+}
+async function pruneShells(){
+ // Keep the previous generation through a requested switch. If the worker
+ // restarted and lost its handshake, defer pruning until a safe activation.
+ if(!await complete(true)||(!previousShell&&(await siteWindows()).length))return;
+ const stale=key=>key?.startsWith(prefix)&&key!==nameOfShell&&key!==previousShell;
+ for(const key of await caches.keys().catch(()=>[]))if(stale(key))await caches.delete(key).catch(()=>{});
  if(typeof indexedDB.databases==='function')for(const x of await indexedDB.databases().catch(()=>[])){
-  if(x.name?.startsWith(prefix)&&x.name!==nameOfShell)indexedDB.deleteDatabase(x.name);
+  if(stale(x.name))indexedDB.deleteDatabase(x.name);
  }
-})()));
+}
+self.addEventListener('activate',ev=>ev.waitUntil(pruneShells().catch(()=>{})));
+function eligible(page){
+ if(!page?.id||page.type!=='window'||page.visibilityState!=='visible'||
+   !['top-level','auxiliary'].includes(page.frameType))return false;
+ const url=new URL(page.url),scope=new URL(self.registration.scope);
+ return url.origin===scope.origin&&[scope.pathname,scope.pathname+'index.html'].includes(url.pathname);
+}
+async function alone(id){
+ const pages=await siteWindows();
+ return pages.length===1&&pages[0].id===id&&eligible(pages[0]);
+}
+function askWorkerOrPage(to,port){
+ return new Promise(resolve=>{
+  const finish=reply=>{clearTimeout(timer);port.onmessage=port.onmessageerror=null;resolve(reply);};
+  const timer=setTimeout(()=>finish(null),1500);
+  port.onmessage=e=>finish(e.data);
+  port.onmessageerror=()=>finish(null);
+  to();
+ });
+}
+// A waiting worker has no controlled clients. Ask the active worker to
+// independently identify its only controlled window, using a private port.
+async function ownedPage(source,id,port){
+ const reg=self.registration;
+ if(!source||reg.waiting!==source||reg.active!==self.serviceWorker)return;
+ const pages=await clients.matchAll({type:'window'});
+ port.postMessage({ok:pages.length===1&&pages[0].id===id&&eligible(pages[0]),version:shellManifest.version});
+}
+async function switchBuild(source,version,port){
+ const reg=self.registration,active=reg.active,waiting=self.serviceWorker;
+ const current=()=>version===shellManifest.version&&waiting?.state==='installed'&&
+  waiting===reg.waiting&&!reg.installing&&active?.state==='activated'&&active===reg.active;
+ if(!current())return 'changed';
+ if(!eligible(source)||!await alone(source.id))return 'windows';
+ const {port1,port2}=new MessageChannel();
+ let owner;
+ try{
+  owner=await askWorkerOrPage(()=>active.postMessage({type:'ccx-owned',id:source.id},[port2]),port1);
+ }finally{port1.close();}
+ if(owner?.ok!==true||!owner.version||owner.version===version)return 'windows';
+ if(!await complete(true))return 'integrity';
+ if(!current())return 'changed';
+ if(!await alone(source.id))return 'windows';
+ const reply=await askWorkerOrPage(()=>port.postMessage({type:'ccx-confirm',version}),port);
+ if(reply?.type!=='ccx-confirm'||reply.version!==version||reply.ok!==true)return 'cancelled';
+ if(!await alone(source.id))return 'windows';
+ if(!current())return 'changed';
+ previousShell=prefix+owner.version;
+ await self.skipWaiting();
+ return '';
+}
+async function requestSwitch(ev,port){
+ const version=shellManifest.version;
+ let reason='busy';
+ if(!switching){
+  switching=true;
+  try{reason=await switchBuild(ev.source,ev.data.version,port);}
+  catch{reason='failed';}
+  finally{switching=false;}
+ }
+ port.postMessage({type:'ccx-result',version,ok:!reason,reason});
+ port.close();
+}
+function shellVersion(){
+ const {version,build,digests}=shellManifest;
+ return build?{version,build,entry:digests['index.html']}:{version};
+}
 self.addEventListener('message',ev=>{
- if(ev.data==='ccx-shell-status')ev.waitUntil(complete(true).catch(()=>false).then(ok=>ev.ports[0]?.postMessage({ok,version:shellManifest.version})));
+ const port=ev.ports?.[0];
+ if(!port)return;
+ if(ev.data==='ccx-shell-status')ev.waitUntil(complete(true).catch(()=>false).then(ok=>port.postMessage({ok,...shellVersion()})));
+ if(ev.data==='ccx-shell-version')port.postMessage(shellVersion());
+ if(ev.data?.type==='ccx-owned')ev.waitUntil(ownedPage(ev.source,ev.data.id,port).catch(()=>{}));
+ if(ev.data?.type==='ccx-activate')ev.waitUntil(requestSwitch(ev,port));
 });
 // Only recover exact public release bytes. Never pass through the incoming
 // navigation, notification tag, credentials or any private API requests.
