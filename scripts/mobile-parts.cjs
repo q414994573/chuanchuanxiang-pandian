@@ -1,5 +1,5 @@
 'use strict';
-// Balance long-running device checks. New tests always land in general.
+// Balance long-running device checks. Unassigned tests always land in general.
 const assigned = {
  'speech-navigation': 'navigation',
  'multi-search': 'search',
@@ -8,6 +8,10 @@ const assigned = {
  'search-progress': 'input',
  'search-hub': 'input',
  'splash': 'opening',
+ 'auth-entry': 'opening',
+ 'version-cross': 'opening',
+ 'version-panel': 'opening',
+ 'shell-upgrade': 'opening',
  'catalog-expansion': 'opening'
 };
 module.exports = (files,part)=>{

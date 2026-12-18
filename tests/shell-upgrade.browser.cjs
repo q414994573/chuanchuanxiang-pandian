@@ -77,7 +77,19 @@ async function update(page){
   await p.waitForFunction(()=>navigator.serviceWorker.getRegistration().then(r=>r?.active?.state==='activated'));
   return p;
  }
- const check=(page,slot,manifest)=>version(page,slot).then(s=>assert.deepEqual(s,{ok:true,version:manifest.version}));
+ // The previous worker has the legacy two-field reply. Require both new
+ // bindings as well as the stored-byte and version checks on the new one.
+ const check=async(page,slot,manifest)=>{
+  const expected={ok:true,version:manifest.version};
+  if(manifest===target){
+   const release=JSON.parse(files.get('ordering/release.json'));
+   expected.build=release.build;expected.entry=hash(files.get(entry));
+   assert.equal(release.version,target.version);
+   assert.equal(target.build,release.build);
+   assert.equal(expected.entry,release.entry);
+  }
+  assert.deepEqual(await version(page,slot),expected);
+ };
  try{
   await launch();
   // The separate page must boot without any additional static requests.

@@ -161,8 +161,9 @@ async function run(browser,gap,scenario){
    while(Date.now()<timeout&&!traces.some(([v,f])=>v===latest.build&&f==='app.js')){
     await p.waitForTimeout(50);
    }
-   await p.waitForFunction(async target=>{
-    const reg=await navigator.serviceWorker.getRegistration();
+   await p.evaluate(async()=>{window.fixtureReg=await navigator.serviceWorker.getRegistration();});
+   await p.waitForFunction(target=>{
+    const reg=window.fixtureReg;
     return ccxUpdate.getState().latest===target&&!ccxUpdate.getState().checking&&!reg.installing&&!reg.waiting;
    },latest.build);
    assert(traces.some(([v,f])=>v===latest.build&&f==='app.js'),'the mismatched application must have been downloaded');
@@ -198,10 +199,15 @@ async function run(browser,gap,scenario){
    await p.close();
    p=await ctx.newPage();
    await p.goto(origin+'/observer');
-   await p.waitForFunction(async url=>{
-    const reg=await navigator.serviceWorker.getRegistration(url);
-    return reg&&!reg.waiting&&reg.active?.state==='activated';
-   },url);
+   // Wait for the actual active build, not just registration or a pending
+   // promise. Rapid reopening during installation can still serve the old HTML.
+   await p.evaluate(async url=>{window.fixtureReg=await navigator.serviceWorker.getRegistration(url);},url);
+   await p.waitForFunction(()=>!fixtureReg.installing&&!fixtureReg.waiting&&fixtureReg.active?.state==='activated');
+   assert.equal(await p.evaluate(async()=>new Promise((resolve,reject)=>{
+    const c=new MessageChannel(),timer=setTimeout(()=>reject(Error('version timeout')),5000);
+    c.port1.onmessage=e=>{clearTimeout(timer);c.port1.close();resolve(e.data.build);};
+    fixtureReg.active.postMessage('ccx-shell-version',[c.port2]);
+   })),latest.build);
    await p.goto(url);
    await loaded(latest.build,[latest.build]);
   }else{

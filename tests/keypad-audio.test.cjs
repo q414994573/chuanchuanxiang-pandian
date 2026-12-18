@@ -94,7 +94,7 @@ test('only trusted visible keyboard events can play, and audio stops on hiding',
 test('daily and manual cleanup preserve all media preferences, clips and loader assets',async()=>{
  const key='ccx-ordering-draft-v1',current=Core.create(source,'2026-12-18','count-current');
  const raw=JSON.stringify({draft:current}),store=new Map([[key,raw],[key+':before-shared:1',raw]]);
- const prefs=new Map([[key+':feedback:digits','off'],[key+':feedback','{"sound":true}'],['ccx-persistence-asked','1']]);
+ const prefs=new Map([[key+':feedback:digits','off'],[key+':feedback','{"sound":true}'],['ccx-persistence-asked','1'],['ccx:release:later','aabbccddeeff0011']]);
  for(const id of 'abcde'){
   prefs.set('ccx:marks5:sound:'+id,'off');prefs.set('ccx:marks5:hd:'+id,'ready');
  }
@@ -120,9 +120,20 @@ test('daily and manual cleanup preserve all media preferences, clips and loader 
  const keep='ccx-ordering-opening-'+manifest.version;
  const caches=new Set([keep,'ccx-intro-media-v1','ccx-notification-receipts-v1','ccx-ordering-opening-old']);
  const events={};
- vm.runInNewContext(worker,{URL,self:{registration:{scope:'https://ccx.invalid/ordering/'},addEventListener:(k,v)=>events[k]=v},
-  indexedDB:{},caches:{open:async()=>({match:async()=>true}),keys:async()=>[...caches],delete:async k=>caches.delete(k)}});
+ // A boolean hit no longer proves integrity. Supply each real cached
+ // response and explicitly model natural activation after the last tab exits.
+ const scope='https://ccx.invalid/ordering/';
+ const assets=new Map(Object.keys(manifest.digests).map(file=>[
+  new URL(file,scope).href,fs.readFileSync(__dirname+'/../ordering/'+file.split('?')[0])
+ ]));
+ const read=new Set();
+ vm.runInNewContext(worker,{URL,crypto:globalThis.crypto,Response,clients:{matchAll:async()=>[]},
+  self:{registration:{scope},addEventListener:(k,v)=>events[k]=v},indexedDB:{},
+  caches:{open:async key=>({match:async url=>{
+   assert.equal(key,keep);read.add(url);return new Response(assets.get(url));
+  }}),keys:async()=>[...caches],delete:async k=>caches.delete(k)}});
  let task;events.activate({waitUntil:p=>task=p});await task;
+ assert.deepEqual(read,new Set(assets.keys()));
  assert.deepEqual([...caches],[keep,'ccx-intro-media-v1','ccx-notification-receipts-v1']);
 });
 
