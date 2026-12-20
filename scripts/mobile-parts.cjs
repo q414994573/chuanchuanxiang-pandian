@@ -1,6 +1,9 @@
 'use strict';
 // Balance long-running device checks. Unassigned tests always land in general.
 const assigned = {
+ 'store-device-entry': 'opening',
+ 'store-device-workflow': 'navigation',
+ 'store-device-audio': 'input',
  'speech-navigation': 'navigation',
  'multi-search': 'search',
  'scoped-count-next': 'search',

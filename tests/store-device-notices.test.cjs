@@ -1,0 +1,177 @@
+'use strict';
+// Phone APIs, pages and transport are in-memory fixtures. Run the actual opt-in,
+// push receiver and notice navigation together; no requests leave this process.
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
+const {readFileSync}=require('node:fs');
+const {randomUUID}=require('node:crypto');
+const {profiles}=require('./store-devices.cjs');
+const script=name=>new vm.Script(readFileSync(require.resolve('../ordering/'+name+'.js'),'utf8'),{filename:name+'.js'});
+const settings=script('phone-push'),receiver=script('phone-service'),navigation=script('notice-navigation');
+const scope='https://shop.invalid/ordering/',service='https://push.invalid';
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+
+function device(profile){
+ const android=profile.id==='boss',uid=profile.id;
+ const provider=android?'https://fcm.googleapis.com/fcm/send/':'https://web.push.apple.com/';
+ const cards=[],listed=[],receipts=[],calls=[],storage=new Map(),cache=new Map();
+ const state={sub:null,permission:'default',grants:0,subscriptions:0,settingsOnline:true,ordersOnline:true};
+ const Notification={
+  get permission(){return state.permission;},
+  async requestPermission(){state.grants++;return state.permission='granted';}
+ };
+ const registration={
+  scope,
+  pushManager:{
+   async getSubscription(){return state.sub;},
+   async subscribe(options){
+    const endpoint=provider+uid+'-'+(++state.subscriptions);
+    return state.sub={endpoint,options,
+     toJSON:()=>({endpoint,keys:{auth:'test',p256dh:'test'}}),
+     async unsubscribe(){state.sub=null;return true;}};
+   }
+  },
+  async showNotification(title,options){
+   if(state.permission!=='granted')throw Error('display blocked');
+   const card={title,...structuredClone(options),close(){this.closed=true;}};
+   cards.push(card);
+  },
+  async getNotifications({tag}={}){
+   listed.push(tag);
+   return cards.filter(n=>!n.closed&&(!tag||n.tag===tag));
+  }
+ };
+ function loadSettings(){
+  let Panel;
+  const window={Notification,PushManager:class{}};
+  class Element{
+   setAttribute(){}
+   replaceChildren(){this.children=[];}
+   append(...nodes){(this.children??=[]).push(...nodes);}
+  }
+  const navigator={userAgent:profile.userAgent,standalone:!android,serviceWorker:{
+   register:async()=>registration,ready:Promise.resolve(registration),getRegistration:async()=>registration
+  }};
+  settings.runInNewContext({window,navigator,Notification,HTMLElement:Element,Uint8Array,atob,btoa,setTimeout,clearTimeout,
+   customElements:{define:(_,cls)=>Panel=cls},
+   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+   document:{querySelectorAll:()=>[],createElement:()=>new Element()},
+   fetch:async(url,init)=>{
+    if(url===service+'/order-notice/version')return Response.json({version:'order10'});
+    calls.push({path:new URL(url).pathname,auth:init.headers.Authorization,body:JSON.parse(init.body)});
+    if(!state.settingsOnline)throw Error('offline');
+    if(url===service+'/key')return Response.json({key:'YQ'});
+    return new Response(null,{status:url===service+'/subscribe'?204:404});
+   }
+  });
+  const api=window.ccxPhone;
+  const panel=()=>{const el=new Panel();el.connectedCallback();return el.children[0].children;};
+  return {api,panel,open:()=>api.session(service,{uid,getIdToken:async()=>uid})};
+ }
+ function page(url=scope){
+  const location=new URL(url),hooks={},window={},checks=[],reads=[];
+  const element=()=>({dataset:{},addEventListener(){}});
+  const view=element(),hint={...element(),querySelector:element,querySelectorAll:()=>[view,element()]};
+  const dialog={...element(),querySelector:element,showModal(){this.open=true;},close(){this.open=false;}};
+  const tab={url,frameType:'top-level',visibilityState:'hidden',focused:false,checks,reads,hint,view,
+   async focus(){this.focused=true;this.visibilityState='visible';},
+   postMessage(data){hooks.message({data,origin:location.origin});}};
+  navigation.runInNewContext({window,location,URL,history:{replaceState:(_,__,next)=>tab.url=next.href},
+   document:{getElementById:id=>id==='notice-hint'?hint:dialog},
+   navigator:{userAgent:profile.userAgent,serviceWorker:{addEventListener:(name,fn)=>hooks[name]=fn}}});
+  tab.nav=window.ccxNoticeNavigation;
+  tab.nav.ready({latest:async tag=>{checks.push(tag);if(!state.ordersOnline)throw Error('offline');return 'amendment';},
+   read:async tag=>{reads.push(tag);return tag;},editing:()=>false});
+  return tab;
+ }
+ function wake(){
+  const hooks={};
+  receiver.runInNewContext({self:{registration,addEventListener:(name,fn)=>hooks[name]=fn},
+   URL,AbortSignal,Response,clients:{matchAll:async()=>state.tab?[state.tab]:[],
+    openWindow:async url=>{state.cold=url;state.tab=page(url);}},
+   caches:{open:async()=>({match:async key=>cache.get(key)?.clone(),put:async(key,value)=>cache.set(key,value.clone())})},
+   fetch:async(url,init)=>{receipts.push({path:new URL(url).pathname,...JSON.parse(init.body)});return new Response(null,{status:204});}
+  });
+  function fire(type,event){
+   let pending;
+   hooks[type]({...event,waitUntil:task=>pending=task});
+   assert.ok(pending);return pending;
+  }
+  return {push:message=>fire('push',{data:{json:()=>message}}),click:notification=>fire('notificationclick',{notification})};
+ }
+ return {state,cards,listed,receipts,calls,loadSettings,wake,page};
+}
+
+for(const profile of profiles){
+ const name=profile.model+(profile.id==='boss'?' / Android Chrome':' / Safari');
+ test(name+' | opt-in, revoked permission, offline reopen and recovery without repeat prompts',async()=>{
+  const d=device(profile),{state,calls}=d;
+  const session=d.loadSettings();await session.open();
+  assert.equal(state.grants,0);assert.equal(session.panel()[3].disabled,true);
+  await session.panel()[1].onclick();
+  assert.equal(state.grants,1);assert.equal(state.sub.options.userVisibleOnly,true);
+  assert.deepEqual([...state.sub.options.applicationServerKey],[97]);
+  const endpoint=state.sub.endpoint;
+  assert.equal(new URL(endpoint).hostname,profile.id==='boss'?'fcm.googleapis.com':'web.push.apple.com');
+  const enrolled=()=>calls.filter(c=>c.path==='/subscribe');
+  assert.deepEqual(enrolled().map(c=>[c.auth,c.body.endpoint]),[['Bearer '+profile.id,endpoint]]);
+  await session.panel()[3].onclick();
+  assert.match(d.cards[0].tag,/^ccx-local-display-test-/);
+  assert.deepEqual(d.listed,[d.cards[0].tag]); // Samsung Internet uses an unfiltered lookup.
+  assert.equal(session.api.noticeAccess(profile.id,100).since,100);
+  state.permission='denied';
+  assert.equal(session.api.noticeAccess(profile.id,200),null);
+  const restored=d.loadSettings();await restored.open();
+  assert.match(restored.panel()[2].textContent,/手机通知设置/);
+  assert.doesNotMatch(restored.panel()[2].textContent,/三星浏览器/);
+  assert.equal(enrolled().length,1);
+  state.permission='granted';state.settingsOnline=false;await restored.open();
+  assert.equal(restored.api.noticeAccess(profile.id,300),null);
+  assert.equal(restored.panel()[1].disabled,true);
+  state.settingsOnline=true;await restored.open();
+  assert.equal(restored.api.noticeAccess(profile.id,400).since,100);
+  assert.equal(restored.panel()[1].textContent,'关闭本机通知');
+  assert.deepEqual(enrolled().map(c=>c.body.endpoint),[endpoint,endpoint]);
+  assert.equal(state.grants,1);assert.equal(state.subscriptions,1);
+  // A browser may remove the subscription completely. Do not opt the
+  // handset back in silently or reuse its old notice cleanup boundary.
+  state.sub=null;await restored.open();
+  assert.equal(restored.panel()[1].textContent,'开启本机通知');
+  assert.equal(restored.api.noticeAccess(profile.id,500),null);
+  assert.equal(enrolled().length,2);
+  await restored.panel()[1].onclick();
+  assert.equal(state.grants,1);assert.equal(state.subscriptions,2);
+  assert.notEqual(state.sub.endpoint,endpoint);
+  assert.equal(enrolled().at(-1).body.endpoint,state.sub.endpoint);
+  assert.equal(restored.api.noticeAccess(profile.id,600).since,600);
+ });
+ test(name+' | background delivery, worker restart, duplicate, warm click, reconnect and cold click',async()=>{
+  const {state,cards,receipts,wake,page}=device(profile);
+  state.permission='granted';state.tab=page();
+  const msg=n=>({title:'Test',body:'Fixture',tag:'count-demo/amend-change-'+n,
+   orderReceipt:{id:randomUUID(),token:randomUUID()}});
+  const first=msg(1),retry=msg(1),second=msg(2);
+  await wake().push(first);
+  const sw=wake();
+  await Promise.all([sw.push(retry),sw.push(second)]);
+  assert.deepEqual(cards.map(n=>n.tag),[first.tag,second.tag]);
+  assert.equal(state.tab.focused,false);assert.deepEqual(state.tab.checks,[]);
+  const stages=m=>receipts.filter(r=>r.id===m.orderReceipt.id).map(r=>r.stage);
+  assert.deepEqual(stages(first),['received','displayed']);
+  assert.deepEqual(stages(retry),['received','duplicate']);
+  assert.deepEqual(stages(second),['received','displayed']);
+  state.ordersOnline=false;await sw.click(cards[0]);await settle();
+  assert.equal(state.tab.focused,true);assert.equal(state.cold,undefined);
+  assert.equal(state.tab.hint.dataset.noticeState,'retry');
+  state.ordersOnline=true;await state.tab.nav.resume();
+  assert.deepEqual(state.tab.checks,[first.tag,first.tag]);
+  await state.tab.view.onclick();assert.deepEqual(state.tab.reads,[first.tag]);
+  assert.equal(cards[0].closed,true);assert.ok(!cards[1].closed);
+  state.tab=null;await wake().click(cards[1]);await settle();
+  assert.equal(new URL(state.cold).searchParams.get('notice'),second.tag);
+  assert.equal(state.tab.url,scope);assert.deepEqual(state.tab.checks,[second.tag]);
+  assert.deepEqual(state.tab.reads,[]);await state.tab.view.onclick();
+  assert.deepEqual(state.tab.reads,[second.tag]);
+  assert.deepEqual(receipts.filter(r=>r.stage==='seen').map(r=>r.id),[first.orderReceipt.id,second.orderReceipt.id]);
+  assert.ok(receipts.every(r=>r.path==='/order-receipt'));
+ });
+}
