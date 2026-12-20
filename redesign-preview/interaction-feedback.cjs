@@ -7,6 +7,7 @@
 // https://webaudio.github.io/web-audio-api/#dom-audiocontext-resume
 const GAP_MS=40;
 const SOUND_SECONDS=0.03;
+const RESUME_RETRY_MS=350;
 const {rate,clips}=require('./keypad-clips.cjs');
 
 function create(win,options={}){
@@ -94,7 +95,7 @@ function create(win,options={}){
  }
  function resume(ctx){
   if(resuming?.context===ctx)return;
-  const flight={context:ctx,generation};
+  const flight={context:ctx,generation,at:now()};
   try{
    const result=ctx.resume();
    if(result&&typeof result.then==='function'){
@@ -102,13 +103,16 @@ function create(win,options={}){
     // Deliberately no playback continuation. A delayed resume can only enable
     // a later, fresh tap; it must never replay an old click after 10–20 seconds.
     Promise.resolve(result).then(()=>{if(resuming===flight)resuming=null;},()=>{
-     if(context===ctx&&generation===flight.generation)stopSound();
+     if(resuming===flight&&context===ctx&&generation===flight.generation)stopSound();
     });
    }
   }catch(e){if(context===ctx)stopSound();}
  }
- function audioContext(){
+ function audioContext(recover=false){
   if(context?.state==='closed')stopSound();
+  // A pending resume can be stranded by an iOS interruption; replace that
+  // context only on a fresh, visible user gesture, and never replay an old key.
+  if(context&&(recover||context.state==='interrupted')&&context.state!=='running'&&resuming?.context===context&&now()-resuming.at>=RESUME_RETRY_MS)stopSound();
   if(!context)context=new Audio({latencyHint:'interactive'});
   const ctx=context;
   if(ctx.state!=='running')resume(ctx);
@@ -118,7 +122,8 @@ function create(win,options={}){
   // Give the first touch that opens the pad a chance to unlock Web Audio,
   // including when the name announcement has suppressed its normal click.
   if(event?.isTrusted!==true||!prefs.sound||!visible())return;
-  try{audioContext();}catch(e){}
+  if(event.type==='pointerdown'&&event.pointerType==='touch'&&nav?.userActivation?.isActive===false)return;
+  try{audioContext(true);}catch(e){}
  }
  function bufferFor(ctx,name){
   if(buffers.has(name))return buffers.get(name);
@@ -141,7 +146,7 @@ function create(win,options={}){
    const buffer=bufferFor(ctx,name);
    node={osc:ctx.createBufferSource(),gain:ctx.createGain(),name};
    node.osc.buffer=buffer;
-   node.gain.gain.setValueAtTime(0.72,ctx.currentTime);
+   node.gain.gain.setValueAtTime(name==='del'?2.3:1.65,ctx.currentTime);
    node.osc.connect(node.gain);node.gain.connect(ctx.destination);
    node.osc.onended=()=>release(node);
    duckSound();
@@ -157,7 +162,7 @@ function create(win,options={}){
  function sound(name){
   let ctx,node;
   try{
-   ctx=audioContext();
+   ctx=audioContext(!!name);
    if(!ctx)return false;
    // Pending/interrupted audio is skipped, not queued. The underlying app
    // action continues immediately even if the browser never permits audio.
@@ -173,7 +178,7 @@ function create(win,options={}){
    const t=ctx.currentTime;
    node.osc.type='sine';node.osc.frequency.setValueAtTime(900,t);
    node.gain.gain.setValueAtTime(0,t);
-   node.gain.gain.linearRampToValueAtTime(0.035,t+0.003);
+   node.gain.gain.linearRampToValueAtTime(0.055,t+0.003);
    node.gain.gain.linearRampToValueAtTime(0,t+SOUND_SECONDS);
    node.osc.connect(node.gain);node.gain.connect(ctx.destination);
    node.osc.onended=()=>release(node);

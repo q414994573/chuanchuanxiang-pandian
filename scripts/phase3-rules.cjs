@@ -32,7 +32,8 @@ function generate({proof=false}={}){
   }
   function templateUnits(u) {
    let expected=${JSON.stringify(units)};
-   return u.diff(expected).changedKeys().hasOnly(['cn:45','other:11'])
+   return u.diff(expected).changedKeys().hasOnly(['cn:45','other:11','kr:67'])
+    && u.get('kr:67','박스') in ['박스','봉']
     && u['cn:45'] in ['', '박스', '봉'] && u['other:11'] in ['', '세트', '몸통만'];
   }
   function changedOrder(d, priorStage) {

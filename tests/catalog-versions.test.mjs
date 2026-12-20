@@ -42,7 +42,7 @@ for(const source of [legacy,JSON.parse(readFileSync('catalog-v137.json')),JSON.p
  }
  if(source===latest){
   assert.equal(order.quantities['kr:67'],2000);
-  assert.equal(order.units['kr:67'],'봉');
+  assert.equal(order.units['kr:67'],'박스');
   assert.equal(JSON.parse(order.snapshot).catalog.find(p=>p.id==='kr:67').name,'물티슈');
   order=await api.save(order.id,order,{...order.quantities,'kr:67':3000},'wipes-change-'+d.id);
   assert.equal((await api.read(order.id)).quantities['kr:67'],3000);

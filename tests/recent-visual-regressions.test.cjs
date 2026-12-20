@@ -39,6 +39,17 @@ for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
   });
   continue;
  }
+ if(file==='count-core.js'){
+  // Only authorized change after the historical pin: accept the archived
+  // wet-wipes bag catalogue alongside the new default box catalogue.
+  test('count core differs from the previous pin only by the wet-wipes compatibility line',()=>{
+   const src=read(file).toString();
+   const line="  if(p.id==='kr:67'&&p.unit==='박스'&&d.catalog.some(x=>x.id===p.id&&x.unit==='봉'))return {...p,unit:'봉'};\n";
+   a.equal(src.split(line).length,2);
+   a.equal(crypto.createHash('sha256').update(src.replace(line,'')).digest('hex'),scopePins[file]||hash);
+  });
+  continue;
+ }
  if(v77Approved.has(file))continue; // These two files are intentionally changed by v77.
  test('v76 preserve unrelated production file '+file,()=>a.equal(crypto.createHash('sha256').update(read(file)).digest('hex'),scopePins[file]||hash));
 }

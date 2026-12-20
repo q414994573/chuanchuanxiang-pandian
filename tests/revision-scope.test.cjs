@@ -34,7 +34,7 @@ for(const cat of cats)test('removed category changes are visible only in the sum
  h.ctx.cat=cat;h.ctx.productId=p.id;
  assert.equal(h.run('bossChanges()[0].id'),p.id);
  assert.ok(h.run('yellowBanner()').includes('移出'+Flow.NAMES[cat]+'（原订 1 样）'));
- assert.doesNotMatch(h.run('yellowBanner()'),/只看本版变动/);
+ assert.doesNotMatch(h.run('yellowBanner()'),/只看(?:本版|未确认)变动/);
  assert.equal(h.run('product(productId)'),undefined);
  assert.equal(h.run('orderedCount(cat)'),0);
  assert.match(h.run('blockText(cat)'),/这次不订$/);
@@ -49,7 +49,7 @@ test('adding an uncovered category is distinct from a cancellation and coexists 
  const banner=h.run('yellowBanner()'),html=h.run('Time.historyHtml(rawCatalog(),history,false)');
  assert.match(banner,/新增中国食品（现订 1 样）/);
  assert.match(banner,/移出饮料（原订 1 样）/);
- assert.match(banner,/只看本版变动/);
+ assert.match(banner,/只看(?:本版|未确认)变动/);
  assert.match(html,/未覆盖 → 4봉/);assert.match(html,/3박스 → 移出本单范围/);assert.match(html,/1봉 → 2봉/);
  assert.doesNotMatch(html,/本次不订|data-cloud="restore"/);
  h.run('yellowOnly=true');
