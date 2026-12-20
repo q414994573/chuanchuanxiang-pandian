@@ -34,6 +34,13 @@ export function store(db,uid,group='orders',actorName=''){
    query(revisions,where('revision','<=',throughRevision),newest);
   return (await getDocsFromServer(q)).docs.map(s=>decode(s.data()));
  }
+ // Authenticated, one-document fetch. It stays separate from the order history.
+ async function readAvatars(){
+  if(group!=='orders')return null;
+  online(true);
+  const asset=await getDocFromServer(doc(db,'shopAssets','orderAvatars'));
+  return asset.exists()?asset.data():null;
+ }
  // A read is the first server-confirmed view by one member of one final
  // revision. It never mutates order data or acknowledges a supplier dispatch.
  function reads(id){
@@ -102,5 +109,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {statistics,references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate,watchReads,markRead};
+ return {statistics,references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate,watchReads,markRead,readAvatars};
 }

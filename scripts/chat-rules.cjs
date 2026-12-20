@@ -23,6 +23,10 @@ const addition=`  match /orders/{orderId}/messageReads/{key} {
    allow create: if member() && validRead();
    allow update,delete: if false;
   }
+  match /shopAssets/orderAvatars {
+   allow get: if member();
+   allow list,write: if false;
+  }
 `;
 function generate(){
  const original=expected(151),marker='  match /members/{uid} {';

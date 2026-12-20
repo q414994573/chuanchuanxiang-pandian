@@ -1,5 +1,5 @@
-// Run only on the local Firestore emulator. The candidate is exactly the
-// deployed release profile plus one order-scoped, immutable collection.
+// Run only on the local Firestore emulator. Test order-scoped read receipts
+// and a single read-only avatar document using synthetic records.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -18,9 +18,13 @@ const env=await initializeTestEnvironment({projectId:'demo-ccx-message-reads',fi
 const subscriptions=[];
 try{
  const profiles=[['a','owner','甲'],['b','editor','乙'],['c','editor','丙'],['d','editor','丁',false],['e','viewer','戊']];
+ const avatars=db=>doc(db,'shopAssets','orderAvatars');
+ const sample={dawei:'demo-a',yu:'demo-b',boss:'demo-c'};
  await env.withSecurityRulesDisabled(async ctx=>{
   const admin=ctx.firestore();
   for(const [id,role,name,active=true] of profiles)await setDoc(doc(admin,'members',id),{role,name,active});
+  await setDoc(avatars(admin),sample);
+  await setDoc(doc(admin,'shopAssets','other'),{value:'private'});
  });
  const connect=id=>env.authenticatedContext(id).firestore();
  const a=connect('a'),b=connect('b'),c=connect('c'),secondB=connect('b');
@@ -54,6 +58,21 @@ try{
   await assertFails(setDoc(target(b),receipt(forge)));
  }
  const outsider=[connect('d'),connect('e'),connect('unregistered'),env.unauthenticatedContext().firestore()];
+ for(const client of [owner,peer,other])assert.deepEqual(await client.readAvatars(),sample);
+ assert.equal(await store(a,'a','sandboxOrders','甲').readAvatars(),null);
+ await denied(store(outsider[0],'d','orders','丁').readAvatars());
+ for(const db of [a,b,c])assert.deepEqual((await getDocFromServer(avatars(db))).data(),sample);
+ for(const db of outsider)await denied(getDocFromServer(avatars(db)));
+ for(const db of [a,b,...outsider]){
+  await denied(getDocsFromServer(collection(db,'shopAssets')));
+  await denied(getDocFromServer(doc(db,'shopAssets','other')));
+  await denied(getDocFromServer(doc(avatars(db),'private','details')));
+  await denied(updateDoc(avatars(db),{yu:'changed'}));
+  await denied(deleteDoc(avatars(db)));
+ }
+ await env.withSecurityRulesDisabled(ctx=>deleteDoc(avatars(ctx.firestore())));
+ for(const db of [a,b,...outsider])await denied(setDoc(avatars(db),sample));
+ console.log('PASS only active owners and editors can get the exact avatar document, with no list or client write access');
  for(const [i,db] of outsider.entries()){
   const uid=['d','e','unregistered','anonymous'][i],name=['丁','戊','己','庚'][i];
   await assertFails(setDoc(target(db,first+'_'+uid),receipt({uid,name})));

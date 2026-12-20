@@ -44,6 +44,10 @@ service cloud.firestore {
    allow create: if member() && validRead();
    allow update,delete: if false;
   }
+  match /shopAssets/orderAvatars {
+   allow get: if member();
+   allow list,write: if false;
+  }
   match /members/{uid} { allow get: if request.auth != null && request.auth.uid == uid; allow list,write: if false; }
   match /{group}/{id} {
    function permitted() { return group in ['orders','sandboxOrders'] && member(); }

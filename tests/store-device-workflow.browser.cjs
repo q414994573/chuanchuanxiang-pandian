@@ -8,13 +8,26 @@ const pw=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
 const engine=process.env.CCX_BROWSER_ENGINE||'chromium';
 const devices=profiles.filter(p=>p.engine===engine);
 const output=process.env.CCX_BROWSER_OUTPUT||path.join('/tmp/ccx-store-workflow',engine);
+// Three synthetic solid-colour WebPs. No staff images are needed in CI.
+const avatars={
+ dawei:'data:image/webp;base64,UklGRiQAAABXRUJQVlA4TBcAAAAvd8AdAAfQs0Y2ov9hABLC//9KRP9TgwA=',
+ yu:'data:image/webp;base64,UklGRiQAAABXRUJQVlA4TBcAAAAvd8AdAAfQyP4XsP9hABLC//9KRP9TgwA=',
+ boss:'data:image/webp;base64,UklGRiQAAABXRUJQVlA4TBcAAAAvd8AdAAfQ3h51sf9hABLC//9KRP9TgwA='
+};
+const names={dawei:'大伟',yu:'于姐',boss:'老板娘'};
 const fixture=path.join(__dirname,'mobile-layout.browser.cjs');
 const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0]
  .replace('localStorage.clear();','shopEpoch=null;localStorage.removeItem(KEY);')
  .replace(' state(){return {draftValues:',`
- storeOrder(reader,version=4,expired=false,orderOnly=false){
+ storeOrder(reader,version=4,expired=false,orderOnly=false,pictures){
   this.setup(reader==='dawei'?'owner':'editor','finalized');
   const names={dawei:'大伟',yu:'于姐',boss:'老板娘'};
+  this.pictureRequests=0;
+  api.readAvatars=async()=>{
+   this.pictureRequests++;
+   if(!pictures){this.pictureFailure=true;throw Error('fixture avatar service unavailable');}
+   return pictures;
+  };
   user={uid:'fixture-'+reader};member.active=true;member.name=names[reader];
   const now=Date.now(),day=koreaDay(now),key=expired?'count-expired-fixture':orderOnly?'count-reading-fixture':order.id;
   draft.date=order.date=day;draft.id=order.id=key;
@@ -22,12 +35,13 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   syncShopClock=async()=>day;
   draft.scope=['kr','cn','other','drinks'];
   const author=reader==='dawei'?'yu':'dawei',versions=[];
+  const third=Object.keys(names).find(id=>id!==author&&id!==reader);
   const changes=[[],[['cn:73',2000]],[['kr:67',0]],[['kr:49',1000],['cn:71',5000]],[['kr:48',3000]]];
   const quantities={...order.quantities,'cn:73':0,'kr:49':0,'cn:71':8000};
   const base=Number(localStorage.getItem('fixture-clock'))||now;
   localStorage.setItem('fixture-clock',String(base));
   for(let i=1;i<=version;i++){
-   const actor=i===1&&!orderOnly?reader:author;
+   const actor=i===1&&!orderOnly?reader:i===3?third:author;
    for(const [product,quantity] of changes[i-1])quantities[product]=quantity;
    for(const [id,value] of Object.entries(quantities)){
     draft.items[id].quantity=value?String(value/1000):'';
@@ -86,7 +100,7 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   acceptOrder(C.clone(latest),true);history=versions;render();window.scrollTo(0,0);
  },
  state(){return {draftValues:`);
-assert.ok(prelude.includes('storeOrder(reader,version=4,expired=false,orderOnly=false)'));
+assert.ok(prelude.includes('storeOrder(reader,version=4,expired=false,orderOnly=false,pictures)'));
 const {html}=Function('require','__dirname','__filename','process',prelude+'\nreturn {html};')(require,__dirname,fixture,process);
 const origin='https://store-phones.invalid/ordering/';
 const report={engine,passed:[],errors:[]};
@@ -121,8 +135,8 @@ async function exercise(browser,profile,standalone){
   page.on('pageerror',e=>report.errors.push(label+' '+e.message));
   await page.goto(origin);
   const tap=selector=>page.locator(selector).tap();
-  const setup=async (version=4,expired=false,orderOnly=false)=>{
-   await page.evaluate(args=>window.__ccx.storeOrder(...args),[id,version,expired,orderOnly]);await settle(page);
+  const setup=async (version=4,expired=false,orderOnly=false,pictures=avatars)=>{
+   await page.evaluate(args=>window.__ccx.storeOrder(...args),[id,version,expired,orderOnly,pictures]);await settle(page);
   };
   const tab=cat=>tap('[data-act=ordercat][data-cat="'+cat+'"]');
   const ids=()=>page.locator('#rows .order').evaluateAll(rows=>rows.map(r=>r.dataset.id).sort());
@@ -145,13 +159,20 @@ async function exercise(browser,profile,standalone){
   };
   // An expired message does not create an alert or pretend that someone
   // read it. An explicit visit still finds the original history.
-  await setup(4,true);
+  await setup(4,true,false,null);
   await unread(0);
   await tap(open);await message(4).waitFor();
   assert.equal(await thread.locator('[data-message]').count(),4);
   assert.equal(await message(1).locator('.thread-count:visible').count(),0);
+  await page.waitForFunction(()=>__ccx.pictureFailure);
+  assert.equal(await thread.locator('.thread-avatar img:visible').count(),0);
+  assert.equal((await message(1).locator('.thread-avatar').innerText()).trim(),{dawei:'伟',yu:'于',boss:'店'}[id]);
+  assert.match(await message(4).innerText(),/芝士年糕/);
+  assert.deepEqual(await page.evaluate(()=>__ccx.writes),[]);
   await close();
+  ok('failed avatar request does not interrupt messages or write receipts');
   ok('expired unread indicators disappear without deleting the message history');
+  await page.reload();
   if(standalone){
    // A person can stay in the order without opening the group at all.
    await setup(1,false,true);await unread(1);
@@ -184,7 +205,9 @@ async function exercise(browser,profile,standalone){
   await controls(page,'[data-act=ordercat]',4);
   const before=(await state()).order,expected=await page.evaluate(()=>window.__ccx.block('kr'));
   assert.match(expected,/청경채/);assert.match(expected,/팽이/);assert.doesNotMatch(expected,/물티슈/);
+  assert.equal(await page.evaluate(()=>__ccx.pictureRequests),0,'ordinary order viewing does not fetch portraits');
   await tap('[data-act=order-summary]');
+  await thread.locator('.thread-avatar img').first().waitFor();
   const summary=await thread.locator('.thread-overview').innerText();
   assert.match(summary,/3 次提交.*4 样有变化/);
   for(const name of ['南瓜年糕','湿巾','金针菇','芝士年糕'])assert.ok(summary.includes(name),name);
@@ -207,6 +230,24 @@ async function exercise(browser,profile,standalone){
   assert.match(await message(4).innerText(),/芝士年糕/);
   assert.equal(await message(4).locator('[data-jump-id]').count(),2);
   ok('trusted touch opens a continuous timeline with own and peer messages on opposite sides');
+  await page.waitForFunction(()=>document.querySelectorAll('dialog.ccx-thread[open] .thread-avatar img').length===4);
+  const portraits=await thread.locator('[data-message]').evaluateAll(nodes=>Promise.all(nodes.map(async m=>{
+   const frame=m.querySelector('.thread-avatar'),img=frame.querySelector('img');
+   await img.decode();
+   // Translation during entry may produce fractional viewport coordinates.
+   // Check layout size independently of this transient transform.
+   const styles=getComputedStyle(frame);
+   return {name:m.querySelector('.thread-meta b').textContent,src:img.currentSrc,
+    box:[frame.offsetWidth,frame.offsetHeight,styles.borderTopLeftRadius,styles.borderBottomRightRadius],
+    fills:img.offsetWidth===frame.offsetWidth&&img.offsetHeight===frame.offsetHeight&&getComputedStyle(img).visibility==='visible',
+    right:frame.getBoundingClientRect().left>m.querySelector('.thread-body').getBoundingClientRect().left};
+  })));
+  const sender=id==='dawei'?'yu':'dawei',third=Object.keys(names).find(who=>who!==sender&&who!==id);
+  assert.deepEqual(portraits,[id,sender,third,sender].map(who=>({
+   name:names[who],src:avatars[who],box:[38,38,'6px','6px'],fills:true,right:who===id
+  })));
+  assert.equal(await page.evaluate(()=>__ccx.pictureRequests),1,'the summary and thread share one avatar request');
+  ok('three matching square avatars follow the sender across all four revisions and both sides');
   if(boss){
    // Measure the settled sheet, after its entrance translation has finished.
    await thread.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));

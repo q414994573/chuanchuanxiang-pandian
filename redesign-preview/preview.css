@@ -705,7 +705,8 @@ dialog.ccx-thread{position:fixed;inset:auto 0 0;margin:0 auto;padding:0;max-widt
 .thread-scroll{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:12px 10px 16px}
 .thread-msg{display:flex;gap:8px;align-items:flex-start;margin:4px 0 16px;overflow-wrap:anywhere}
 .thread-msg.mine,.thread-msg.mine .thread-meta{flex-direction:row-reverse}
-.thread-avatar{width:34px;height:34px;flex:none;border-radius:50%;color:white;background:#ae2430;display:grid;place-items:center;font-weight:700;font-size:16px}
+.thread-avatar{position:relative;width:38px;height:38px;flex:none;border-radius:6px;overflow:hidden;color:white;background:#ae2430;display:grid;place-items:center;font-weight:700;font-size:16px}
+.thread-avatar img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;border-radius:inherit;background:#fff}
 .thread-avatar.author-1{background:#7951a3}.thread-avatar.author-2{background:#286082}
 .thread-body{flex:0 1 275px;min-width:0}
 .thread-meta{display:flex;gap:6px;align-items:center;color:#766760;font-size:12px;margin:0 0 4px}

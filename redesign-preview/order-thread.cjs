@@ -4,7 +4,8 @@ const T=require('./display-time.cjs');
 const Flow=require('./count-flow.cjs');
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readTag=(m,k)=>' data-read-message="'+E(m.id)+'" data-read-part="'+E(k)+'"';
-const avatar=m=>'<span aria-hidden="true" class="thread-avatar author-'+M.members.indexOf(m.name)+'">'+E(m.name==='大伟'?'伟':m.name==='于姐'?'于':m.name==='老板娘'?'店':m.name.slice(0,1))+'</span>';
+const portraits=new Map([['大伟','dawei'],['于姐','yu'],['老板娘','boss']]);
+const avatar=m=>'<span aria-hidden="true" data-portrait="'+(portraits.get(m.name)||'')+'" class="thread-avatar author-'+M.members.indexOf(m.name)+'">'+E(m.name==='大伟'?'伟':m.name==='于姐'?'于':m.name==='老板娘'?'店':m.name.slice(0,1))+'</span>';
 const changeText=c=>E(c.previous)+' → <b>'+E(c.next)+'</b>';
 function create({win,doc,now,valid,canRead,go,warning}){
  let ctx,model,ledger,ready=false,off,dialog,view,anchor,summaryList,shownAt=0;
@@ -15,6 +16,30 @@ function create({win,doc,now,valid,canRead,go,warning}){
  const own=m=>m.uid===ctx.uid;
  const hasUI=()=>!!doc.body?.appendChild&&!!win.requestAnimationFrame;
  const unread=()=>model?model.messages.filter(ledger.unread):[];
+ // One private read per signed-in client. Never put these images in the
+ // public app shell, an order, exported text or persistent browser storage.
+ const portraitRequests=new WeakMap();
+ async function showPortraits(area){
+  const session=ctx,api=ctx?.api;
+  if(!api?.readAvatars)return;
+  try{
+   if(!portraitRequests.has(api))portraitRequests.set(api,Promise.resolve().then(()=>api.readAvatars()));
+   const photos=await portraitRequests.get(api);
+   if(!photos){portraitRequests.delete(api);return;}
+   if(ctx!==session||!active()||!dialog?.contains(area))return;
+   for(const frame of area.querySelectorAll('[data-portrait]')){
+    const key=frame.dataset.portrait,src=photos[key];
+    if(!key||frame.querySelector('img')||typeof src!=='string'||src.length>65536||
+       !/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/.test(src))continue;
+    const img=doc.createElement('img');
+    img.alt='';img.draggable=false;img.width=img.height=38;
+    img.hidden=true;
+    img.onload=()=>{img.hidden=false;};
+    img.onerror=()=>img.remove();
+    frame.appendChild(img);img.src=src;
+   }
+  }catch{portraitRequests.delete(api);}
+ }
 
  function clearExposure(){pending.clear();clearTimeout(timer);}
  function close(){
@@ -199,6 +224,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
     changes.map(c=>'<div><span>'+E(c.sub||c.label)+'</span><b>'+E(c.previous)+' → '+E(ctx.cats.has(c.cat)?M.qty(model.order.quantities[c.id],model.order.units[c.id]):'已移出本单')+'</b></div>').join('')+
     scopes.map(s=>'<p>'+E(s.note)+'</p>').join('')+'</div>'+selected.map(message).join('');
   }else area.innerHTML=list.map(message).join('');
+  void showPortraits(area);
   const i=list.findIndex(m=>m.id===target);
   const after=i>=0?list.length-1-i:0;
   status.textContent=ctx.archive?'历史订单 · 只读':after?'第 '+list[i].revision+' 版 · 后面还有 '+after+' 条更新':'';

@@ -4,6 +4,17 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const {generate,addition}=require('../scripts/chat-rules.cjs');
+test('only the exact read-only shop avatar document was added to the deployed chat policy',()=>{
+ const block=`  match /shopAssets/orderAvatars {
+   allow get: if member();
+   allow list,write: if false;
+  }
+`;
+ const actual=generate();
+ assert(actual.includes(block));
+ assert.equal(require('node:crypto').createHash('sha256').update(actual.replace(block,'')).digest('hex'),
+  '1c059ae56f1bf29a7932258e4386b26cf5e9961ba56aded84fb1eaca82749999');
+});
 test('the chat rule candidate is purely additive and its isolated emulator test is mandatory',()=>{
  const actual=fs.readFileSync('firestore.chat.rules','utf8');
  assert.equal(actual,generate());
