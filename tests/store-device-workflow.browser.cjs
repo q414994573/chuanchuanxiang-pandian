@@ -74,8 +74,11 @@ async function exercise(browser,profile,standalone){
   const tab=cat=>tap('[data-act=ordercat][data-cat="'+cat+'"]');
   const ids=()=>page.locator('#rows .order').evaluateAll(rows=>rows.map(r=>r.dataset.id).sort());
   const state=()=>page.evaluate(()=>window.__ccx.state());
-  const env=await page.evaluate(()=>[navigator.userAgent,innerWidth,innerHeight,devicePixelRatio,navigator.maxTouchPoints>0,matchMedia('(display-mode: standalone)').matches]);
-  assert.deepEqual(env,[profile.userAgent,width,height,profile.deviceScaleFactor,true,standalone]);
+  const env=await page.evaluate(()=>[navigator.userAgent,innerWidth,innerHeight,devicePixelRatio,matchMedia('(display-mode: standalone)').matches]);
+  assert.deepEqual(env,[profile.userAgent,width,height,profile.deviceScaleFactor,standalone]);
+  // Linux WebKit can report zero maxTouchPoints even for a mobile context.
+  // Verify a trusted Playwright tap on the actual control and its effect.
+  if(boss)assert.ok(await page.evaluate(()=>navigator.maxTouchPoints>0));
   await setup();
   const banner=page.locator('.changes-banner');
   assert.match(await banner.innerText(),/3 样有变化/);
@@ -83,7 +86,12 @@ async function exercise(browser,profile,standalone){
   await controls(page,'[data-act=ordercat]',4);
   const before=(await state()).order,expected=await page.evaluate(()=>window.__ccx.block('kr'));
   assert.match(expected,/청경채/);assert.match(expected,/팽이/);assert.doesNotMatch(expected,/물티슈/);
+  await page.locator('[data-act=yellow-only]').evaluate(el=>{
+   window.filterTaps=[];
+   el.addEventListener('click',e=>window.filterTaps.push(e.isTrusted),true);
+  });
   await tap('[data-act=yellow-only]');
+  assert.deepEqual(await page.evaluate(()=>window.filterTaps),[true]);
   assert.deepEqual(await ids(),['kr:49','kr:67']);
   assert.match(await page.locator('.order[data-id="kr:67"]').innerText(),/不订/);
   await tab('cn');assert.deepEqual(await ids(),['cn:73']);
@@ -172,11 +180,12 @@ async function exercise(browser,profile,standalone){
   await press('5');assert.equal(await input.inputValue(),'1.05');
   await ctx.setOffline(true);
   try{
+   await page.waitForFunction(()=>!navigator.onLine);
    await tap('[data-act=amend-close]');
    assert.equal(await page.locator('[data-act=amend-save]').isDisabled(),true);
    assert.equal(await page.locator('[data-act=copy]').isDisabled(),true);
   }finally{await ctx.setOffline(false);}
-  await page.waitForFunction(()=>document.querySelector('[data-act=amend-save]')?.disabled===false);
+  await page.waitForFunction(()=>navigator.onLine&&document.querySelector('[data-act=amend-save]')?.disabled===false);
   await page.locator('[data-act=amend-open][data-id="'+key+'"]').tap();
   assert.equal(await input.inputValue(),'1.05');
   assert.equal((await state()).order.quantities[key],1000);
