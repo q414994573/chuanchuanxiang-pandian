@@ -1884,7 +1884,7 @@ function finalizedSupplierNote(cat=orderCat){
  const offline=exportOffline();
  if(yellowOnly&&bossChanges().length){
   const total=orderedCount(cat);
-  return (offline?'离线 · 本机定稿。':'')+'仅显示本版变动。'+(total?'复制、分享和查看文字包含本类全部 '+total+' 样已订商品。':'本类没有已订商品，复制与分享会写明「这次不订」。')+'网站不会自动发送。';
+  return (offline?'离线 · 本机定稿。':'')+'仅显示'+(visibleChanges()?.multiple?'未确认变动':'本版变动')+'。'+(total?'复制、分享和查看文字包含本类全部 '+total+' 样已订商品。':'本类没有已订商品，复制与分享会写明「这次不订」。')+'网站不会自动发送。';
  }
  return offline?'当前离线 · 使用本机已确认的定稿订单。':'已定稿 · 点击即可复制或打开分享菜单；网站不会自动发送。';
 }
@@ -2454,8 +2454,13 @@ async function checkNumbers(rows,action){
 // Acknowledging the visible revision must not mute later changes or the
 // next account using this device. Keep a session fallback for storage errors.
 const seenOrderChanges=new Set();
-function changeKey(){
- return KEY+':seen-changes:'+JSON.stringify([user?.uid||'sample',order.id,order.revision,order.mutationId]);
+function changeKey(version=order){
+ return KEY+':seen-changes:'+JSON.stringify([user?.uid||'sample',order.id,version.revision,version.mutationId]);
+}
+function changesSeen(version){
+ const key=changeKey(version);
+ if(seenOrderChanges.has(key))return true;
+ try{return localStorage.getItem(key)==='1';}catch{return false;}
 }
 function acknowledgeChanges(){
  if(!visibleChanges())return;
@@ -2467,27 +2472,55 @@ function bossChanges(){return visibleChanges()?.changes||[];}
 function visibleChanges(){
  if(!yellowOn||!order||(!peerEnabled&&!isOwner()))return null;
  const [latest,previous]=history;
- if(!latest||!previous||!Number.isSafeInteger(previous.revision)||previous.revision<1||
-    latest.revision!==order.revision||previous.revision+1!==latest.revision||
-    latest.mutationId!==order.mutationId||!latest.quantities||!previous.quantities||
-    (latest.id&&latest.id!==order.id)||(previous.id&&previous.id!==order.id))return null;
+ if(!latest||!previous||latest.revision!==order.revision||latest.mutationId!==order.mutationId||changesSeen(latest))return null;
  if(peerEnabled?(!user?.uid||!order.mutationId||!latest.updatedBy||latest.updatedBy===user.uid||supplierOrderSuperseded()):latest.updatedByName!=='老板娘')return null;
- const scope=Time.scopeChange(previous,latest);
- const products=scope?.products||catalog();
- if(peerEnabled&&products.some(p=>[latest,previous].some(v=>!Number.isSafeInteger(v.quantities[p.id])||v.quantities[p.id]<0||
-    !Object.hasOwn(v.units||{},p.id)||v.quantities[p.id]>0&&!Shared.result.validUnit(p.id,v.units[p.id]))))return null;
- const key=changeKey();
- if(seenOrderChanges.has(key))return null;
- try{if(localStorage.getItem(key)==='1')return null;}catch{}
- const changes=C.changes(products,previous.quantities,latest.quantities,latest.units||order.units,previous.units||order.units)
-  .filter(c=>Number.isSafeInteger(c.before)&&Number.isSafeInteger(c.after));
- return changes.length||scope?{changes,scope}:null;
+ const validVersion=v=>v&&Number.isSafeInteger(v.revision)&&v.revision>=1&&v.quantities&&(!v.id||v.id===order.id);
+ function pair(before,after){
+  if(!validVersion(before)||!validVersion(after)||before.revision+1!==after.revision)return null;
+  const scope=Time.scopeChange(before,after),products=scope?.products||catalog();
+  if(peerEnabled&&products.some(p=>[before,after].some(v=>!Number.isSafeInteger(v.quantities[p.id])||v.quantities[p.id]<0||
+     !Object.hasOwn(v.units||{},p.id)||v.quantities[p.id]>0&&!Shared.result.validUnit(p.id,v.units[p.id]))))return null;
+  return {scope,products,changes:C.changes(products,before.quantities,after.quantities,after.units||order.units,before.units||order.units)
+   .filter(c=>Number.isSafeInteger(c.before)&&Number.isSafeInteger(c.after))};
+ }
+ // Follow the already-loaded, contiguous revision history back to the last
+ // explicitly acknowledged version, own submission, or initial version.
+ // Do not make extra cloud reads or silently label a partial chain as complete.
+ let baseline=previous,delta=pair(previous,latest);
+ if(!delta)return null;
+ const touched=new Map(delta.changes.map(c=>[c.id,c]));
+ if(peerEnabled){
+  let i=1;
+  while(baseline.revision>1&&!changesSeen(baseline)&&baseline.updatedBy!==user.uid){
+   const older=history[++i],step=pair(older,baseline);
+   if(!step)return null;
+   for(const c of step.changes)if(!touched.has(c.id))touched.set(c.id,c);
+   baseline=older;
+  }
+ }
+ const multiple=latest.revision-baseline.revision>1;
+ if(multiple){
+  const scope=Time.scopeChange(baseline,latest),products=scope?.products||catalog();
+  // Current quantities always come from the latest saved version; a product
+  // changed and then restored is still useful history, not a new order.
+  const net=new Map(C.changes(products,baseline.quantities,latest.quantities,latest.units,baseline.units).map(c=>[c.id,c]));
+  const changes=products.flatMap(p=>{
+   const c=net.get(p.id);
+   if(c)return [c];
+   if(!touched.has(p.id))return [];
+   return [{id:p.id,name:p.name,before:baseline.quantities[p.id],after:latest.quantities[p.id],beforeUnit:baseline.units[p.id],unit:latest.units[p.id],restored:true}];
+  });
+  delta={changes,scope};
+ }
+ return delta.changes.length||delta.scope?{...delta,changes:delta.changes.map(c=>({...c,multiple})),multiple}:null;
 }
 function changeNote(c){
- if(!c.before&&!c.after)return `本版单位 ${c.beforeUnit||'未选'} → ${c.unit||'未选'}`;
- if(!c.before&&c.after)return '本版新增订货';
- if(c.before&&!c.after)return '本版取消订货';
- return `本版变动 · ${C.textQuantity(c.before)}${c.beforeUnit||''} → ${C.textQuantity(c.after)}${c.unit||''}`;
+ const prefix=c.multiple?'未确认期间':'本版';
+ if(c.restored)return '期间有变动，现已恢复原数量及单位';
+ if(!c.before&&!c.after)return `${prefix}单位 ${c.beforeUnit||'未选'} → ${c.unit||'未选'}`;
+ if(!c.before&&c.after)return prefix+'新增订货';
+ if(c.before&&!c.after)return prefix+'取消订货';
+ return `${prefix}变动 · ${C.textQuantity(c.before)}${c.beforeUnit||''} → ${C.textQuantity(c.after)}${c.unit||''}`;
 }
 function stockLine(p){if(scopeOf())return '';
  if(!p.hasStock)return '';
@@ -3059,7 +3092,7 @@ function yellowBanner(){
  const label=changes.length?changes.length+' 样有变化':'盘货范围有变化';
  const currentIds=scope&&new Set(catalog().map(p=>p.id));
  const canFilter=!scope||changes.some(c=>currentIds.has(c.id));
- const filter=canFilter?`<button class="ghost" type="button" data-act="yellow-only" aria-pressed="${yellowOnly}">${yellowOnly?'看全部':'只看本版变动'}</button>`:'';
+ const filter=canFilter?`<button class="ghost" type="button" data-act="yellow-only" aria-pressed="${yellowOnly}">${yellowOnly?'看全部':visible.multiple?'只看未确认变动':'只看本版变动'}</button>`:'';
  return `<div class="alert changes-banner"><strong>第 ${order.revision} 版 · ${who?E(who)+'提交':'提交人未记录'} · ${label}</strong>${scope?'<div>'+E(scope.note)+'</div>':''}<div class="pair">${filter}<button class="ghost" type="button" data-act="yellow-ok">知道了</button></div></div>`;
 }
 function orderCats(){
@@ -3116,7 +3149,7 @@ function blockHtml(cat){
   return `<div class="order ${Flow.stripe(i)} ${c?'yellow':''} ${dead?'dead':''} ${editId===p.id?'on':''}" data-id="${E(p.id)}"><div>${spokenNameHtml(p)} ${tags}<div class="muted">${E(detailLine(p,c&&!edits.has(p.id)?changeNote(c):''))}</div></div><div>${editor}${canAmend()||order?.orderStage==='finalized'&&order.quantities[p.id]===0?'':unitPicker(p,'qty')}</div>${productEditHtml(p,edits.get(p.id))}</div>`;
  };
  const body=[...active,...gray].map(row).join('');
- const empty=yellowOnly&&changes.size?'本分类没有本版变动。':'本分类暂无订货商品。';
+ const empty=yellowOnly&&changes.size?'本分类没有'+(visibleChanges()?.multiple?'未确认变动':'本版变动')+'。':'本分类暂无订货商品。';
  const exportDisabled=!sample&&(!order||order.orderStage!=='finalized'||!!dispatchBlock()||!!wakeGate()||supplierOrderSuperseded()||amendLocked());
  const exportNote=sample?'样例内容，不是正式订单':order?(order.orderStage==='finalized'?finalizedSupplierNote(cat):'定稿后可复制订货文字。'):'共同盘货草稿；定稿后即可复制、分享订货文字。';
  return `<div class="card"><p class="muted order-export-note" role="status" aria-live="polite">${exportNote}</p>${order?.orderStage==='finalized'?'<button class="ghost" data-act="wake-retry" '+((wakeFailed||watchFailure||cachedHead)&&wakeGate()||shopLive()&&(clockErr||detailNeedsRetry())?'':'hidden')+'>重试核对当前单</button>':''}<div class="order-actions" role="group" aria-label="本类订货文字操作"><button class="ghost" type="button" data-act="copy" data-cat="${cat}" aria-label="复制本类订货文字" ${exportDisabled?'disabled':''}>复制本类</button><button class="ghost" type="button" data-act="share" data-cat="${cat}" aria-label="分享本类订货文字" ${exportDisabled?'disabled':''}>分享本类</button><button class="ghost" type="button" data-act="preview" data-cat="${cat}" aria-label="查看本类订货文字" ${exportDisabled?'disabled':''}>查看文字</button></div>${body||`<p class="muted">${empty}</p>`}</div>`;
@@ -3999,6 +4032,7 @@ document.body.addEventListener('pointermove',e=>{
 },{passive:true});
 document.body.addEventListener('pointercancel',()=>{if(rowTap)skipAct();rowTap=null;});
 document.body.addEventListener('pointerup',e=>{
+ if(!releaseLocked&&!busy&&e.isPrimary!==false&&e.target.closest('[data-act="key"]:enabled,[data-act="amend-key"]:enabled'))interactionFeedback.prepareKeypad?.(e);
  const tap=rowTap;if(!tap||tap.id!==e.pointerId)return;rowTap=null;
  const moved=tap.moved||Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10;
  if(moved||productTapTarget(e.target)!==tap.row){skipAct();return;}

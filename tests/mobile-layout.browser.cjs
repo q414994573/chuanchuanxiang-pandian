@@ -72,6 +72,7 @@ window.__ccx={copied:[],shared:[],reads:0,
  paint(){render();},
  changedVersion(){
   const previous=C.clone(order),next=C.clone(order);
+  if(!history.length)previous.updatedBy=user.uid;
   next.mutationId='save-'+(++next.revision);next.updatedBy='second-user';next.updatedByName='测试乙';
   next.quantities['cn:9']+=1000;
   peerLatest={...peerLatest,revision:peerLatest.revision+2,mutationId:next.mutationId};

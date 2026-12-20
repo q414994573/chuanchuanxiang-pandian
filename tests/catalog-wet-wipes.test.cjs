@@ -19,7 +19,7 @@ test('the 151-item catalog adds only wet wipes to Korean food',()=>{
   'e3b77a97dbd154f58f68ab58b0777876acc2a0b743a46aef03e41dc7a41136d2');
  assert.equal(latest.products.length,151);
  assert.deepEqual(latest.products.filter(p=>p.id!==id),previous.products);
- assert.deepEqual(wipes,{id,cat:'kr',category:'韩国食品',row:67,name:'물티슈',stock:null,order:null,unit:'봉',hasStock:true,alias:'湿巾'});
+ assert.deepEqual(wipes,{id,cat:'kr',category:'韩国食品',row:67,name:'물티슈',stock:null,order:null,unit:'박스',hasStock:true,alias:'湿巾'});
  assert.equal(Flow.catOf(wipes),'kr');
  assert.deepEqual(Flow.countFields(wipes),Flow.countFields(latest.products.find(p=>p.id==='kr:66')));
  assert.deepEqual(latest.products.slice(52,55).map(p=>p.id),['kr:66',id,'cn:3']);
@@ -63,7 +63,7 @@ test('150 snapshots round-trip without wipes, amended 151 quantities count once,
  const oldBefore=JSON.stringify(old);
  assert.equal(Recovery.fromOrder(old,latest).draft.items[id],undefined);
  assert.equal(Recovery.fromOrder(amended,latest).draft.items[id].quantity,'2');
- assert.equal(Recovery.fromOrder(amended,latest).draft.items[id].unit,'봉');
+ assert.equal(Recovery.fromOrder(amended,latest).draft.items[id].unit,'박스');
  assert.equal(Recovery.fromOrder(skipped,latest).draft.items[id].decision,'skip');
  assert.equal(Recovery.fromOrder(outside,latest).draft.items[id].decision,'pending');
  const report=Stats.report([amended,old,first,outside,skipped],latest.products,old.date,outside.date);
@@ -71,12 +71,12 @@ test('150 snapshots round-trip without wipes, amended 151 quantities count once,
  assert.deepEqual([...row.present],[first.date,skipped.date,outside.date]);
  assert.deepEqual([...row.coverage],[first.date,skipped.date]);
  assert.deepEqual([...row.dates],[first.date]);
- assert.equal(row.units.get('봉').sum,2000);
+ assert.equal(row.units.get('박스').sum,2000);
  assert.equal(JSON.stringify(old),oldBefore);
  assert.throws(()=>Recovery.fromOrder({...first,units:{...first.units,[id]:'개'}},latest));
 });
 
-test('amendment history identifies wipes by Chinese and Korean names, carries the bag unit',()=>{
+test('amendment history identifies wipes by Chinese and Korean names, carries the box unit',()=>{
  const before=Core.create(latest,'2026-12-17','count-wipes-trace');
  before.scope=['kr'];
  Core.edit(before,id,'quantity','1');Core.finish(before,id);
@@ -84,7 +84,26 @@ test('amendment history identifies wipes by Chinese and Korean names, carries th
  Trace.record(before,next,Core,'a','甲','amend');
  for(const query of ['물티슈','湿巾']){
   const {timeline,names}=filterTrace(next,Core,{tab:1,category:'kr',query});
-  assert.deepEqual(timeline.map(e=>[e.id,e.a,e.b]),[[id,'1봉','2봉']]);
+  assert.deepEqual(timeline.map(e=>[e.id,e.a,e.b]),[[id,'1박스','2박스']]);
   assert.match(names.get(id),/물티슈.*湿巾/);
+ }
+});
+
+test('historic bag snapshots remain valid and separate from box orders in reports',()=>{
+ const oldSource=require('../catalog-v151-bag.json');
+ const old=submit(oldSource,'2026-12-20',['kr'],'1');
+ const box=submit(latest,'2026-12-21',['kr'],'1');
+ const before=JSON.stringify(old);
+ assert.equal(Recovery.fromOrder(old,latest).draft.items[id].unit,'봉');
+ assert.equal(Recovery.fromOrder(box,latest).draft.items[id].unit,'박스');
+ const report=Stats.report([old,box],latest.products,old.date,box.date);
+ const row=report.items.find(r=>r.p.id===id);
+ assert.equal(row.units.get('봉').sum,1000);
+ assert.equal(row.units.get('박스').sum,1000);
+ assert.equal(JSON.stringify(old),before);
+ const {check}=require('../validator/check.cjs');
+ for(const order of [old,box]){
+  const proof=check({body:order.snapshot,stage:'finalized',localId:order.id,revision:1,mutationId:'audit-1234567',date:order.date});
+  assert.equal(proof.units[id],order.units[id]);
  }
 });

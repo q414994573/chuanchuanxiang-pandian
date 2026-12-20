@@ -30,6 +30,7 @@ function sourceFor(d,source){
  if(count<151)excluded.add('kr:67');
  const oldPaste=d.catalog.some(p=>p.id==='kr:59'&&p.name==='고추장(2kg)');
  return {...source,products:source.products.filter(p=>!excluded.has(p.id)).map(p=>{
+  if(p.id==='kr:67'&&p.unit==='박스'&&d.catalog.some(x=>x.id===p.id&&x.unit==='봉'))return {...p,unit:'봉'};
   if(p.id==='kr:59'&&oldPaste&&p.name==='고추장(1kg)')return {...p,name:'고추장(2kg)'};
   if(p.id==='cn:87'&&count<149&&p.name==='冻豆角')return {...p,name:'豆角',alias:'줄콩'};
   return p;

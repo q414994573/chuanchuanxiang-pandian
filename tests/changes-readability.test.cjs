@@ -10,7 +10,8 @@ function fixture(role='editor'){
    next.revision++;next.mutationId='save-'+next.revision;
    next.updatedBy=author;next.updatedByName='大伟';next.quantities[id]=amount;
    peerLatest={...peerLatest,mutationId:next.mutationId,revision:peerLatest.revision+1};
-   acceptOrder(next,true);history=[C.clone(next),previous];
+   const earlier=history[0]?.revision===previous.revision?history.slice(1):[];
+   acceptOrder(next,true);history=[C.clone(next),previous,...earlier];
   }
   nextChange('cn:9',3000);`);
  return app;
@@ -93,4 +94,35 @@ test('a multi-category local edit is marked on both rows and excluded from the s
  await h.click('amend-discard');
  assert.equal(h.run('amendmentEntries().length'),0);
  assert.doesNotMatch(h.run("amendmentEditor(product('cn:9'))"),/本机待保存/);
+});
+
+test('three unacknowledged saved amendments retain additions, cancellation and category filters',async()=>{
+ const {h}=fixture('editor');
+ // Reproduce 20 December with invented quantities on the existing test order.
+ h.run("nextChange('kr:7',0);nextChange('kr:26',1000)");
+ const changes=JSON.parse(h.run('JSON.stringify(bossChanges())'));
+ assert.equal(changes.length,3);
+ assert.deepEqual(new Set(changes.map(c=>c.id)),new Set(['cn:9','kr:7','kr:26']));
+ assert.equal(changes.find(c=>c.id==='kr:7').after,0);
+ assert.match(h.run('yellowBanner()'),/第 4 版.*3 样有变化.*只看未确认变动/);
+ const original=h.run("blockText('kr')");
+ await h.click('yellow-only');
+ assert.equal(h.run("rowsOf('kr').active.length"),1);
+ assert.equal(h.run("rowsOf('kr').gray.length"),1);
+ assert.equal(h.run("rowsOf('cn').active.length"),1);
+ assert.equal(h.run("blockText('kr')"),original);
+ await h.click('yellow-ok');
+ assert.equal(h.run('yellowBanner()'),'');
+ h.run("nextChange('kr:26',2000)");
+ assert.equal(h.run('bossChanges().length'),1);
+ h.run("user={uid:'another-reader'}");
+ assert.equal(h.run('bossChanges().length'),3);
+});
+test('unacknowledged reversal is marked but is not included in the supplier export',async()=>{
+ const {h}=fixture();
+ h.run("nextChange('kr:26',1000);nextChange('kr:26',0)");
+ assert.equal(h.run("bossChanges().find(c=>c.id==='kr:26').restored"),true);
+ await h.click('yellow-only');
+ assert.equal(h.run("rowsOf('kr').gray.some(p=>p.id==='kr:26')"),true);
+ assert.doesNotMatch(h.run("blockText('kr')"),new RegExp(h.run("product('kr:26').name")));
 });

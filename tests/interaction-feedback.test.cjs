@@ -114,7 +114,7 @@ test('accepted interaction produces one quiet 30 ms sound and one 8 ms vibration
  assert.deepEqual(d.vibrations,[8]);assert.equal(d.contexts.length,1);
  const c=d.contexts[0],n=c.nodes[0];assert.equal(c.options.latencyHint,'interactive');
  assert.deepEqual(n.started,[10]);assert.equal(n.stopped[0],10.03);
- assert.deepEqual(n.connected.gain.steps,[['set',0,10],['ramp',0.035,10.003],['ramp',0,10.03]]);
+ assert.deepEqual(n.connected.gain.steps,[['set',0,10],['ramp',0.055,10.003],['ramp',0,10.03]]);
 });
 
 test('one gesture cannot be replayed even after cooldown and rapid separate gestures are bounded',()=>{

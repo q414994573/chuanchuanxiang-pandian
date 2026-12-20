@@ -15,7 +15,7 @@ const ids=['33243ccb503fe8dc','8603334bd35f1a8f','78d19f9ce825cf99','11e3c9fe65a
  '99889673f5b4af63','13fe72ba2d2a60af','40a94efea80071fb','8a691cc37774eb51'];
 function device({store=new Map(),state='running',fail='',talking=false}={}){
  let current=null;
- const d={starts:[],ended:[],resumes:[],contexts:[],interrupts:0,alerts:[],talking,store};
+ const d={starts:[],ended:[],resumes:[],contexts:[],interrupts:0,gains:[],alerts:[],talking,store};
  const win=d.win={atob,document:{visibilityState:'visible'},performance:{now:()=>123},
   localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},
   navigator:{vibrate:n=>d.alerts.push(n)},
@@ -28,7 +28,7 @@ function device({store=new Map(),state='running',fail='',talking=false}={}){
     const pcm=new Float32Array(count);
     return {pcm,hz,getChannelData:()=>pcm};
    }
-   createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},linearRampToValueAtTime(){}}};}
+   createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(v){d.gains.push(v);},linearRampToValueAtTime(v){d.gains.push(v);}}};}
    createOscillator(){return {frequency:{setValueAtTime(){}},start(){d.starts.push('click');},stop(){},connect(){},disconnect(){}};}
    createBufferSource(){
     return {connect(){},disconnect(){},start(){
@@ -157,4 +157,23 @@ test('a canceled first press after backgrounding may unlock sound but cannot spe
  assert.equal(d.contexts.length,2);assert.equal(d.contexts[0].state,'closed');
  assert.equal(d.starts.length,1);assert.equal(d.interrupts,1);
  d.f.play(tap(),'7');assert.equal(d.starts.length,2);
+});
+
+test('an interrupted and stalled audio context can recover on a fresh trusted tap without replay',async()=>{
+ const d=device();let now=0;d.win.performance.now=()=>now;
+ d.f.set('sound',true);d.f.play(tap(),'1');
+ d.contexts[0].state='interrupted';now=10;
+ d.f.play(tap(),'2');assert.equal(d.resumes.length,1);
+ now=400;d.f.prepareKeypad(tap());
+ assert.equal(d.contexts.length,2);assert.equal(d.contexts[0].state,'closed');
+ d.f.play(tap(),'3');d.resumes[0]();await Promise.resolve();
+ assert.equal(d.starts.length,2);assert.equal(d.contexts[1].state,'running');
+});
+test('all approved recording gains are higher yet PCM peaks remain below clipping',()=>{
+ for(const name of names){
+  const d=device();d.f.set('sound',true);d.f.play(tap(),name);
+  const gain=d.gains[0];assert.equal(gain,name==='del'?2.3:1.65);
+  const peak=d.starts[0].pcm.reduce((m,x)=>Math.max(m,Math.abs(x)),0);
+  assert.ok(peak*gain<=0.9,'unclipped '+name);
+ }
 });
