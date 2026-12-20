@@ -16,9 +16,15 @@ async function open(role){
  const get=document.getElementById;
  document.getElementById=id=>id==='notice-hint'?hint:id==='notice-detail'?dialog:get(id);
  navigator.serviceWorker={addEventListener(n,cb){globalThis.receive=tag=>cb({data:{type:'ccx-order-notice',tag}})}};
+ // Keep this fixture inside the eight-hour window, relative to its own
+ // verified shop clock. The VM has no dialog-capable thread renderer and
+ // continues to exercise the original read-only fallback.
+ mon.order.updatedBy='colleague';
+ mon.order.updatedAt=Date.parse(bizDay+'T02:30:00Z');
  const first=C.clone(mon.order);
  const change=()=>{
   const next=C.clone(mon);
+  next.order.updatedAt=Date.parse(bizDay+'T02:57:00Z');
   next.order.quantities['other:20']=7000;
   next.order.revision++;next.head.revision++;
   next.head.mutationId=next.order.mutationId='second';
@@ -35,6 +41,30 @@ async function open(role){
  assert.match(h.run("blockText('drinks')"),/5박스/);
  return {h,copies};
 }
+for(const [raw,id] of [['approved-15','approved-15'],['amend-second','second']]){
+ test('verified notification anchors exact group message '+raw+' without changing the latest supplier text',async()=>{
+  const {h,copies}=await open('editor');
+  h.run("releaseLocked=false;const shown=[];orderThread.open=(view,mid)=>{shown.push([view,mid]);return true;};change();receive('count-entry-15/"+raw+"')");
+  await settle();await settle();
+  assert.deepEqual(JSON.parse(h.run('JSON.stringify(shown)')),[['thread',id]]);
+  assert.equal(h.run('window.ccxNoticeNavigation.hasPending()'),false);
+  assert.equal(h.run('hint.hidden'),true);
+  assert.equal(h.run('order.revision'),2);
+  await h.run("supplierExport('drinks')");assert.match(copies[0],/7박스/);
+ });
+}
+test('a legacy tag relies on its own saved time, never the latest revision time',async()=>{
+ const {h}=await open('editor');
+ h.run("releaseLocked=false;const shown=[];orderThread.open=(view,mid)=>{shown.push(mid);return true;};first.updatedAt=Date.parse(bizDay+'T03:00:00Z')-8*3600000;change();receive('count-entry-15/approved-15')");
+ await settle();await settle();
+ assert.equal(h.run('hint.dataset.noticeState'),'expired');
+ assert.equal(h.run('shown.length'),0);
+ assert.equal(h.run('window.ccxNoticeNavigation.hasPending()'),false);
+ h.run("receive('count-entry-15/amend-second')");
+ await settle();await settle();
+ assert.deepEqual([...h.run('shown')],['second']);
+ assert.equal(h.run('order.revision'),2);
+});
 for(const role of ['owner','editor']){
  for(const tag of ['approved-15','amend-second'])for(const preview of [false,true]){
   test(role+' push before listener / '+tag+' / '+(preview?'old preview':'order'),async()=>{

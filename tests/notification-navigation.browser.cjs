@@ -80,6 +80,29 @@ const base='https://ccx.invalid/ordering/', current='count-current/v2', old='cou
   await page.evaluate(tag=>window.tap(tag),current);
   await page.locator('#notice-hint').waitFor({state:'hidden'});
   cases.push('current order first, history and amendment details only on demand');
+  await page.goto(base+'?notice=expired&lang=zh#main');
+  assert.equal(page.url(),base+'?lang=zh#main');
+  await page.getByText('这条订货群消息已过期').waitFor();
+  assert.equal(await page.locator('#notice-hint button').first().isVisible(),false);
+  assert.equal(await page.evaluate(()=>window.ccxNoticeNavigation.hasPending()),false);
+  await page.getByText('收起',{exact:true}).click();
+  await page.evaluate(()=>{
+   window.threadTargets=[];
+   window.ccxNoticeNavigation.ready({
+    latest:async tag=>tag.endsWith('/v2')?'current':'updated',
+    thread:async(tag,result,active)=>{
+     if(tag.endsWith('/v1'))return 'expired';
+     window.threadTargets.push([tag,result,active()]);return true;
+    }
+   });
+  });
+  await page.evaluate(tag=>window.tap(tag),'count-current/v1');
+  await page.getByText('这条订货群消息已过期').waitFor();
+  await page.evaluate(tag=>window.tap(tag),amendment);
+  await page.locator('#notice-hint').waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.threadTargets),[[amendment,'updated',true]]);
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  cases.push('expired cold and legacy taps reveal no details and a later valid tap targets the exact message');
   assert.deepEqual(errors,[]);
   const output=process.env.CCX_BROWSER_OUTPUT;
   if(output){fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'notification-report.json'),JSON.stringify({passed:cases.length,failed:0,pageErrors:errors,browserVersion:browser.version(),cases}));}

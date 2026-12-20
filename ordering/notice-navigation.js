@@ -10,6 +10,10 @@
     if(dialog.open)dialog.close();
     detail.textContent='';
   }
+  function expired(){
+    clear();hint.hidden=false;hint.dataset.noticeState='expired';
+    status.textContent='这条订货群消息已过期';view.hidden=true;
+  }
   async function preview(){
     if(!pending || !adapter)return;
     const request=++detailReading;
@@ -53,6 +57,17 @@
       let result;
       try{result=await adapter.latest(pending,active);}catch{result='retry';}
       if(!active())return;
+      if(result==='expired'){expired();return;}
+      // A click is not a read receipt. Resolve the exact message only after
+      // the live-order guard above. Keep the old read-only path for an older
+      // client, unavailable revision history or a failed thread render.
+      if(adapter.thread&&['current','amendment','updated','other','draft'].includes(result)){
+        let opened=false;
+        try{opened=await adapter.thread(pending,result,active);}catch{}
+        if(!active())return;
+        if(opened==='expired'){expired();return;}
+        if(opened===true){clear();return;}
+      }
       showResult(result);
       return;
     }
@@ -63,6 +78,7 @@
     status.textContent=pending.includes('/amend-')?'查看这次改单明细':'查看这次定稿记录';hint.hidden=false;preview();
   }
   function receive(tag){
+    if(tag==='expired'){expired();return;}
     if(!valid(tag))return;
     clear();pending=tag;
     window.dispatchEvent?.(new Event('ccx-notice-open'));
@@ -81,6 +97,7 @@
   };
   navigator.serviceWorker?.addEventListener('message',event=>{
     if(event.origin && event.origin!==location.origin)return;
+    if(event.data?.type==='ccx-notice-tray')window.dispatchEvent?.(new Event('ccx-notice-access'));
     if(event.data?.type==='ccx-order-notice')receive(event.data.tag);
   });
   const url=new URL(location.href);

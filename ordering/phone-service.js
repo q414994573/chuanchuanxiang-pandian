@@ -2,8 +2,23 @@
 let showing=Promise.resolve();
 // Retain only tags not yet saved while this worker is running.
 const unsavedTags = new Map();
+const orderTag=tag=>typeof tag==='string'&&/^count-[\w-]{1,150}\/[\w-]{1,128}$/.test(tag);
+const orderLifetime=8*3600000;
+function orderDeadline(message){
+  if(!orderTag(message.tag))return 0;
+  const raw=message.finalizedAt;
+  const at=typeof raw==='string'&&/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)?Date.parse(raw):raw;
+  // Older payloads do not carry the timestamp. Their exact revision is
+  // checked on the signed-in page, never guessed from delivery time.
+  return Number.isSafeInteger(at)&&at>0&&at<=8640000000000000-orderLifetime?at+orderLifetime:0;
+}
+function expiredOrder(message,deadline){
+  return deadline>0&&(Date.now()>=deadline||Number.isSafeInteger(message.serverNow)&&message.serverNow>=deadline);
+}
 async function showOnce(message,tracking,diagnostics){
   if(typeof message.tag!=='string'||!message.tag)return;
+  const deadline=orderDeadline(message);
+  if(expiredOrder(message,deadline))return;
   const key = new URL('./recent-notifications', self.registration.scope).href;
   const cutoff = Date.now() - 7 * 86400000;
   for (const [tag, at] of unsavedTags) {
@@ -27,7 +42,10 @@ async function showOnce(message,tracking,diagnostics){
   if (unsavedTags.has(message.tag) || recent.some(item => item.tag === message.tag)) {
     if (tracking) diagnostics.push(receipt(tracking, 'duplicate'));
   } else {
-    if (!await displayNotice(message.title, message.body, message.tag, tracking, diagnostics)) return;
+    if(expiredOrder(message,deadline))return;
+    const {title,body}=groupPreview(message);
+    if (!await displayNotice(title, body, message.tag, tracking, diagnostics, deadline)) return;
+    if(deadline&&tracking)diagnostics.push(rescanVisibleTray());
     unsavedTags.set(message.tag, Date.now());
   }
   if (cache && unsavedTags.size) {
@@ -40,6 +58,34 @@ async function showOnce(message,tracking,diagnostics){
       // Display succeeded. Retry persisting these tags on the next push.
     }
   }
+}
+// Only restyle the known scanner format. Never derive the revision from the
+// delivery order: duplicate retries and delayed notifications can be out of
+// sequence. The unchanged tag identifies the exact saved message on tap.
+function groupPreview(message){
+  if(!orderTag(message.tag)||typeof message.title!=='string'||typeof message.body!=='string')return message;
+  const date=/^(\d{4}年\d{1,2}月\d{1,2}日)（星期([日一二三四五六])）订单已(定稿|重新定稿|修改)$/.exec(message.title);
+  const line=/^([^，。\s]{1,24}?)(已确认整单，|重新定稿，|定稿，|改了 \d+ 项：)(.+)$/.exec(message.body);
+  if(!date||!line)return message;
+  const status=date[3]==='重新定稿'?'已重新定稿，'+(line[2].startsWith('改了')?line[2]:''):
+    line[2]==='定稿，'?'已定稿，':line[2];
+  const version=Number.isSafeInteger(message.revision)&&message.revision>0?'第 '+message.revision+' 版 · ':'';
+  return {title:line[1]+' · '+date[1]+'订货群（周'+date[2]+'）',body:version+status+line[3]};
+}
+// A late delivery can arrive after the page has already read the latest
+// revision. Ask its authenticated cleanup controller to schedule expiry;
+// this signal carries no order data and cannot navigate or mark a read.
+async function rescanVisibleTray(){
+  try{
+    const scope=new URL(self.registration.scope);
+    for(const page of await clients.matchAll({type:'window'})){
+      const url=new URL(page.url);
+      if(page.visibilityState==='visible'&&page.frameType!=='nested'&&url.origin===scope.origin&&
+         (url.pathname===scope.pathname||url.pathname===scope.pathname+'index.html')){
+        page.postMessage({type:'ccx-notice-tray'});
+      }
+    }
+  }catch{}
 }
 const testService='https://ccx-order-notices.q414994573.workers.dev/phone-test/receipt';
 const testUuid=value=>typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
@@ -64,9 +110,10 @@ async function reportDisplayed(tracking,tag){
   } catch {}
   await receipt(tracking,'displayed',listed);
 }
-async function displayNotice(title,body,tag,tracking,diagnostics){
+async function displayNotice(title,body,tag,tracking,diagnostics,deadline=0){
   const options={body,tag,icon:new URL('./assets/icons/apple-touch-v67.png',self.registration.scope).href};
   if(tracking)options.data=tracking.order?{orderReceipt:tracking}:{ccxTest:tracking};
+  if(deadline)options.data={...options.data,ccxOrderExpires:deadline};
   try{await self.registration.showNotification(title,options);}
   catch(error){
     if(!tracking)throw error;
@@ -95,9 +142,10 @@ self.addEventListener('push',event=>{
   showing=task.catch(()=>{});
   event.waitUntil(task.finally(()=>Promise.all(diagnostics)));
 });
-async function openNotice(tag){
+async function openNotice(tag,expired=false){
   const scope=new URL(self.registration.scope);
-  const isOrder=typeof tag==='string' && /^count-[\w-]{1,150}\/[\w-]{1,128}$/.test(tag);
+  const isOrder=orderTag(tag);
+  if(isOrder&&expired)tag='expired';
   const windows=await clients.matchAll({type:'window',includeUncontrolled:true}).catch(()=>[]);
   const pages=windows.filter(page=>{
     const url=new URL(page.url);
@@ -124,11 +172,13 @@ self.addEventListener('notificationclick',event=>{
     event.waitUntil(Promise.all([receipt(test,'seen'),openNotice(event.notification.tag)]));return;
   }
   const tracking=event.notification.data?.orderReceipt;
-  event.waitUntil(Promise.all([openNotice(event.notification.tag),tracking?receipt(tracking,'seen'):Promise.resolve()]));
+  const until=event.notification.data?.ccxOrderExpires;
+  const expired=Number.isSafeInteger(until)&&until>0&&Date.now()>=until;
+  event.waitUntil(Promise.all([openNotice(event.notification.tag,expired),tracking?receipt(tracking,'seen'):Promise.resolve()]));
 });
 
 // One build per worker. Only a verified, sole client can request an early switch.
-const shellManifest={"version":"4f15bd502a1a00b6","build":"00a8bcaa107ccc9e","digests":{"index.html":"370378c0067acc49a76040db1cc58f4506eeda1ea0e401229b1e14a59c42b3f3","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"a5614dfe83bdf448064147eb1c03a6227662aa1131d49868d4e05303ea1e7108","../redesign-preview/aliases.json":"db247a9ef78dfcfd6fc06d05e2793b574fe180a8136e01cda753716ad315e03a","../redesign-preview/preview.bundle.js?v=789524d6adb1a6ab":"789524d6adb1a6ab0a9b53e00235ba7079c47994f6373cbb4ef67efc8fe92018","../redesign-preview/preview.css?v=5f22b7f17729cd42":"5f22b7f17729cd420f3e0dd64cc4c11c93fd13bcc8d2ca0e34cd9323cdb25e60","./install.js?v=a3cc696959b760a1":"a3cc696959b760a15e53a11c32de3de82c28f298a1a9bc68886cfafa74cc61c2","./notice-navigation.js?v=20261217-recheck3":"ef034912289d42e4ababfb0c32025c8af539f031bf2598850597bc23fdd561be","../count-core.js?v=d12aa5b55a21ce57":"d12aa5b55a21ce5786b856829974f1e4aad819e5c50c3493d95258fb4ca4b39c","./phone-push.js?v=20261216-clean1":"e61378d1830678fed106c1c7e055639c1f7fd6c63a67ef2115f1478049344395","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
+const shellManifest={"version":"f1893d6be76e65b3","build":"b662be5aa819d306","digests":{"index.html":"1e7f70606927ed613d45939ba4304a25c7c229c2ec8c74bc9eff5f8769cb9db8","./assets/emblem-small.png":"d899927fb1c7427c56ad8c12f98374d0700076cd146e6e2a3e1be877d321e184","./assets/overlay-relief-aligned.png":"2ea20565e4ce6754dc63ff0bbf114c32d0c2431f3ddd7d4252f3587d07b81048","./firebase-config.json":"0e46722031bf78dbba7f138106d26c3298b9df0073c560efa9df865920a1d56a","../current-order.json":"a5614dfe83bdf448064147eb1c03a6227662aa1131d49868d4e05303ea1e7108","../redesign-preview/aliases.json":"db247a9ef78dfcfd6fc06d05e2793b574fe180a8136e01cda753716ad315e03a","../redesign-preview/preview.bundle.js?v=24713d337412281c":"24713d337412281c35698064c9a8ff34e1c5c447b28662d45bfb84fbe0ca08a5","../redesign-preview/preview.css?v=aab93930762c173f":"aab93930762c173f5b756221e92af3de484a0c3e1910123f6b5d38d2dd6fedf6","./install.js?v=a3cc696959b760a1":"a3cc696959b760a15e53a11c32de3de82c28f298a1a9bc68886cfafa74cc61c2","./notice-navigation.js?v=20261221-thread1":"5b15f576412cf4c8a1e2eeecc5c45ab9bec9af94b267c11aa8c83ba7fa38fe7a","../count-core.js?v=d12aa5b55a21ce57":"d12aa5b55a21ce5786b856829974f1e4aad819e5c50c3493d95258fb4ca4b39c","./phone-push.js?v=20261216-clean1":"e61378d1830678fed106c1c7e055639c1f7fd6c63a67ef2115f1478049344395","../redesign-preview/keyboard-fit.js?v=20261212-safe1":"aa3ac8d623b2340f9304d9b28c1d666ec9b0bc5c6e8c0e8977a195f8cb42305c"}};
 const prefix='ccx-ordering-opening-',nameOfShell=prefix+shellManifest.version;
 const rootURL=new URL('index.html',self.registration.scope).href;
 const resources=new Map(Object.entries(shellManifest.digests).map(([p,d])=>[new URL(p,rootURL).href,d]));

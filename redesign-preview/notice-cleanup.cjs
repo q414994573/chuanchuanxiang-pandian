@@ -2,6 +2,12 @@
 // Foreground housekeeping only. No push handler, permission requests, receipts,
 // subscription changes or writes to any shared order. Never close by group.
 const Time=require('./display-time.cjs');
+const lifetime=8*3600000;
+// Use the lower bound of the shop's verified clock. The phone's display
+// timestamp and the time a delayed push appeared never extend its lifetime.
+function lowerNow(p){
+ return Number.isFinite(p.sinceNow)?Math.min(p.sinceNow,p.until):p.until;
+}
 const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const eventTag=new RegExp('^(count-(?:'+uuid+'|[0-9]{13}))/(amend-)?('+uuid+')$','i');
 const receiptId=new RegExp('^'+uuid+'$','i');
@@ -62,7 +68,7 @@ function sameSession(a,b){
 }
 // Freeze the OS list before reading the server. A new card cannot join this
 // batch, and an unknown/newer mutation never matches the displayed allowlist.
-async function sweep(state,allowedView,attempt){
+async function sweep(state,allowedView,attempt,arm){
  const p={...state()};
  if(!p.uid||!p.api||!p.peer||!dateValid(p.day)||!key(p.head)||!dateValid(p.head.date)||!dateValid(p.cutoff)||
     !Number.isFinite(p.until)||!Number.isSafeInteger(p.since)||p.since<0||
@@ -71,21 +77,37 @@ async function sweep(state,allowedView,attempt){
  const current=()=>{const q=state();return sameSession(p,q)?q:null;};
  const expired=p.head.date<p.cutoff;
  const eligible=q=>allowedView&&q?.shown===allowedView&&q.order===p.order&&q.versions===p.versions;
- const allow=eligible(p)?covered(p.order,p.versions,p.head):null;
+ const history=covered(p.order,p.versions,p.head);
+ const allow=eligible(p)?history:null;
  const list=await limited(p.registration.getNotifications());
  if(!Array.isArray(list)||!current())return;
- const items=list.map(parseCard).filter(c=>c&&(c.id!==p.head.orderId||expired||allow?.has(c.tag)));
+ const items=list.map(parseCard).filter(c=>{
+  if(!c)return false;
+  if(c.id!==p.head.orderId||expired||allow?.has(c.tag))return true;
+  // When a complete history is available, a missing mutation could be a
+  // newer, not-yet-observed submission. Never consume it or guess its age.
+  if(!history)return true;
+  const row=history.get(c.tag);
+  if(!validRow(p,c,row))return false;
+  const until=Time.millis(row.updatedAt)+lifetime;
+  if(until<=lowerNow(p))return true;
+  arm?.(until);
+  return false;
+ });
  if(!items.length)return;
  const fresh=await limited(p.peer.read());
  if(!current()||key(fresh)!==key(p.head)||!inTime({...p,since:0},Time.millis(fresh.updatedAt)))return;
  const updated=Time.millis(fresh.updatedAt);
  for(const c of items){
   try{
-   const same=c.id===fresh.orderId,read=same&&!expired;
+   const same=c.id===fresh.orderId,read=same&&!expired&&allow?.has(c.tag);
    if(!current())return;
    let row=allow?.get(c.tag);
    if(read){
     if(!row||!eligible(current())||row.date!==fresh.date)continue;
+   }else if(same&&!expired&&history){
+    row=history.get(c.tag);
+    if(!row||row.date!==fresh.date)continue;
    }else if(!row){
     // Verify even a superseded order. Never infer age from the title, wall
     // clock, or a mismatch with the cached order ID alone.
@@ -96,6 +118,11 @@ async function sweep(state,allowedView,attempt){
       (!same&&Time.millis(row.updatedAt)===updated)||row.date>p.day)continue;
    const q=current();
    if(!q||read&&!eligible(q)||parseCard(c.notification)?.receipt!==c.receipt||c.notification.tag!==c.tag)continue;
+   if(same&&!expired&&!read){
+    if(history&&(q.order!==p.order||q.versions!==p.versions))continue;
+    const until=Time.millis(row.updatedAt)+lifetime;
+    if(until>lowerNow(q)){arm?.(until);continue;}
+   }
    // close() has no success result. One broken card cannot stop another one.
    attempt?.(c.tag);
    await Promise.resolve(c.notification.close()).catch(()=>{});
@@ -107,8 +134,10 @@ async function sweep(state,allowedView,attempt){
 function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
  const retried=new Set();
  let selected='',token=0,checkTimer,retryTimer,quickTimer,last='',running=false,queued=false;
+ let expiryTimer=null,deadline=Infinity;
  function stop(){
   token++;retried.clear();selected='';last='';queued=false;
+  cancel(expiryTimer);expiryTimer=null;deadline=Infinity;
   cancel(checkTimer);cancel(retryTimer);cancel(quickTimer);checkTimer=retryTimer=quickTimer=null;
  }
  function schedule(ms){
@@ -139,13 +168,25 @@ function create({state,identity,delay=setTimeout,cancel=clearTimeout}){
    if(shown&&quickTimer==null){
     quickTimer=delay(()=>{quickTimer=-1;if(generation===token)schedule(0);},4000);
    }
+   // One foreground timer suffices, even for many separate amendments.
+   // Revalidate identity, access, revision and clock at the deadline.
+   let firstExpiry=Infinity;
    await sweep(read,shown,tag=>{
     // A late arrival or a slow first presentation gets one full grace period.
     if(generation!==token||retried.has(tag))return;
     retried.add(tag);
     cancel(retryTimer);
     retryTimer=delay(()=>{cancel(quickTimer);quickTimer=-1;retryTimer=-1;schedule(0);},36000);
-   });
+   },at=>{firstExpiry=Math.min(firstExpiry,at);});
+   if(generation===token&&firstExpiry<deadline){
+    const q=read();
+    if(!q||!sameSession(first,q))return;
+    cancel(expiryTimer);deadline=firstExpiry;
+    expiryTimer=delay(()=>{
+     if(generation!==token)return;
+     expiryTimer=null;deadline=Infinity;schedule(0);
+    },Math.max(1,Math.ceil(deadline-lowerNow(q))));
+   }
   }catch{/* An unsupported or offline device keeps its notifications. */}
   finally{
    running=false;

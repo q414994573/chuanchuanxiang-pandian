@@ -1,5 +1,5 @@
 import {sealHistory} from './history-vault.js';
-import {doc,collection,getDocFromServer,getDocsFromServer,query,orderBy,limit,startAfter,where,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {doc,collection,getDocFromServer,getDocsFromServer,query,orderBy,limit,startAfter,where,runTransaction,serverTimestamp,onSnapshot} from 'firebase/firestore';
 import Core from './core.cjs';
 import Period from '../redesign-preview/period.cjs';
 // Canonical ID-sorted thousandths sequence keeps rules validation bounded for 129 products.
@@ -33,6 +33,35 @@ export function store(db,uid,group='orders',actorName=''){
   const q=throughRevision===undefined?query(revisions,newest,limit(50)):
    query(revisions,where('revision','<=',throughRevision),newest);
   return (await getDocsFromServer(q)).docs.map(s=>decode(s.data()));
+ }
+ // A read is the first server-confirmed view by one member of one final
+ // revision. It never mutates order data or acknowledges a supplier dispatch.
+ function reads(id){
+  if(group!=='orders'||typeof id!=='string'||!id||id.includes('/'))throw Error('订货群订单编号无效');
+  return collection(ref(id),'messageReads');
+ }
+ function watchReads(id,callback,error){
+  return onSnapshot(reads(id),{includeMetadataChanges:true},snapshot=>{
+   if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+   const rows=[];
+   for(const entry of snapshot.docs){
+    const {uid,name,mutationId,readAt}=entry.data(),time=readAt?.toMillis?.();
+    if(typeof uid!=='string'||!uid||typeof name!=='string'||!name||typeof mutationId!=='string'||
+       entry.id!==mutationId+'_'+uid||!Number.isFinite(time))continue;
+    rows.push({uid,name,mutationId,readAt:time});
+   }
+   callback(rows);
+  },error);
+ }
+ async function markRead(id,mutationId){
+  if(typeof mutationId!=='string'||!/^[a-zA-Z0-9-]{10,80}$/.test(mutationId))throw Error('订货群消息编号无效');
+  online();
+  const receipt=doc(reads(id),mutationId+'_'+uid);
+  // Two phones may use the same login. Replaying an acknowledged (or
+  // ambiguously acknowledged) transaction must preserve the original time.
+  await runTransaction(db,async tx=>{
+   if(!(await tx.get(receipt)).exists())tx.set(receipt,{uid,name:actorName,mutationId,readAt:serverTimestamp()});
+  });
  }
  async function finalize(id,base,mutationId,stage='finalized'){
   if(!['pending','finalized'].includes(stage))throw Error('订单状态不正确');
@@ -73,5 +102,5 @@ export function store(db,uid,group='orders',actorName=''){
   const s=await getDocsFromServer(query(collection(db,group),where('date','==',date)));
   return s.docs.map(x=>({id:x.id,...decode(x.data())})).sort((a,b)=>(b.createdAt?.toMillis()||0)-(a.createdAt?.toMillis()||0)||b.id.localeCompare(a.id));
  }
- return {statistics,references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate};
+ return {statistics,references,sealHistory:group==='orders'?active=>sealHistory(db,decode,active):null,create,save,read,readRevision,previousRevision,list,history,finalize,listPage,onDate,watchReads,markRead};
 }

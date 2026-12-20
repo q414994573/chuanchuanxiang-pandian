@@ -49,6 +49,7 @@ for(const group of publish||!args.length?groups:args){
   npm('run','build:candidate');
   check('node',['scripts/check-site-assets.cjs']);
   check('node',['scripts/phase3-rules.cjs']);
+  check('node',['scripts/chat-rules.cjs']);
   if(start!==fingerprint())throw Error('Generated resources differ from the candidate');
  }else if(group==='business'){
   npm('test');
@@ -63,6 +64,7 @@ for(const group of publish||!args.length?groups:args){
   emulate('strict-ccx','tests/strict-count.mjs');
   for(const profile of ['candidate','clock','proof'])emulate('ccx-phase3','tests/phase3-rules.mjs '+profile);
   emulate('ccx-order-notifications','notifications/three-account-flow.mjs');
+  emulate('ccx-message-reads','tests/message-reads.mjs');
   for(const rules of ['firestore.rules','firestore.release.rules'])emulate('ccx-history','tests/history-vault.mjs',{CCX_RULES:rules});
  }else if(group==='cold')browser('webkit','tests/opening-cold.audit.cjs');
  else{

@@ -79,7 +79,7 @@ export function messages(orderId, revisions, onInvalid) {
       if (Number.isNaN(date.valueOf())) throw Error('Invalid order date');
       const day = '日一二三四五六'[date.getUTCDay()];
       const title = row.date.replace(/^(\d+)-(\d+)-(\d+)$/, (_,y,m,d)=>y+'年'+Number(m)+'月'+Number(d)+'日')+'（星期'+day+'）订单'+(edits.length?'已修改':finalizedBefore?'已重新定稿':'已定稿');
-      events.push({id:orderId+'/'+row.mutationId, actor:row.updatedBy, time:row.updatedAt,
+      events.push({id:orderId+'/'+row.mutationId, actor:row.updatedBy, time:row.updatedAt, revision:Number(row.revision),
         title, ...(edits.length?{amended:true}:{}),
         body:edits.length?(row.updatedByName||'店员')+'改了 '+edits.length+' 项：'+edits.slice(0,3).join('、')+
           (edits.length>3?'，另有 '+(edits.length-3)+' 项。':'。'):summary(row,lastNotified,finalizedBefore)});

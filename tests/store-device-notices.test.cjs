@@ -79,13 +79,15 @@ function device(profile){
    document:{getElementById:id=>id==='notice-hint'?hint:dialog},
    navigator:{userAgent:profile.userAgent,serviceWorker:{addEventListener:(name,fn)=>hooks[name]=fn}}});
   tab.nav=window.ccxNoticeNavigation;
-  tab.nav.ready({latest:async tag=>{checks.push(tag);if(!state.ordersOnline)throw Error('offline');return 'amendment';},
+  tab.nav.ready({latest:async tag=>{checks.push(tag);if(!state.ordersOnline)throw Error('offline');return state.latest?.(tag)??'amendment';},
+   thread:state.thread,
    read:async tag=>{reads.push(tag);return tag;},editing:()=>false});
   return tab;
  }
  function wake(){
   const hooks={};
   receiver.runInNewContext({self:{registration,addEventListener:(name,fn)=>hooks[name]=fn},
+   Date:class extends Date{static now(){return state.now??Date.now();}},
    URL,AbortSignal,Response,clients:{matchAll:async()=>state.tab?[state.tab]:[],
     openWindow:async url=>{state.cold=url;state.tab=page(url);}},
    caches:{open:async()=>({match:async key=>cache.get(key)?.clone(),put:async(key,value)=>cache.set(key,value.clone())})},
@@ -173,5 +175,64 @@ for(const profile of profiles){
   assert.deepEqual(state.tab.reads,[second.tag]);
   assert.deepEqual(receipts.filter(r=>r.stage==='seen').map(r=>r.id),[first.orderReceipt.id,second.orderReceipt.id]);
   assert.ok(receipts.every(r=>r.path==='/order-receipt'));
+ });
+ test(name+' | one preview per saved message, exact warm and cold targets, no read on delivery',async()=>{
+  const {messages}=await import('../notifications/scanner.mjs');
+  const author=profile.id==='yu'?'大伟':'于姐';
+  const rows=['1000,2000','0,4000','0,2000','0,2000','0,2000'].map((quantities,i)=>({
+    date:'2026-12-20',revision:i+1,mutationId:'m'+i,updatedByName:author,
+    updatedBy:profile.id==='yu'?'dawei':'yu',quantities,units:{'kr:67':'박스','other:25':'박스'},
+    orderStage:i===3?'pending':'finalized'
+  }));
+  const packets=messages('count-fixture',rows).map(m=>({
+    title:m.title,body:m.body,tag:m.amended?m.id.replace('/','/amend-'):m.id,
+    orderReceipt:{id:randomUUID(),token:randomUUID()}
+  }));
+  const {state,cards,receipts,wake}=device(profile),sw=wake(),targets=[];
+  state.permission='granted';
+  state.latest=tag=>tag===packets.at(-1).tag?'current':'updated';
+  state.thread=(tag,result,active)=>{targets.push([tag,result,active()]);return true;};
+  // The scan may fill in an earlier gap. Preserve both original message IDs.
+  for(const i of [0,2,1,3,1])await sw.push(packets[i]);
+  assert.deepEqual(cards.map(c=>c.tag),['count-fixture/m0','count-fixture/amend-m2','count-fixture/amend-m1','count-fixture/m4']);
+  assert.ok(cards.every(c=>c.title===author+' · 2026年12月20日订货群（周日）'));
+  assert.deepEqual(cards.map(c=>c.body),[
+   '已定稿，韩国食品 1 样、其他商品 1 样。','改了 1 项：咖啡 4박스→2박스。',
+   '改了 2 项：取消湿巾 1박스、咖啡 2박스→4박스。','已重新定稿，订货明细未变。'
+  ]);
+  assert.deepEqual(targets,[]);assert.ok(!receipts.some(r=>r.stage==='seen'));
+  await sw.click(cards[0]);await settle();
+  assert.equal(new URL(state.cold).searchParams.get('notice'),cards[0].tag);
+  assert.equal(state.tab.url,scope);
+  await sw.click(cards[2]);await settle();
+  await sw.click(cards[3]);await settle();
+  assert.deepEqual(targets,[[cards[0].tag,'updated',true],[cards[2].tag,'updated',true],[cards[3].tag,'current',true]]);
+  assert.equal(state.tab.nav.hasPending(),false);assert.equal(state.tab.hint.hidden,true);
+  assert.deepEqual(state.tab.reads,[]);assert.ok(!cards[1].closed);
+ });
+ test(name+' | eight hours from the saved revision, expired cards cannot open the old message',async()=>{
+  const {state,cards,wake,page}=device(profile),sw=wake();
+  const at=Date.parse('2026-12-20T11:30:00.987+09:00'),deadline=at+8*3600000;
+  const packet=(id,time=at)=>({title:'2026年12月20日（星期日）订单已修改',body:'于姐改了 1 项：取消湿巾 1박스。',
+    tag:'count-sample/amend-'+id,revision:3,finalizedAt:new Date(time).toISOString(),serverNow:time+100,
+    orderReceipt:{id:randomUUID(),token:randomUUID()}});
+  state.permission='granted';state.now=deadline-1;
+  await sw.push(packet('first'));await sw.push(packet('second',at+300000));
+  assert.equal(cards[0].data.ccxOrderExpires,deadline);
+  assert.equal(cards[0].body,'第 3 版 · 改了 1 项：取消湿巾 1박스。');
+  assert.equal(cards[1].data.ccxOrderExpires,deadline+300000);
+  await sw.push({...packet('expired-at-server'),serverNow:deadline});
+  state.now=deadline;
+  await sw.push(packet('late'));assert.equal(cards.length,2);
+  await sw.click(cards[0]);await settle();
+  assert.equal(new URL(state.cold).searchParams.get('notice'),'expired');
+  assert.equal(state.tab.url,scope);assert.deepEqual(state.tab.checks,[]);
+  assert.equal(state.tab.hint.dataset.noticeState,'expired');assert.equal(state.tab.view.hidden,true);
+  assert.equal(state.tab.nav.hasPending(),false);assert.deepEqual(state.tab.reads,[]);
+  await sw.click(cards[1]);await settle();assert.deepEqual(state.tab.checks,[cards[1].tag]);
+  state.tab=page();state.now+=300000;
+  await sw.click(cards[1]);await settle();
+  assert.equal(state.tab.hint.dataset.noticeState,'expired');assert.deepEqual(state.tab.checks,[]);
+  assert.equal(state.tab.nav.hasPending(),false);
  });
 }

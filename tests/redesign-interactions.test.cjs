@@ -394,7 +394,7 @@ test('search return label does not change close-keypad or retained quantity beha
 });
 test('pending supplier buttons are disabled; finalized and draft exports retain distinct behavior',()=>{
  const h=harness();h.run(`buildSample('boss');sample=false;member={role:'editor'};`);
- let html=h.run(`blockHtml('kr')`);assert.match(html,/定稿后可复制订货文字/);
+ let html=h.run(`blockHtml('kr')`);assert.match(html,/定稿后可复制或分享订货文字/);
  for(const act of ['copy','share'])assert.match(html,new RegExp('data-act="'+act+'"[^>]*disabled'));
  h.run(`order.orderStage='finalized'`);html=h.run(`blockHtml('kr')`);
  assert.doesNotMatch(html,/data-act="(?:copy|share)"[^>]*disabled/);assert.match(html,/复制本类订货文字/);assert.match(html,/分享本类订货文字/);

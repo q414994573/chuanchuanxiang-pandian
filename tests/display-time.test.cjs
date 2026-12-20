@@ -59,8 +59,14 @@ test('a late transaction reply cannot erase the server time or take it from a di
 });
 test('notification detail shows the exact revision time, not the currently open order time',async()=>{
  const {h}=client();
- const id=h.run(`order.date='2026-12-12';api.readRevision=async()=>({...order,updatedAt:'${iso}'});order.id+'/'+order.mutationId`);
+ // The stored revision crosses midnight. Advance only this fixture clock
+ // so the same revision can also be checked at its own expiry boundary.
+ let now=ms+120000;
+ h.ctx.Date=class extends Date{static now(){return now;}};
+ const id=h.run(`order.date='2026-12-12';order.updatedAt=${ms}+60000;api.readRevision=async()=>({...order,updatedAt:'${iso}'});order.id+'/'+order.mutationId`);
  assert.match(await h.run('readNotifiedRevision('+JSON.stringify(id)+')'),/2026-12-12 · 定稿记录（只读） · 12-13 00:07 更新/);
+ now=ms+8*3600000;
+ await assert.rejects(h.run('readNotifiedRevision('+JSON.stringify(id)+')'),/已过期/);
 });
 
 test('version history preserves editors, changes, timestamps and restore controls',()=>{

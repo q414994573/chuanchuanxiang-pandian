@@ -58,7 +58,13 @@ try{
   if(u.hostname==='firestore.googleapis.com')return nativeFetch('http://'+local+u.pathname.replace('/projects/chuanchuanxiang-order/','/projects/'+projectId+'/')+u.search,{...init,headers:{...init.headers,Authorization:'Bearer owner'}});
   if(u.hostname==='127.0.0.1')return nativeFetch(url,init);
   const phone=phones.get(u.href);assert.ok(phone);assert.equal(init.headers.urgency,'high');
-  queue.push([phone,decrypt(await new Response(init.body).arrayBuffer(),phone.key,phone.auth)]);return new Response(null,{status:201});
+  const packet=decrypt(await new Response(init.body).arrayBuffer(),phone.key,phone.auth);
+  const ttl=Number(init.headers.ttl);
+  assert.ok(Number.isSafeInteger(packet.revision)&&packet.revision>0);
+  assert.equal(packet.expires,Date.parse(packet.finalizedAt)+8*60*60*1000);
+  assert.ok(Number.isSafeInteger(packet.serverNow)&&packet.serverNow<packet.expires);
+  assert.ok(Number.isInteger(ttl)&&ttl>=0&&ttl<=28800&&ttl*1000<=packet.expires-packet.serverNow);
+  queue.push([phone,packet]);return new Response(null,{status:201});
  };
  for(const uid of Object.keys(accounts)){
   const key=createECDH('prime256v1');key.generateKeys();const auth=randomBytes(16),hooks={},items=new Map(),shown=[];
@@ -147,6 +153,8 @@ try{
      const receipt=db.prepare('SELECT * FROM order_receipts WHERE id=?').get(msg.orderReceipt.id);
      assert.equal(receipt.event,head.orderId+'/'+mutationId);assert.equal(receipt.display,'ok');assert.ok(receipt.duplicate);
      const reader=orderStores[phone.uid], detail=await reader.readRevision(head.orderId,mutationId);
+     assert.equal(msg.revision,detail.revision);
+     assert.equal(Date.parse(msg.finalizedAt),Math.floor(detail.updatedAt.toMillis()));
      const previous=await reader.previousRevision(head.orderId,detail.revision);
      for(const {id} of changes){assert.equal(previous.quantities[id],0);assert.equal(detail.quantities[id],1050);}
     }

@@ -1,7 +1,8 @@
 // Only the scheduled job uses these records. Never store payloads, tokens or
-// subscriptions here. The delivery table still owns idempotency and the 24h TTL.
+// subscriptions here. The delivery table still owns idempotency. The final
+// send gate always uses the commit time, even for older 24-hour retry rows.
 const prefix='order-scan:';
-const day=86400000;
+export const ORDER_TTL_MS=8*60*60*1000;
 const remove=(db,row)=>db.prepare('DELETE FROM state WHERE name=? AND value=?')
   .bind(row.name,row.value).run();
 
@@ -27,7 +28,7 @@ export async function scanOrders(db,ids,since,end,processOrder) {
   for(const [id,job] of jobs) {
     let retry=false;
     // Ignore dates outside the message lifetime, even if an old cursor was restored.
-    const lower=new Date(Math.max(now-day,Date.parse(job.since))).toISOString();
+    const lower=new Date(Math.max(now-ORDER_TTL_MS,Date.parse(job.since))).toISOString();
     try {
       await processOrder(id,lower,()=>{retry=true;});
     } catch {
@@ -39,7 +40,7 @@ export async function scanOrders(db,ids,since,end,processOrder) {
         continue;
       }
       const attempt=(job.attempt||0)+1;
-      const until=job.fresh?now+day:job.until;
+      const until=job.fresh?now+ORDER_TTL_MS:job.until;
       const due=Math.min(until,now+60000*2**Math.min(attempt-1,5));
       // Concurrent runs may observe different windows. Preserve the earliest
       // outstanding lower bound and never shorten a newer failure's lifetime.

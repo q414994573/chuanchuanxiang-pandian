@@ -1,7 +1,7 @@
 'use strict';
 // Touch and lifecycle regression for the store. Only the viewport, OS signals,
 // local fixture orders, and external IO are simulated. The actual application
-// owns all rendering, editing, rechecks, acknowledgement and export decisions.
+// owns all rendering, editing, rechecks, read receipts and export decisions.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {profiles,contextOptions,launchDeviceBrowser,setDisplayMode}=require('./store-devices.cjs');
 const pw=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
@@ -10,32 +10,83 @@ const devices=profiles.filter(p=>p.engine===engine);
 const output=process.env.CCX_BROWSER_OUTPUT||path.join('/tmp/ccx-store-workflow',engine);
 const fixture=path.join(__dirname,'mobile-layout.browser.cjs');
 const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0]
- .replace('localStorage.clear();','localStorage.removeItem(KEY);')
+ .replace('localStorage.clear();','shopEpoch=null;localStorage.removeItem(KEY);')
  .replace(' state(){return {draftValues:',`
- storeOrder(reader,version=4){
-  this.setup(reader==='boss'?'owner':'editor','finalized');
-  user={uid:'fixture-'+reader};
+ storeOrder(reader,version=4,expired=false,orderOnly=false){
+  this.setup(reader==='dawei'?'owner':'editor','finalized');
+  const names={dawei:'大伟',yu:'于姐',boss:'老板娘'};
+  user={uid:'fixture-'+reader};member.active=true;member.name=names[reader];
+  const now=Date.now(),day=koreaDay(now),key=expired?'count-expired-fixture':orderOnly?'count-reading-fixture':order.id;
+  draft.date=order.date=day;draft.id=order.id=key;
+  shopEpoch=sessionEpoch;clockAnchor={ms:now,source:'server',wall:now,tick:clockTick(),slack:0,epoch:sessionEpoch};
+  syncShopClock=async()=>day;
   draft.scope=['kr','cn','other','drinks'];
   const author=reader==='dawei'?'yu':'dawei',versions=[];
-  const changes=[null,['cn:73',2000],['kr:67',0],['kr:49',1000],['kr:48',3000]];
-  const quantities={...order.quantities,'cn:73':0,'kr:49':0};
+  const changes=[[],[['cn:73',2000]],[['kr:67',0]],[['kr:49',1000],['cn:71',5000]],[['kr:48',3000]]];
+  const quantities={...order.quantities,'cn:73':0,'kr:49':0,'cn:71':8000};
+  const base=Number(localStorage.getItem('fixture-clock'))||now;
+  localStorage.setItem('fixture-clock',String(base));
   for(let i=1;i<=version;i++){
-   const edit=changes[i-1];if(edit)quantities[edit[0]]=edit[1];
+   const actor=i===1&&!orderOnly?reader:author;
+   for(const [product,quantity] of changes[i-1])quantities[product]=quantity;
    for(const [id,value] of Object.entries(quantities)){
     draft.items[id].quantity=value?String(value/1000):'';
     draft.items[id].decision=value?'order':'skip';
    }
    versions.unshift({...C.clone(order),quantities:{...quantities},revision:i,mutationId:'fixture-v'+i,
-    updatedBy:'fixture-'+author,updatedByName:'测试同事',snapshot:JSON.stringify(draft)});
+    updatedBy:'fixture-'+actor,updatedByName:names[actor],updatedAt:new Date(base-(6-i)*60000-(expired?9*3600000:0)).toISOString(),
+    snapshot:JSON.stringify(draft)});
   }
   const latest=versions[0];
-  peerLatest=peerBase={...peerBase,revision:version+10,date:draft.date,mutationId:latest.mutationId,draft:C.clone(draft)};
+  peerLatest=peerBase={...peerBase,orderId:key,localId:key,revision:version+10,date:day,mutationId:latest.mutationId,
+   updatedAt:latest.updatedAt,body:latest.snapshot,draft:C.clone(draft)};
+  // A local-only server fixture. Never borrow the current viewer or order
+  // from mutable globals when a previous request completes.
+  const receipts='fixture-receipts:'+key,uid=user.uid,name=member.name;
+  const rows=()=>JSON.parse(localStorage.getItem(receipts)||'[]');
+  let receive;
+  this.writes=[];
+  this.markAs=async (who,mutationId)=>{
+   const list=rows(),other='fixture-'+who;
+   if(!list.some(e=>e.uid===other&&e.mutationId===mutationId)){
+    list.push({uid:other,name:names[who],mutationId,readAt:Date.now()});
+    localStorage.setItem(receipts,JSON.stringify(list));
+   }
+   receive?.(list);
+  };
+  const write=this.markAs;
+  api.watchReads=(id,callback)=>{
+   if(id!==key)throw Error('wrong order for read listener');
+   receive=callback;
+   queueMicrotask(()=>{if(receive===callback)callback(rows());});
+   return ()=>{if(receive===callback)receive=null;};
+  };
+  api.markRead=async(id,mutationId)=>{
+   const saved=versions.find(v=>v.mutationId===mutationId);
+   if(id!==key||!saved||saved.updatedBy===uid||name!==names[reader]){
+    this.writes.push('INVALID:'+mutationId);throw Error('invalid read receipt');
+   }
+   this.writes.push(mutationId);
+   await write(reader,mutationId);
+  };
   this.reads=0;
   peerApi.read=()=>{this.reads++;return new Promise(resolve=>{this.resume=()=>resolve(C.clone(peerBase));});};
+  this.pushFifth=()=>{
+   if(version!==4||order.revision!==4)throw Error('v5 requires v4');
+   const next=C.clone(order),nextDraft=C.clone(draft);
+   next.revision=5;next.mutationId='fixture-v5';next.updatedAt=new Date(base-60000).toISOString();
+   next.quantities['kr:48']=3000;nextDraft.items['kr:48'].quantity='3';
+   next.snapshot=JSON.stringify(nextDraft);
+   versions.unshift(next);
+   api.read=async()=>C.clone(next);api.history=async()=>C.clone(versions);
+   // Use the real finalized-head listener, detail read and revision-history read.
+   peerReceive({...peerBase,revision:peerBase.revision+1,mutationId:next.mutationId,updatedBy:next.updatedBy,
+    updatedByName:next.updatedByName,updatedAt:next.updatedAt,body:next.snapshot,draft:nextDraft});
+  };
   acceptOrder(C.clone(latest),true);history=versions;render();window.scrollTo(0,0);
  },
  state(){return {draftValues:`);
-assert.ok(prelude.includes('storeOrder(reader,version=4)'));
+assert.ok(prelude.includes('storeOrder(reader,version=4,expired=false,orderOnly=false)'));
 const {html}=Function('require','__dirname','__filename','process',prelude+'\nreturn {html};')(require,__dirname,fixture,process);
 const origin='https://store-phones.invalid/ordering/';
 const report={engine,passed:[],errors:[]};
@@ -70,7 +121,9 @@ async function exercise(browser,profile,standalone){
   page.on('pageerror',e=>report.errors.push(label+' '+e.message));
   await page.goto(origin);
   const tap=selector=>page.locator(selector).tap();
-  const setup=async (version=4)=>{await page.evaluate(([id,n])=>window.__ccx.storeOrder(id,n),[id,version]);await settle(page);};
+  const setup=async (version=4,expired=false,orderOnly=false)=>{
+   await page.evaluate(args=>window.__ccx.storeOrder(...args),[id,version,expired,orderOnly]);await settle(page);
+  };
   const tab=cat=>tap('[data-act=ordercat][data-cat="'+cat+'"]');
   const ids=()=>page.locator('#rows .order').evaluateAll(rows=>rows.map(r=>r.dataset.id).sort());
   const state=()=>page.evaluate(()=>window.__ccx.state());
@@ -79,44 +132,195 @@ async function exercise(browser,profile,standalone){
   // Linux WebKit can report zero maxTouchPoints even for a mobile context.
   // Verify a trusted Playwright tap on the actual control and its effect.
   if(boss)assert.ok(await page.evaluate(()=>navigator.maxTouchPoints>0));
+  const open='[data-act=order-thread]',back='[data-act=thread-back]';
+  const thread=page.locator('dialog.ccx-thread[open]');
+  const message=v=>thread.locator('[data-message="fixture-v'+v+'"]');
+  const badge=page.locator(open+' .thread-unread');
+  const close=async()=>{await thread.locator('.thread-close').tap();await thread.waitFor({state:'hidden'});};
+  const unread=async n=>{
+   await page.locator(open).waitFor();
+   if(!n){await badge.waitFor({state:'hidden'});return;}
+   await badge.waitFor();
+   assert.equal((await badge.innerText()).trim(),String(n));
+  };
+  // An expired message does not create an alert or pretend that someone
+  // read it. An explicit visit still finds the original history.
+  await setup(4,true);
+  await unread(0);
+  await tap(open);await message(4).waitFor();
+  assert.equal(await thread.locator('[data-message]').count(),4);
+  assert.equal(await message(1).locator('.thread-count:visible').count(),0);
+  await close();
+  ok('expired unread indicators disappear without deleting the message history');
+  if(standalone){
+   // A person can stay in the order without opening the group at all.
+   await setup(1,false,true);await unread(1);
+   await page.waitForFunction(()=>__ccx.writes.includes('fixture-v1'));
+   await unread(0);
+   await setup(4,false,true);await unread(3);
+   const showChange=async product=>{
+    await page.locator('#rows .order[data-id="'+product+'"] .thread-delta').evaluate(el=>{
+     const top=document.querySelector('.bar').getBoundingClientRect().bottom;
+     const bottom=document.querySelector('.dock').getBoundingClientRect().top;
+     const r=el.getBoundingClientRect();
+     window.scrollBy(0,r.top+r.height/2-(top+bottom)/2);
+    });
+    await settle(page);
+   };
+   await showChange('kr:49');
+   await page.waitForTimeout(1750); // Longer than one complete read interval.
+   assert.deepEqual(await page.evaluate(()=>__ccx.writes),[],'one visible item is only part of v4');
+   await tab('cn');await showChange('cn:71');
+   await page.waitForFunction(()=>__ccx.writes.includes('fixture-v4'));
+   assert.equal(await page.evaluate(()=>__ccx.writes.includes('fixture-v3')),false,'the missed cancellation stays unread');
+   assert.equal(await thread.count(),0);
+   ok('reading the order itself counts the initial save and both parts of an amendment, preserving a missed change');
+  }
   await setup();
-  const banner=page.locator('.changes-banner');
-  assert.match(await banner.innerText(),/3 样有变化/);
-  await controls(page,'.changes-banner button',2);
+  await unread(3);
+  assert.equal(await page.locator('[data-act=yellow-only],[data-act=yellow-ok]').count(),0);
+  await controls(page,'.changes-banner '+open,1);
+  await controls(page,'[data-act=order-summary]',1);
   await controls(page,'[data-act=ordercat]',4);
   const before=(await state()).order,expected=await page.evaluate(()=>window.__ccx.block('kr'));
   assert.match(expected,/청경채/);assert.match(expected,/팽이/);assert.doesNotMatch(expected,/물티슈/);
-  await page.locator('[data-act=yellow-only]').evaluate(el=>{
-   window.filterTaps=[];
-   el.addEventListener('click',e=>window.filterTaps.push(e.isTrusted),true);
+  await tap('[data-act=order-summary]');
+  const summary=await thread.locator('.thread-overview').innerText();
+  assert.match(summary,/3 次提交.*4 样有变化/);
+  for(const name of ['南瓜年糕','湿巾','金针菇','芝士年糕'])assert.ok(summary.includes(name),name);
+  assert.deepEqual(await thread.locator('[data-message]').evaluateAll(nodes=>nodes.map(n=>n.dataset.message)),
+   ['fixture-v2','fixture-v3','fixture-v4']);
+  await close();
+  ok('the cumulative summary covers all three saves and four products across categories');
+  await page.locator(open).evaluate(el=>{
+   window.threadTaps=[];
+   el.addEventListener('click',e=>window.threadTaps.push(e.isTrusted),true);
   });
-  await tap('[data-act=yellow-only]');
-  assert.deepEqual(await page.evaluate(()=>window.filterTaps),[true]);
-  assert.deepEqual(await ids(),['kr:49','kr:67']);
-  assert.match(await page.locator('.order[data-id="kr:67"]').innerText(),/不订/);
-  await tab('cn');assert.deepEqual(await ids(),['cn:73']);
-  await tab('kr');await controls(page,'.order-actions button',3);
-  ok('three unopened revisions, both categories, active and cancelled items');
+  await tap(open);await message(4).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.threadTaps),[true]);
+  assert.deepEqual(await page.evaluate(()=>window.__ccx.writes),[],'a brief visit must not mark the thread read');
+  assert.deepEqual(await thread.locator('[data-message]').evaluateAll(list=>list.map(m=>[m.dataset.message,m.classList.contains('mine')])),
+   [['fixture-v1',true],['fixture-v2',false],['fixture-v3',false],['fixture-v4',false]]);
+  assert.match(await message(2).innerText(),/南瓜年糕/);
+  assert.match(await message(3).innerText(),/湿巾/);
+  assert.match(await message(4).innerText(),/金针菇/);
+  assert.match(await message(4).innerText(),/芝士年糕/);
+  assert.equal(await message(4).locator('[data-jump-id]').count(),2);
+  ok('trusted touch opens a continuous timeline with own and peer messages on opposite sides');
   if(boss){
+   // Measure the settled sheet, after its entrance translation has finished.
+   await thread.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
    for(const [w,h] of [[344,882],[412,915],[360,640],[360,880]]){
-    await size(page,w,h);await controls(page,'.changes-banner button',2);
-    assert.deepEqual(await ids(),['kr:49','kr:67']);
-    assert.equal(await page.locator('[data-act=yellow-only]').getAttribute('aria-pressed'),'true');
+    await size(page,w,h);
+    assert.ok(await thread.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().bottom<=innerHeight+1));
+    assert.equal(await thread.locator('[data-message]').count(),4);
+    await controls(page,'dialog.ccx-thread[open] .thread-close',1);
    }
-   ok('narrow, expanded and resized Chrome viewports retain the filter');
+   ok('narrow, expanded and resized Chrome viewports retain the thread and all four revisions');
   }
+  // Position each complete message in view. The application decides when
+  // it has been visible long enough, and sends exactly one write per save.
+  for(const i of [2,3,4]){
+   await message(i).evaluate(m=>m.scrollIntoView({block:'center',behavior:'instant'}));
+   await page.waitForFunction(m=>__ccx.writes.includes(m),'fixture-v'+i);
+  }
+  assert.deepEqual(await page.evaluate(()=>window.__ccx.writes.slice().sort()),['fixture-v2','fixture-v3','fixture-v4']);
+  await unread(0);
+  ok('automatic read after actual visibility, once per submission including two-item amendments');
+  const count=message(1).locator('.thread-count');
+  await count.scrollIntoViewIfNeeded();
+  assert.equal((await count.innerText()).trim(),'2');
+  const peers=['dawei','yu','boss'].filter(who=>who!==id);
+  await page.evaluate(who=>__ccx.markAs(who,'fixture-v1'),peers[0]);await settle(page);
+  assert.equal((await count.innerText()).trim(),'1');
+  await count.tap();
+  const receipts=page.locator('.thread-receipts');
+  await receipts.waitFor();
+  for(const who of peers)assert.ok((await receipts.innerText()).includes({dawei:'大伟',yu:'于姐',boss:'老板娘'}[who]));
+  await receipts.locator('[data-dismiss]').tap();await receipts.waitFor({state:'hidden'});
+  await page.evaluate(who=>__ccx.markAs(who,'fixture-v1'),peers[1]);
+  await count.waitFor({state:'hidden'});
+  ok('two readers, one reader with names, then the sender badge disappears');
+  for(const [v,key,cat] of [[2,'cn:73','cn'],[3,'kr:67','kr'],[4,'cn:71','cn'],[4,'kr:49','kr']]){
+   await message(v).locator('[data-jump-id="'+key+'"]').tap();
+   await thread.waitFor({state:'hidden'});await settle(page);
+   assert.equal((await state()).orderCat,cat);
+   const row=page.locator('#rows .order[data-id="'+key+'"]');
+   await row.waitFor();
+   assert.ok((await ids()).length>3,'focus keeps the complete category in view');
+   if(key==='kr:67')assert.match(await row.innerText(),/不订/);
+   if(key==='cn:71')assert.match(await row.innerText(),/5봉/);
+   await tap(back);await message(v).waitFor();
+   assert.ok(await message(v).evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.bottom>0&&r.top<innerHeight;
+   }),'return to original message');
+  }
+  await close();await tab('kr');await controls(page,'.order-actions button',3);
+  ok('jump to additions, cancellation and either item of one change, then return to its message');
   await tap('[data-act=preview]');
   assert.equal(await page.locator('textarea[readonly]').inputValue(),expected);
   await tap('[data-act=export-copy]');await tap('[data-act=export-share]');
   assert.deepEqual(await page.evaluate(()=>[__ccx.copied,__ccx.shared]),[[expected],[expected]]);
   assert.deepEqual((await state()).order,before);
   ok('preview, clipboard and share retain the entire category');
-  await setup();
-  await tap('[data-act=yellow-ok]');assert.equal(await banner.count(),0);
-  await page.reload();await setup();assert.equal(await banner.count(),0);
-  await setup(5);assert.match(await banner.innerText(),/1 样有变化/);
-  await tap('[data-act=yellow-only]');assert.deepEqual(await ids(),['kr:48']);
-  ok('acknowledgement survives restart and does not hide a new revision');
+  await page.reload();await setup();await unread(0);
+  if(standalone){
+   await size(page,width,640);
+   await tap(open);
+   await thread.locator('.thread-scroll').evaluate(el=>el.scrollTop=0);
+   await settle(page);
+  }
+  await page.evaluate(()=>__ccx.pushFifth());
+  await page.waitForFunction(()=>__ccx.state().order?.revision===5);
+  await unread(1);
+  if(standalone){
+   const jump=thread.locator('.thread-new');
+   await jump.waitFor();
+   assert.match(await jump.innerText(),/1 条新消息/);
+   assert.equal(await thread.locator('.thread-scroll').evaluate(el=>el.scrollTop),0,'reading position retained');
+   await jump.tap();
+   await size(page,width,height);
+   ok('a live update leaves the group reader in place and offers a jump to the new message');
+  }else{
+   assert.equal(await thread.count(),0,'reading the order must not be interrupted by a popup');
+   await tap(open);
+   ok('an incoming revision updates the order without forcing the group open');
+  }
+  await message(5).waitFor();
+  assert.equal(await thread.locator('[data-message]').count(),5);
+  assert.match(await message(5).innerText(),/油菜/);
+  await message(5).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await page.waitForFunction(()=>__ccx.writes.includes('fixture-v5'));
+  await close();
+  ok('read receipts survive restart without hiding a new revision');
+  // Copy and share use separate, successful handoffs as their baselines.
+  // Reading every message, or cancelling a share, must not clear either one.
+  const stale=page.locator('[data-act="dispatch-review"]');
+  await unread(0);
+  await tab('cn');
+  assert.match(await stale.innerText(),/韩国.*复制.*分享/);
+  await stale.tap();await settle(page);
+  assert.equal((await state()).orderCat,'kr');
+  const slip=page.locator('[data-dispatch-detail="kr"][open]');
+  assert.match(await slip.innerText(),/청경채.*1박스.*3박스/);
+  await page.evaluate(()=>{
+   const send=navigator.share;
+   Object.defineProperty(navigator,'share',{configurable:true,value:async()=>{
+    Object.defineProperty(navigator,'share',{configurable:true,value:send});
+    throw new DOMException('User cancelled','AbortError');
+   }});
+  });
+  await tap('[data-act=share]');await settle(page);
+  assert.deepEqual(await page.evaluate(()=>[__ccx.copied,__ccx.shared]),[[],[]]);
+  assert.match(await stale.innerText(),/复制.*分享/);
+  const latest=await page.evaluate(()=>__ccx.block('kr'));
+  assert.notEqual(latest,expected);
+  await tap('[data-act=copy]');await settle(page);
+  assert.match(await stale.innerText(),/分享/);assert.doesNotMatch(await stale.innerText(),/复制/);
+  await tap('[data-act=share]');await stale.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>[__ccx.copied,__ccx.shared]),[[latest],[latest]]);
+  ok('independent copy and share warnings survive chat reads and cancellation; each clears only on success');
   const find=page.locator('#find');
   await tap('[data-act=open-order-search]');await find.fill('金针菇');
   await page.locator('#rows .search-hit').first().waitFor();

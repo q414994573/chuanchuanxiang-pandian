@@ -1,0 +1,332 @@
+'use strict';
+const M=require('./thread-model.cjs');
+const T=require('./display-time.cjs');
+const Flow=require('./count-flow.cjs');
+const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const readTag=(m,k)=>' data-read-message="'+E(m.id)+'" data-read-part="'+E(k)+'"';
+const avatar=m=>'<span aria-hidden="true" class="thread-avatar author-'+M.members.indexOf(m.name)+'">'+E(m.name==='大伟'?'伟':m.name==='于姐'?'于':m.name==='老板娘'?'店':m.name.slice(0,1))+'</span>';
+const changeText=c=>E(c.previous)+' → <b>'+E(c.next)+'</b>';
+function create({win,doc,now,valid,canRead,go,warning}){
+ let ctx,model,ledger,ready=false,off,dialog,view,anchor,summaryList,shownAt=0;
+ let due,timer,renew,raf,autoKey='',syncRetry,readAttempts=0,newCount=0,focus=true,watchEpoch=0;
+ const pending=new Map();
+ const $=sel=>doc.querySelector(sel);
+ const active=()=>!!ctx&&valid(ctx);
+ const own=m=>m.uid===ctx.uid;
+ const hasUI=()=>!!doc.body?.appendChild&&!!win.requestAnimationFrame;
+ const unread=()=>model?model.messages.filter(ledger.unread):[];
+
+ function clearExposure(){pending.clear();clearTimeout(timer);}
+ function close(){
+  const node=dialog;dialog=null;clearExposure();
+  if(node){if(node.open)node.close();node.remove();doc.body.classList.remove('thread-open');}
+  scanSoon();
+ }
+ function reset(){
+  watchEpoch++;off?.();off=null;ready=false;ctx=null;model=null;ledger=null;anchor=null;summaryList=null;
+  clearTimeout(due);clearTimeout(renew);clearTimeout(syncRetry);readAttempts=0;clearExposure();close();
+ }
+ function watch(){
+  if(!ctx||!ctx.api?.watchReads||!hasUI()||off)return;
+  const cur=ctx,seq=++watchEpoch;
+  const failed=()=>{
+   if(seq!==watchEpoch)return;
+   ready=false;off?.();off=null;paint();
+   clearTimeout(syncRetry);syncRetry=setTimeout(()=>{if(active()&&watchEpoch===seq)watch();},Math.min(120000,5000*2**Math.min(5,readAttempts++)));
+  };
+  try{
+   off=cur.api.watchReads(cur.id,rows=>{
+    if(watchEpoch!==seq||!active())return;
+    ready=true;readAttempts=0;ledger.sync(rows);
+    if(model){ledger.retry(model);painted();}
+   },failed);
+  }catch{failed();}
+ }
+ function sync(next){
+  if(!next){if(ctx)reset();return null;}
+  if(!ctx||ctx.key!==next.key||ctx.api!==next.api){
+   reset();ctx=next;let storage;
+   try{storage=next.storage||win.localStorage;}catch{}
+   const old=ctx;shownAt=0;autoKey="";
+   ledger=M.ledger({...ctx,storage,now,post:ctx.api?.markRead?async mid=>{
+    if(ctx!==old||!active()||win.navigator?.onLine===false)throw Error('deferred');
+    try{await old.api.markRead(old.id,mid);}catch(e){
+     if(ctx===old){
+      clearTimeout(renew);
+      renew=setTimeout(()=>{if(ctx===old&&active()&&model)ledger.retry(model);},30000);
+     }
+     throw e;
+    }
+   }:null,changed:()=>{if(ctx===old)paint();}});
+  }
+  ctx.archive=next.archive;ctx.cats=next.cats;
+  if(ctx.versions===next.versions&&ctx.order===next.order&&ctx.built&&hasUI())return model;
+  ctx.order=next.order;ctx.versions=next.versions;ctx.built=true;
+  const previous=model;
+  model=M.build(next.order,next.versions);
+  if(!model){
+   if(dialog){dialog.querySelector('.thread-status').textContent='正在核对订单更新…';clearExposure();}
+   return null;
+  }
+  if(hasUI()){
+   const last=model.messages.at(-1);
+   if(last&&ctx.lastId&&ctx.lastId!==last.id&&!ctx.archive&&!dialog&&active()&&canRead()&&doc.visibilityState==='visible'&&ledger.unread(last)){
+    const first=last.edits[0];
+    const detail=first?first.action+' '+(first.sub||first.label)+(last.edits.length>1?' 等 '+last.edits.length+' 样':''):last.scope||'重新定稿';
+    warning(last.name+' · '+detail+' · 第 '+last.revision+' 版');
+   }
+   ctx.lastId=last?.id;
+   watch();ledger.retry(model);scheduleExpiry();
+   if(dialog&&previous?.order.mutationId!==model.order.mutationId)refresh();
+  }
+  return model;
+ }
+ function scheduleExpiry(){
+  clearTimeout(due);const time=now();
+  const ends=model?.messages.filter(m=>M.live(m,time)).map(m=>m.at+M.lifetime)||[];
+  if(ends.length)due=setTimeout(()=>{paint();scheduleExpiry();},Math.min(2147483000,Math.max(1,Math.min(...ends)-time+5)));
+ }
+ function counters(m){
+  if(!own(m)||!M.live(m,now())||!M.members.includes(m.name))return '';
+  const peers=ledger.peers(m),n=peers.filter(r=>!r.readAt).length;
+  if(!ready)return '<small class="thread-sync">同步中</small>';
+  return n?'<button type="button" class="thread-count" aria-label="'+n+' 人未读，查看阅读情况" data-receipt="'+E(m.id)+'">'+n+'</button>':'';
+ }
+ function status(){
+  const list=unread(),n=list.length;
+  return '<button type="button" class="thread-launch" data-act="order-thread">订货群<span class="thread-unread"'+(n?'':' hidden')+'>'+n+'</span></button>';
+ }
+ function banner(){
+  if(!model)return '';
+  const pending=unread().filter(m=>!m.first);
+  const {changes,scopes}=M.summary(model,pending);
+  const m=pending.at(-1),count=changes.length;
+  const caption=m?(pending.length>1?pending.length+' 次修改':E(m.name)+'提交')+' · '+(count?count+' 样有变化':m.scope?'盘货范围有变化':'重新定稿'):'';
+  const brief=m?'<button type="button" data-act="order-summary" class="thread-summary">第 '+model.order.revision+' 版 · '+caption+(scopes.length?'<small>'+E(scopes.at(-1).note)+'</small>':'')+' ›</button>':'<span class="thread-label">第 '+model.order.revision+' 版 · '+(ctx.archive?'历史记录':'已定稿')+'</span>';
+  const first=model.messages[0],full=first&&first.revision===model.order.revision&&!own(first)&&M.live(first,now())?
+   '<div class="thread-first"'+readTag(first,'whole')+'>'+E(first.name)+'确认整单 · '+first.counts.map(c=>E(c.short)+' '+c.n).join('　')+'</div>':'';
+  return '<div class="changes-banner"><div class="thread-bar">'+brief+status()+'</div>'+full+'</div>';
+ }
+ function patchBanner(){
+  const el=$('.changes-banner .thread-bar');
+  if(!el||!model)return;
+  const box=doc.createElement('div');box.innerHTML=banner();
+  if(!box.querySelector('.thread-first'))el.parentElement.querySelector('.thread-first')?.remove();
+  const html=box.querySelector('.thread-bar').innerHTML;
+  if(el.innerHTML!==html)el.innerHTML=html;
+ }
+ function listChanges(){return model?M.summary(model,unread().filter(m=>!m.first)).changes:[];}
+ function row(c){
+  const step=c?.steps?.at(-1);
+  if(!step||!model)return '';
+  const {m,c:edit}=step;
+  const o=model.order;
+  if(o.quantities[c.id]!==edit.after||o.units[c.id]!==edit.unit||!ledger.unread(m))return '';
+  return '<span class="thread-delta"'+readTag(m,c.id)+'>'+E(m.name)+' · '+E(edit.action)+'　'+changeText(edit)+'</span>';
+ }
+ function item(m,c){
+  const p=model.products.get(c.id),o=model.order;
+  const has=ctx.cats.has(c.cat);
+  const current=has?(c.action==='改单位'&&!o.quantities[c.id]?o.units[c.id]||'未选':M.qty(o.quantities[c.id],o.units[c.id])):'已移出本单';
+  const changed=c.next!==current;
+  return '<button type="button" class="thread-item" '+(has?'data-jump-id="'+E(c.id)+'" data-mid="'+E(m.id)+'"':'disabled')+readTag(m,c.id)+'>'+
+   '<span class="thread-item-name"><i class="'+(c.action==='新增'?'plus':c.action==='取消'||c.action==='移出'?'minus':'diff')+'">'+E(c.action)+'</i>'+E(c.label||p.name)+(has?'<span class="thread-go">›</span>':'')+'</span>'+
+   '<small>'+E(Flow.NAMES[c.cat])+(c.sub?' · '+E(c.sub):'')+'</small><span class="thread-values">'+changeText(c)+'</span>'+
+   (changed?'<span class="thread-current">目前为 '+E(current)+'</span>':'')+'</button>';
+ }
+ function message(m){
+  const mine=own(m);
+  let content='';
+  if(m.first||m.reopened){
+   content='<div class="thread-whole"'+(!m.edits.length&&!m.scope?readTag(m,'whole'):'')+'><b>'+(m.first?'已确认整单':'重新定稿')+' · '+m.total+' 样</b>'+
+    m.counts.map(c=>'<div><span>'+E(c.label)+'</span><span>'+c.n+' 样</span></div>').join('')+'</div>';
+  }
+  if(m.scope)content+='<div class="thread-scope"'+readTag(m,'scope')+'>'+E(m.scope)+'</div>';
+  content+=m.edits.map(c=>item(m,c)).join('');
+  if(m.first||m.reopened)content+='<button class="thread-whole-link" type="button" data-full>查看'+(m.revision===model.order.revision?'完整':'最新')+'订单　›</button>';
+  return '<article data-message="'+E(m.id)+'" class="thread-msg'+(mine?' mine':'')+'">'+avatar(m)+
+   '<div class="thread-body"><div class="thread-meta"><b>'+E(m.name)+'</b> '+E(T.show(m.at,m.date))+' · 第 '+m.revision+' 版</div><div class="thread-bubble">'+content+'</div></div>'+
+   (mine?'<span class="thread-counter">'+counters(m)+'</span>':'')+'</article>';
+ }
+ function receipt(m){
+  const rows=ledger.peers(m);
+  return !ready?'阅读状态同步中':rows.length?'<b>第 '+m.revision+' 版 · 阅读情况</b>'+rows.map(({name,readAt})=>
+   '<p>'+E(name)+' <span>'+(readAt?'已读　'+E(T.show(readAt,m.date)):'未读')+'</span></p>').join(''):'这条消息已满 8 小时，已停止显示阅读情况。';
+ }
+ function paint(){
+  if(!active()||!model||!hasUI())return;
+  patchBanner();
+  for(const el of doc.querySelectorAll('[data-read-message].thread-delta')){
+   const m=model.byId.get(el.dataset.readMessage);
+   if(m&&!ledger.unread(m)){
+    el.classList.add('seen');el.closest('.order')?.classList.remove('yellow');
+   }
+  }
+  const cats=new Set(listChanges().map(c=>c.cat));
+  for(const dot of doc.querySelectorAll('[data-act="ordercat"] .mark.yellow'))dot.hidden=!cats.has(dot.parentElement.dataset.cat);
+  if(!dialog)return;
+  for(const node of dialog.querySelectorAll('.thread-counter')){
+   const m=model.byId.get(node.closest('article').dataset.message);
+   if(m)node.innerHTML=counters(m);
+  }
+  const panel=dialog.querySelector('.thread-receipts');
+  if(panel&&!panel.hidden){
+   const m=model.byId.get(panel.dataset.mid);
+   if(m)panel.querySelector('div').innerHTML=receipt(m);
+  }
+  const latest=dialog.querySelector('.thread-new');
+  if(latest&&newCount){
+   const recent=model.messages.slice(-newCount).filter(m=>M.live(m,now())).length;
+   if(!recent)latest.hidden=true;
+   else if(recent!==newCount)latest.textContent='↓ '+recent+' 条新消息';
+  }
+ }
+ function scrollToMessage(id){
+  const area=dialog.querySelector('.thread-scroll');
+  const target=[...area.querySelectorAll('[data-message]')].find(el=>el.dataset.message===id);
+  if(!target){area.scrollTop=area.scrollHeight;return;}
+  area.scrollTop+=target.getBoundingClientRect().top-area.getBoundingClientRect().top-10;
+  target.classList.add('thread-target');
+ }
+ function fill(target){
+  const area=dialog.querySelector('.thread-scroll'),status=dialog.querySelector('.thread-status');
+  let list=model.messages;
+  if(view==='summary'){
+   const selected=summaryList.map(id=>model.byId.get(id)).filter(Boolean);
+   const {changes,scopes}=M.summary(model,selected);
+   const title=selected.length+' 次提交 · '+changes.length+' 样有变化';
+   area.innerHTML='<div class="thread-overview"><b>'+title+'</b><p>下方显示每次修改，订货以第 '+model.order.revision+' 版为准。</p>'+
+    changes.map(c=>'<div><span>'+E(c.sub||c.label)+'</span><b>'+E(c.previous)+' → '+E(ctx.cats.has(c.cat)?M.qty(model.order.quantities[c.id],model.order.units[c.id]):'已移出本单')+'</b></div>').join('')+
+    scopes.map(s=>'<p>'+E(s.note)+'</p>').join('')+'</div>'+selected.map(message).join('');
+  }else area.innerHTML=list.map(message).join('');
+  const i=list.findIndex(m=>m.id===target);
+  const after=i>=0?list.length-1-i:0;
+  status.textContent=ctx.archive?'历史订单 · 只读':after?'第 '+list[i].revision+' 版 · 后面还有 '+after+' 条更新':'';
+  dialog.querySelector('.thread-now').textContent='第 '+model.order.revision+' 版';
+  dialog.querySelector('[data-all]').hidden=view!=='summary';
+  dialog.querySelector('.thread-close').textContent='‹ 订单';
+  dialog.querySelector('.thread-return').textContent=ctx.archive?'查看历史整单':'查看最新整单 · '+(model.messages.at(-1)?.total??0)+' 样';
+  const jump=dialog.querySelector('.thread-new');jump.hidden=!after;newCount=after;
+  jump.textContent='↓ 最新消息';
+  if(view==='summary')area.scrollTop=0;else scrollToMessage(target);
+  clearExposure();scanSoon();
+ }
+ function refresh(){
+  const area=dialog.querySelector('.thread-scroll');
+  const last=area.querySelector('article:last-of-type')?.dataset.message;
+  const offset=area.scrollTop,end=area.scrollHeight-offset-area.clientHeight<30;
+  if(view==='summary')summaryList=[...new Set([...summaryList,...unread().filter(m=>!m.first).map(m=>m.id)])];
+  const oldCount=newCount;
+  fill();
+  if(!end||view==='summary'){
+   area.scrollTop=offset;
+   const count=model.messages.length-1-model.messages.findIndex(m=>m.id===last);
+   if(count>0){
+    newCount=oldCount+count;const jump=dialog.querySelector('.thread-new');
+    jump.textContent='↓ '+newCount+' 条新消息';jump.hidden=false;
+   }
+  }
+ }
+ function open(kind='thread',target){
+  if(!active()||!model||!hasUI()){warning('订货群记录尚未读全，请重新核对订单');return false;}
+  autoKey=ctx.key;view=kind;
+  if(view==='summary'){summaryList=unread().filter(m=>!m.first).map(m=>m.id);if(!summaryList.length)view='thread';}
+  if(!dialog){
+   const d=dialog=doc.createElement('dialog');d.className='ccx-thread';d.setAttribute('aria-label','订货群');
+   d.innerHTML='<header><button class="thread-close" type="button" data-full>‹ 订单</button><div><b>'+E(ctx.order.date.slice(5).replace('-','月'))+'日订货群</b><small>大伟　·　于姐　·　老板娘</small></div><span class="thread-now"></span></header>'+
+    '<div class="thread-status"></div><section class="thread-scroll"></section><button type="button" class="thread-new" hidden></button>'+
+    '<aside class="thread-receipts" hidden><div></div><button type="button" data-dismiss>收起</button></aside>'+
+    '<footer><button type="button" data-all>全部消息</button><button class="thread-return" type="button" data-full></button></footer>';
+   doc.body.appendChild(d);
+   d.addEventListener('cancel',e=>{e.preventDefault();close();});
+   d.addEventListener('close',()=>{if(dialog===d)close();});
+   d.addEventListener('click',e=>{
+    e.stopPropagation();const b=e.target.closest('button');
+    if(!b||!active()||d!==dialog)return;
+    if(b.hasAttribute('data-full')){close();return;}
+    const panel=d.querySelector('.thread-receipts');
+    if(b.hasAttribute('data-dismiss')){panel.hidden=true;scanSoon();return;}
+    if(!model){warning('正在核对最新订单');return;}
+    if(b.dataset.receipt){
+     const m=model.byId.get(b.dataset.receipt);if(!m||!own(m))return;
+     clearExposure();panel.querySelector('div').innerHTML=receipt(m);panel.dataset.mid=m.id;panel.hidden=false;return;
+    }
+    if(b.hasAttribute('data-all')){view='thread';fill(summaryList[0]);return;}
+    if(b.matches('.thread-new')){view='thread';fill();return;}
+    if(b.dataset.jumpId){
+     const m=model.byId.get(b.dataset.mid),c=m?.edits.find(c=>c.id===b.dataset.jumpId);
+     if(!c||!ctx.cats.has(c.cat))return;
+     anchor={id:m.id,revision:m.revision,product:c.id};close();go(c.cat,c.id);
+    }
+   });
+   d.querySelector('.thread-scroll').addEventListener('scroll',()=>{const sc=d.querySelector('.thread-scroll');
+    if(sc.scrollTop+sc.clientHeight>=sc.scrollHeight-10){d.querySelector('.thread-new').hidden=true;newCount=0;}
+    scanSoon();
+   },{passive:true});
+   doc.body.classList.add('thread-open');d.showModal();
+  }
+  const first=unread()[0];
+  fill(target||((view==='thread'&&first)?first.id:undefined));return true;
+ }
+ function visible(el){
+  const r=el.getBoundingClientRect();
+  if(!r.width||!r.height||r.top<0||r.left<0||r.bottom>win.innerHeight||r.right>win.innerWidth+1)return false;
+  const x=r.left+r.width/2;
+  return [r.top+2,r.top+r.height/2,r.bottom-2].every(y=>el.contains(doc.elementFromPoint(x,y)));
+ }
+ function scanSoon(){
+  if(!hasUI()||!active()||raf)return;
+  raf=win.requestAnimationFrame(()=>{raf=0;scan();});
+ }
+ function scan(){
+  clearTimeout(timer);
+  if(!model||!active()||!focus||doc.visibilityState!=='visible'||!doc.hasFocus?.()||!canRead()||
+    $('dialog[open]:not(.ccx-thread),#ccx-welcome,#ccx-start-help,#ccx-return-state')||dialog?.querySelector('.thread-receipts:not([hidden])')){
+   clearExposure();return;
+  }
+  const seen=new Set(),t=win.performance.now();
+  let next=Infinity;
+  for(const el of (dialog||doc).querySelectorAll('[data-read-message]')){
+   const m=model.byId.get(el.dataset.readMessage);
+   if(!m||!ledger.unread(m)||!visible(el))continue;
+   seen.add(el);
+   const start=pending.get(el)??t;
+   pending.set(el,start);
+   if(t-start>=1500){ledger.see(m,el.dataset.readPart);pending.delete(el);}
+   else next=Math.min(next,1500-(t-start));
+  }
+  for(const el of pending.keys())if(!seen.has(el))pending.delete(el);
+  if(Number.isFinite(next))timer=setTimeout(scan,Math.ceil(next)+5);
+ }
+ function resume(){
+  if(!hasUI())return;focus=doc.hasFocus?.()===true;
+  if(!active()||!model)return;
+  clearExposure();paint();scheduleExpiry();watch();ledger.retry(model);scanSoon();
+ }
+ if(hasUI()){
+  win.addEventListener('scroll',scanSoon,{passive:true});
+  win.addEventListener('resize',scanSoon);
+  win.addEventListener('blur',()=>{focus=false;clearExposure();});
+  win.addEventListener('focus',resume);
+  win.addEventListener('online',resume);
+  win.addEventListener('pageshow',resume);
+  win.addEventListener('pagehide',clearExposure);
+  doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clearExposure();else resume();});
+  doc.addEventListener('close',scanSoon,true);
+ }
+ function painted(){
+  if(!hasUI()||!model||!active())return;
+  if(!shownAt&&ctx.launch)shownAt=now();
+  scanSoon();paint();
+  if(ctx.launch&&ctx.key!==autoKey&&ready&&doc.visibilityState==='visible'&&now()-shownAt<12000){
+   if(win.ccxNoticeNavigation?.hasPending?.()||dialog||!canRead()||$('#ccx-welcome,#ccx-start-help,#ccx-return-state,dialog[open]'))return;
+   autoKey=ctx.key;
+   if(unread().some(m=>!m.first))open('summary');
+  }
+ }
+ return {sync,reset,open,painted,scanSoon,close,listChanges,banner,row,metadata:()=>model,unread,
+  isOpen:()=>!!dialog,position:()=>anchor,see(mid,part){const m=model?.byId.get(mid);return !!m&&ledger.see(m,part);},
+  back(){if(anchor)open('thread',anchor.id);},
+  clearAnchor(){anchor=null;},resume};
+}
+module.exports={create};

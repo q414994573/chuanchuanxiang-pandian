@@ -105,6 +105,56 @@ test('an adapter without latest retains read-only fallback and no implicit retry
  s.reads[0].resolve('historical record');await settle();
  assert.equal(s.body.textContent,'historical record');assert.equal(s.checks.length,0);
 });
+for(const result of [...Object.keys(results),'unverified']){
+ test('thread route requires verified current or read-only result / '+result,async()=>{
+  const s=setup(),opened=[];
+  s.adapter.thread=async(tag,mode,active)=>{opened.push([tag,mode,active()]);return true;};
+  s.tap(amendTag);assert.deepEqual(opened,[]);
+  s.checks[0].resolve(result);await settle();
+  if(['current','amendment','updated','other','draft'].includes(result)){
+   assert.deepEqual(opened,[[amendTag,result,true]]);expectResult(s,'current');
+  }else{
+   assert.deepEqual(opened,[]);expectResult(s,result==='unverified'?'retry':result);
+  }
+  assert.deepEqual(s.reads,[]);
+ });
+}
+for(const stage of ['latest','thread']){
+ test('verified old card expires in '+stage+' without opening its contents',async()=>{
+  const s=setup();
+  s.adapter.thread=async()=>stage==='thread'?'expired':true;
+  s.tap(amendTag);s.checks[0].resolve(stage==='latest'?'expired':'updated');await settle();
+  assert.equal(s.hint.dataset.noticeState,'expired');assert.equal(s.view.hidden,true);
+  assert.equal(s.nav.hasPending(),false);assert.deepEqual(s.reads,[]);
+  assert.match(s.label.textContent,/已过期/);assert.equal(s.nav.resume(),undefined);
+  s.dismiss.onclick();assert.equal(s.hint.hidden,true);
+ });
+}
+for(const action of ['reset','dismiss','new tag','fallback','failure']){
+ test('a thread opening slowly honors cancellation and the original revision / '+action,async()=>{
+  const s=setup(),gate=Promise.withResolvers(),calls=[];
+  s.adapter.thread=(tag,mode,active)=>{calls.push({tag,mode,active});return gate.promise;};
+  s.tap(amendTag);s.checks[0].resolve('updated');await settle();
+  assert.equal(calls[0].tag,amendTag);assert.equal(calls[0].active(),true);
+  if(action==='reset')s.nav.reset();
+  if(action==='dismiss')s.dismiss.onclick();
+  if(action==='new tag')s.tap(finalTag);
+  if(action==='failure')gate.reject(Error('history unavailable'));
+  else gate.resolve(action!=='fallback');
+  await settle();
+  if(action==='failure'||action==='fallback'){
+   expectResult(s,'updated');
+   const read=s.view.onclick();assert.equal(s.reads[0].tag,amendTag);
+   s.reads[0].resolve('older revision');await read;assert.equal(s.body.textContent,'older revision');
+  }else{
+   assert.equal(calls[0].active(),false);
+   if(action==='new tag'){
+    assert.equal(s.hint.dataset.noticeState,'checking');assert.equal(s.checks[1].tag,finalTag);
+    s.checks[1].resolve('editing');await settle();expectResult(s,'editing');
+   }else expectResult(s,'current');
+  }
+ });
+}
 
 // Exercise the live session adapter as well as the banner itself. A recovery
 // must consume one verification, not launch a second query to clear the UI.

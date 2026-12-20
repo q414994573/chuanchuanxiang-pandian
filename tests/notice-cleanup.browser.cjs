@@ -60,6 +60,12 @@ function mount(){
  show(2);
  syncShopClock=async()=>day;
  Object.assign(window.rehearsal,{
+  timeLimit(){
+   noticeCleanupSignal('stop');window.tray.closed.length=0;
+   rows[0].updatedAt=clockAnchor.ms+clockTick()-clockAnchor.tick+1400-8*3600000;
+   show(3);document.getElementById('cover').showModal();
+   noticeCleanupSignal('sync');
+  },
   reset(){
    noticeCleanupSignal('stop');window.tray.closed.length=0;show(2);
    window.rehearsal.reads=0;window.rehearsal.release=null;
@@ -186,6 +192,12 @@ const html=`<!doctype html><html lang="zh-CN" data-order-mode="production"><head
   assert.deepEqual((await closed()).sort(),tags.slice().sort());
   assert.equal(await rolls.innerText(),'4봉');
   cases.push('order details load separately, early tray pull cancels removal, next focus verifies again');
+  await page.evaluate(()=>window.rehearsal.timeLimit());
+  await page.waitForTimeout(400);assert.deepEqual(await closed(),[]);
+  await page.waitForFunction(()=>window.tray.closed.length>0);
+  assert.deepEqual(await closed(),[tags[0]]);
+  assert.equal(await page.locator('#cover').evaluate(e=>e.open),true);
+  cases.push('eight-hour timer closes only the expired first message, without interrupting an open dialog');
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({engine,passed:cases.length,cases,errors}));
  }finally{await browser.close();}

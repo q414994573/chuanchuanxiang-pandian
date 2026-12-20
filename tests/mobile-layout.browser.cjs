@@ -21,6 +21,7 @@ const modules={Feedback:'redesign-preview/interaction-feedback.cjs',C:'cloud/cor
 if(fs.existsSync(path.join(sourceDir,'redesign-preview/interaction-feedback.cjs')))modules.Feedback='redesign-preview/interaction-feedback.cjs';
 modules.Speech='redesign-preview/product-speech.cjs';
 modules.StockRepair='redesign-preview/stock-unit-corrections.cjs';
+modules.ClockWindow='redesign-preview/clock-window.cjs';
 const raw=fs.readFileSync(path.join(sourceDir,'redesign-preview/preview.js'),'utf8');
 const core=`window.CountCore=require(${JSON.stringify(path.join(sourceDir,'count-core.js'))});\n`;
 const imports=Object.entries(modules).map(([name,file])=>`const ${name}=require(${JSON.stringify(path.join(sourceDir,file))});`).join('\n');
@@ -71,12 +72,24 @@ window.__ccx={copied:[],shared:[],reads:0,
  },
  paint(){render();},
  changedVersion(){
-  const previous=C.clone(order),next=C.clone(order);
-  if(!history.length)previous.updatedBy=user.uid;
-  next.mutationId='save-'+(++next.revision);next.updatedBy='second-user';next.updatedByName='测试乙';
+  // Seed a contiguous order timeline rather than two isolated v3/v4 rows.
+  // It must be possible to distinguish the reader's initial submission from
+  // the next two changes, both made by another account.
+  if(!history.length){
+   member.active=true;member.name='大伟';draft.date=order.date=koreaDay(Date.now());
+   Object.assign(order,{revision:1,updatedBy:user.uid,updatedByName:member.name,
+    mutationId:'layout-save-1',updatedAt:Date.now()-120000,snapshot:JSON.stringify(draft)});
+   history=[C.clone(order)];
+  }
+  const next=C.clone(order),previous=history;
+  next.mutationId='layout-save-'+(++next.revision);next.updatedBy='second-user';next.updatedByName='于姐';
+  next.updatedAt=Date.now()-(4-next.revision)*30000;
   next.quantities['cn:9']+=1000;
-  peerLatest={...peerLatest,revision:peerLatest.revision+2,mutationId:next.mutationId};
-  orderCat='cn';acceptOrder(next,true);history=[C.clone(next),previous];render();window.scrollTo(0,0);
+  draft.items['cn:9'].quantity=String(next.quantities['cn:9']/1000);
+  next.snapshot=JSON.stringify(draft);
+  peerBase=peerLatest={...peerLatest,date:draft.date,body:next.snapshot,draft:C.clone(draft),
+   revision:peerLatest.revision+1,mutationId:next.mutationId};
+  orderCat='cn';acceptOrder(next,true);history=[C.clone(next),...previous];render();window.scrollTo(0,0);
   return blockText(orderCat);
  },
  state(){return {draftValues:draft&&C.clone(draft.items),screen,orderCat,viewCat,query,searchScroll,searchCat,preparedExport:preparedExport&&{cat:preparedExport.cat,text:preparedExport.text},order:order&&{revision:order.revision,quantities:order.quantities,units:order.units,snapshot:order.snapshot},stockUnits:['kr:31','cn:21'].map(id=>stockUnitOf(product(id))),reads:this.reads};},
@@ -139,7 +152,7 @@ function assertCompactOrder(g,width){
  assert.ok(g.footerNote.left>=g.reopen.right+3,'explanation is to the right of reopen');
  assert.ok(g.footerNote.top>=g.dock.top&&g.footerNote.bottom<=g.dock.bottom,'footer explanation fits vertically');
  assert.ok(g.footerNote.right<=width&&g.footerNote.scrollHeight<=g.footerNote.clientHeight+1,'footer explanation is fully visible');
- assert.equal(g.footerNote.text,'已定稿，可按分类复制发送。');
+ assert.equal(g.footerNote.text,'已定稿，可按分类复制或分享。');
 }
 (async()=>{
  const browser=await playwright[process.env.CCX_BROWSER_ENGINE||'chromium'].launch({headless:true});report.browserVersion=browser.version();
@@ -424,23 +437,35 @@ function assertCompactOrder(g,width){
       return {categories,networkReads:0};
      });
     }
-    if(mode==='finalized')await runCase(width+'px changed rows keep the full supplier scope and acknowledgement expires on the next version',async()=>{
+    if(mode==='finalized')await runCase(width+'px reading a change keeps all supplier rows and a later change has its own unread state',async()=>{
      const before=await page.evaluate(()=>{window.__ccx.enableAmend('owner');return window.__ccx.changedVersion()});
-     const banner=page.locator('.changes-banner');
-     assert.match(await banner.innerText(),/第 4 版 · 测试乙提交 · 1 样有变化/);
-     await banner.locator('[data-act="yellow-only"]').click();await settle(page);
-     assert.equal(await page.locator('#rows .order').count(),1);
-     assert.match(await page.locator('.order-export-note').innerText(),/本类全部 76 样已订商品/);
+     const banner=page.locator('.changes-banner'),open=banner.locator('[data-act="order-thread"]');
+     const unread=open.locator('.thread-unread'),thread=page.locator('dialog.ccx-thread[open]');
+     assert.equal(await page.locator('[data-act=yellow-only],[data-act=yellow-ok]').count(),0);
+     assert.equal((await unread.innerText()).trim(),'1');
+     await open.tap();
+     const change=thread.locator('[data-message="layout-save-2"]');
+     await change.scrollIntoViewIfNeeded();
+     assert.match(await change.innerText(),/于姐/);
+     assert.match(await change.innerText(),/鸡精/);
+     assert.ok(await thread.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'group view fits narrow display');
+     await unread.waitFor({state:'hidden'});
+     await thread.locator('.thread-close').tap();
+     await thread.waitFor({state:'hidden'});
+     assert.equal(await page.locator('#rows .order').count(),76);
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
      for(const button of ['copy','share','preview'])await page.locator('[data-act="'+button+'"]').click();
      const [copied,shared]=await page.evaluate(()=>[window.__ccx.copied,window.__ccx.shared]);
      assert.deepEqual(copied,[before]);assert.deepEqual(shared,[before]);
      assert.equal(await page.locator('textarea[aria-label="待发送订货文字"]').inputValue(),before);
-     await banner.locator('[data-act="yellow-ok"]').click();
-     assert.equal(await banner.count(),0);assert.equal(await page.locator('#rows .order').count(),76);
      await page.evaluate(()=>window.__ccx.changedVersion());
-     assert.match(await banner.innerText(),/第 5 版/);
-     assert.equal(await banner.locator('[data-act="yellow-only"]').getAttribute('aria-pressed'),'false');
+     await unread.waitFor();
+     assert.equal((await unread.innerText()).trim(),'1');
+     assert.equal(await page.locator('#rows .order').count(),76);
+     await open.tap();
+     assert.equal(await thread.locator('[data-message]').count(),3);
+     assert.match(await thread.locator('[data-message="layout-save-3"]').innerText(),/3箱/);
+     await thread.locator('.thread-close').tap();
     });
    }finally{await context.close();}
   }

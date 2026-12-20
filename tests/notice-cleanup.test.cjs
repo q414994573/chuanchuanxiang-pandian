@@ -131,6 +131,58 @@ function schedule(s){
  }
  return {ctl,fire,timers};
 }
+function oldTray(){
+ const s=sample(),before=now-8*3600000;
+ s.first.updatedAt=s.state.versions[1].updatedAt=before+2000;
+ s.second.updatedAt=s.state.versions[0].updatedAt=s.head.updatedAt=before+9200;
+ s.state.sinceNow=now;s.state.until=now+2400;
+ // OS delivery timestamps are intentionally unrelated to the saved time.
+ s.list[0].timestamp=now;s.list[1].timestamp=now-86400000;
+ s.registration.getNotifications=async()=>s.list.filter(c=>!s.closed.includes(c.tag));
+ return s;
+}
+test('foreground cleanup schedules separate deadlines without navigating to the order',async()=>{
+ const s=oldTray(),{ctl,fire,timers}=schedule(s);s.list.splice(3,1);
+ let reads=0;s.peer.read=async()=>{reads++;return s.head;};
+ ctl.signal('sync');await fire(200);
+ assert.equal(reads,0);assert.deepEqual(s.closed,[]);
+ assert.equal([...timers.values()].filter(t=>t.ms===2000).length,1);
+ // The clock is uncertain by 2.4 seconds. The safe lower bound must pass.
+ s.state.sinceNow=now+1999;await fire(2000);await fire(0);
+ assert.deepEqual(s.closed,[]);assert.equal(reads,0);
+ s.state.sinceNow=now+2000;await fire(1);await fire(0);
+ assert.deepEqual(s.closed,[s.a]);assert.equal(reads,1);
+ s.state.sinceNow=s.state.until=now+9200;await fire(7200);await fire(0);
+ assert.deepEqual(s.closed,[s.a,s.b]);assert.equal(reads,2);
+});
+test('a suspended tab cancels its deadline and cleans only due notifications when resumed',async()=>{
+ const s=oldTray(),{ctl,fire,timers}=schedule(s);s.list.splice(3,1);
+ ctl.signal('sync');await fire(200);ctl.signal('stop');
+ assert.equal(timers.size,0);assert.deepEqual(s.closed,[]);
+ s.state.sinceNow=s.state.until=now+6000;
+ ctl.signal('clock');await fire(200);assert.deepEqual(s.closed,[s.a]);
+});
+test('older cards without stored expiry or loaded order history use the authenticated revision',async()=>{
+ const s=oldTray();s.list.length=2;s.state.versions=[];s.state.sinceNow=now+2000;
+ await sweep(s.read,'');assert.deepEqual(s.closed,[s.a]);
+ assert.deepEqual(s.queries,[[s.first.id,s.first.mutationId],[s.second.id,s.second.mutationId]]);
+});
+for(const issue of ['author','re-enrolled','untrusted clock','replaced registration','changed view','newer head','different recipient']){
+ test('message deadline protects other accounts and active revisions / '+issue,async()=>{
+  const s=oldTray();s.list.length=1;s.state.sinceNow=now+2000;
+  if(issue==='author')s.state.versions[1].updatedBy=s.state.uid;
+  if(issue==='re-enrolled')s.state.since=s.first.updatedAt;
+  if(issue==='untrusted clock')s.state.until=now+1999;
+  s.peer.read=async()=>{
+   if(issue==='replaced registration')s.state.registration={...s.registration};
+   if(issue==='changed view')s.state.versions=s.state.versions.slice();
+   if(issue==='newer head')return {...s.head,revision:90};
+   if(issue==='different recipient')s.state.uid='another';
+   return s.head;
+  };
+  await sweep(s.read,'');assert.deepEqual(s.closed,[]);
+ });
+}
 test('WebKit can ignore the first close, one delayed rescan is bounded and excludes a later change',async()=>{
  const s=sample(),{ctl,fire,timers}=schedule(s);let calls=0;
  s.list.length=2;s.list[0].close=()=>{if(++calls===2)s.closed.push(s.a);};

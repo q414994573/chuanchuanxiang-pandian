@@ -398,7 +398,7 @@ test('a permanently broken order ages out without extending its own lifetime',as
   assert.equal(calls.length,1);
   await run(60000);
   assert.deepEqual(calls[1],['count-broken',iso(-120000)]);
-  await run(86400000);
+  await run(8*60*60*1000);
   assert.equal(calls.length,2);assert.deepEqual(retries(),[]);
 });
 
@@ -431,3 +431,86 @@ test('coffee keeps the other-goods category and the supplier unit on 150-item or
    '于姐定稿，韩国食品 1 样。','于姐改了 1 项：湿巾 1.05봉→2봉。','于姐改了 1 项：取消湿巾 2봉。','于姐改了 1 项：新增湿巾 1.05봉。'
   ]);
  });
+
+test('8-hour expiry uses each commit independently across immediate calls, scans, retries and old delivery rows',async t=>{
+  const now=Date.parse('2026-12-21T00:00:00Z'),ttl=8*60*60*1000;
+  t.mock.timers.enable({apis:['Date'],now});
+  const {db,sql}=scanFixture(t),vapid=createECDH('prime256v1'),phone=createECDH('prime256v1');
+  do{vapid.generateKeys();}while(vapid.getPrivateKey().length!==32);
+  phone.generateKeys();
+  const env={DB:db,FIRESTORE_READER:JSON.stringify({client_email:'fixture@example.invalid',
+    private_key:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'})}),
+    VAPID_PUBLIC:vapid.getPublicKey('base64url'),VAPID_PRIVATE:vapid.getPrivateKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid'};
+  const stamp=age=>new Date(now-age).toISOString();
+  const sub={endpoint:'https://web.push.apple.com/local-only',keys:{p256dh:phone.getPublicKey('base64url'),auth:randomBytes(16).toString('base64url')}};
+  sql.prepare('INSERT INTO devices VALUES(?,?,?,?)').run(sub.endpoint,'boss',JSON.stringify(sub),stamp(3*ttl));
+  const id='count-lifetime';
+  const row=(version,age)=>({fields:{
+    date:{stringValue:'2026-12-20'},orderStage:{stringValue:'finalized'},updatedAt:{timestampValue:stamp(age)},
+    updatedBy:{stringValue:'yu'},revision:{integerValue:String(version)},mutationId:{stringValue:'r'+version},
+    quantities:{stringValue:String(1000*version)},units:{mapValue:{fields:{'kr:3':{stringValue:'箱'}}}}
+  }});
+  const rows=[row(1,ttl),row(2,ttl-999),row(3,30250)];
+  const sent=[],queries=[];
+  let delay=0,status=201;
+  t.mock.method(globalThis,'fetch',async (input,init)=>{
+    const u=new URL(input);
+    if(u.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture',expires_in:3600});
+    if(u.pathname.endsWith(':runQuery')){
+      queries.push(JSON.parse(init.body).structuredQuery.where.fieldFilter.value.timestampValue);
+      return Response.json([{document:{name:'fixture/orders/'+id}}]);
+    }
+    if(u.pathname.endsWith('/'+id+'/revisions'))return Response.json({documents:rows});
+    if(u.pathname.includes('/members/')){
+      if(u.pathname.endsWith('/boss'))t.mock.timers.tick(delay);
+      return Response.json({fields:{active:{booleanValue:true},role:{stringValue:'editor'}}});
+    }
+    if(u.href===sub.endpoint){
+      sent.push(Number(init.headers.ttl));
+      return new Response(null,{status});
+    }
+    throw Error('Unexpected request');
+  });
+  const deliver=async n=>worker.fetch(new Request('https://fixture.invalid/finalized',{method:'POST',
+    headers:{Origin:'https://q414994573.github.io',Authorization:'Bearer x.'+Buffer.from('{"sub":"yu"}').toString('base64url')+'.x'},
+    body:JSON.stringify({orderId:id,mutationId:'r'+n})}),env);
+  const read=n=>sql.prepare('SELECT * FROM deliveries WHERE event=?').get(id+'/r'+n);
+  const scan=()=>worker.scheduled({},env);
+  assert.equal((await deliver(1)).status,204);
+  assert.equal(read(1),undefined);
+  assert.deepEqual(sent,[]);
+  await scan();
+  assert.equal(queries[0],stamp(ttl));
+  assert.equal(read(1),undefined);
+  assert.deepEqual(sent,[0,28769]);
+  const fresh=JSON.parse(read(3).payload);
+  assert.equal(fresh.revision,3);
+  assert.equal(fresh.finalizedAt,stamp(30250));
+  assert.equal(fresh.expires,now-30250+ttl);
+  assert.equal(fresh.tag,id+'/amend-r3');
+  assert.equal((await deliver(2)).status,204);
+  assert.deepEqual(sent,[0,28769]);
+  // A pre-upgrade 24-hour job and an untraceable payload may not restart the clock.
+  const legacy=(n,finalizedAt)=>sql.prepare('INSERT INTO deliveries(endpoint,event,payload) VALUES(?,?,?)')
+    .run(sub.endpoint,id+'/r'+n,JSON.stringify({title:'old',body:'old',tag:id+'/r'+n,finalizedAt,expires:now+2*ttl}));
+  legacy(4,stamp(ttl));legacy(5,undefined);
+  await scan();
+  assert.deepEqual(sent,[0,28769]);
+  assert.equal(read(4).done,2);assert.equal(read(5).done,2);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_receipts').get().n,2);
+  // Membership lookup can cross the boundary. Stop before recording a send.
+  legacy(6,stamp(ttl-500));delay=500;
+  await scan();
+  assert.equal(read(6).done,2);
+  assert.deepEqual(sent,[0,28769]);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_receipts').get().n,2);
+  // A retry in the new window is capped to the original deadline, not 8 hours after the attempt.
+  legacy(7,stamp(ttl-30000));delay=1000;status=503;
+  await scan();
+  assert.deepEqual(sent,[0,28769,28]);
+  assert.equal(read(7).lease,now+30000);
+  t.mock.timers.tick(now+30000-Date.now());status=201;
+  await scan();
+  assert.equal(read(7).done,2);
+  assert.deepEqual(sent,[0,28769,28]);
+});

@@ -3,7 +3,7 @@ import {startReceipt,orderReceipt,pruneReceipts} from './order-receipts.mjs';
 import {buildPushPayload} from '@block65/webcrypto-web-push';
 import {handleDeviceTest} from './device-tests.mjs';
 import {messages} from './scanner.mjs';
-import {scanOrders} from './scan-retry.mjs';
+import {scanOrders,ORDER_TTL_MS} from './scan-retry.mjs';
 
 const origin = 'https://q414994573.github.io';
 const project = 'chuanchuanxiang-order';
@@ -70,16 +70,20 @@ async function orderEvents(id,headers,onInvalid) {
   return messages(id,records,onInvalid);
 }
 async function enqueue(db,event,trigger) {
-  const time=new Date(event.time).toISOString();
+  const committed=Date.parse(event.time),expires=committed+ORDER_TTL_MS;
+  if(!Number.isFinite(committed)||Date.now()>=expires)return;
+  const time=new Date(committed).toISOString();
   await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
-    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.amended?event.id.replace('/','/amend-'):event.id,finalizedAt:time,queuedAt:Date.now(),trigger,expires:Date.parse(time)+86400000}),event.actor,time).run();
+    .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.amended?event.id.replace('/','/amend-'):event.id,
+      finalizedAt:time,revision:event.revision,queuedAt:Date.now(),trigger,expires}),event.actor,time).run();
 }
 async function scan(env) {
   const db=env.DB;
   if (!await db.prepare('SELECT 1 FROM devices LIMIT 1').first()) return;
   const end=new Date().toISOString();
   const checkpoint=await db.prepare("SELECT value FROM state WHERE name='cursor'").first();
-  const since=checkpoint ? new Date(Date.parse(checkpoint.value)-120000).toISOString() : (await db.prepare('SELECT MIN(since) AS value FROM devices').first()).value;
+  const cursor=checkpoint ? Date.parse(checkpoint.value)-120000 : Date.parse((await db.prepare('SELECT MIN(since) AS value FROM devices').first()).value);
+  const since=new Date(Math.max(cursor,Date.parse(end)-ORDER_TTL_MS)).toISOString();
   const headers={Authorization:'Bearer '+await reader(env)};
   const query={from:[{collectionId:'orders'}],select:{fields:[{fieldPath:'updatedAt'}]},where:{fieldFilter:{
     field:{fieldPath:'updatedAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:since}}}};
@@ -125,11 +129,14 @@ async function deliverOne(db,env,headers,item) {
   const locked=await db.prepare('UPDATE deliveries SET lease=? WHERE endpoint=? AND event=? AND done=0 AND lease<=?').bind(lease,item.endpoint,item.event,now).run();
   if (!locked.meta.changes) return;
   const record=JSON.parse(item.payload);
-  const expires=record.expires??now+86400000;
+  // Old queued messages used a 24-hour deadline. Never reset an unknown or
+  // expired commit time to the time of a retry, scan, or device reconnection.
+  const committed=Date.parse(record.finalizedAt);
+  const expires=Number.isFinite(committed)?Math.min(committed+ORDER_TTL_MS,record.expires??Infinity):0;
   const attempts=(record.attempts||0)+1;
   const update=(done,next)=>db.prepare('UPDATE deliveries SET done=?,lease=?,payload=? WHERE endpoint=? AND event=? AND done=0 AND lease=?')
     .bind(done,next,JSON.stringify({...record,expires,attempts}),item.endpoint,item.event,lease).run();
-  if(now>=expires){await update(2,0);return;}
+  if(!Number.isFinite(expires)||Date.now()>=expires){await update(2,0);return;}
   let delay=Math.min(3600000,90000*2**Math.min(attempts-1,6));
   try {
     const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers,signal:AbortSignal.timeout(8000)});
@@ -137,8 +144,12 @@ async function deliverOne(db,env,headers,item) {
       await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run(); return;
     }
     if(!member.ok)throw Error('membership check unavailable');
+    if(Date.now()>=expires){await update(2,0);return;}
     const tracking=await startReceipt(db,item);
-    const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,orderReceipt:tracking},Math.ceil((expires-now)/1000));
+    const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,
+      finalizedAt:record.finalizedAt,revision:record.revision,serverNow:Date.now(),expires,orderReceipt:tracking},
+      ORDER_TTL_MS/1000,expires);
+    if(!result){await update(2,0);return;}
     await db.prepare('UPDATE order_receipts SET upstream=? WHERE id=?').bind(result.status,tracking.id).run();
     if(result.status===404 || result.status===410){
       await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();return;
@@ -154,11 +165,19 @@ async function deliverOne(db,env,headers,item) {
       }
     }
   } catch { /* Keep a temporary failure eligible for retry within the event lifetime. */ }
-  await update(0,Math.min(expires,now+delay));
+  if(Date.now()>=expires)await update(2,0);
+  else await update(0,Math.min(expires,now+delay));
 }
-async function sendPush(env,sub,data,ttl){
+async function sendPush(env,sub,data,ttl,expires){
   const payload=await buildPushPayload({data,options:{ttl,urgency:'high'}},sub,{
     publicKey:env.VAPID_PUBLIC,privateKey:env.VAPID_PRIVATE,subject:env.VAPID_SUBJECT});
+  // Recheck after async signing. In the last fraction of a second, a zero
+  // TTL means immediate delivery only. The payload builder maps 0 to 60.
+  if(expires!==undefined){
+    const left=expires-Date.now();
+    if(left<=0)return null;
+    payload.headers.ttl=String(Math.min(ttl,Math.floor(left/1000)));
+  }
   // workerd accepts manual/follow only. Keep redirects at the original provider.
   return fetch(sub.endpoint,{...payload,redirect:'manual',signal:AbortSignal.timeout(8000)});
 }
