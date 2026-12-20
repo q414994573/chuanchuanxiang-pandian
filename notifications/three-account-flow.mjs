@@ -137,7 +137,7 @@ try{
     for(const [phone,msg] of queue.splice(0)){
      assert.equal(msg.tag,head.orderId+'/amend-'+mutationId);
      assert.match(msg.body,/改了 4 项.*另有 1 项/);
-     if(ids.includes('kr:67'))assert.match(msg.body,/新增湿巾 1\.05봉/);
+     if(ids.includes('kr:67'))assert.match(msg.body,/新增湿巾 1\.05박스/);
      if(ids.includes('other:25'))assert.match(msg.body,/新增咖啡 1\.05박스/);
      const initial=phone.shown.length;
      for(let repeat=0;repeat<2;repeat++){
