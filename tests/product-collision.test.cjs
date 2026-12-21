@@ -42,7 +42,7 @@ function phone(screen='count',initial=''){
 const data=h=>JSON.parse(h.run('JSON.stringify([draft.items[garlic].quantity,server.draft.items[garlic].quantity,writes,cloudConflict])'));
 const stored=h=>JSON.parse(h.saved.get(h.run('KEY'))).draft.items[ID];
 for(const screen of ['count','order']){
- for(const initial of ['','6'])test(screen+' focus on '+(initial||'blank')+' follows cloud and rebases next key and undo',()=>{
+ for(const initial of ['','6'])test(screen+' focus on '+(initial||'blank')+' follows cloud and keeps the explicit replacement',async()=>{
   const h=phone(screen,initial);
   h.run("remote('2')");
   assert.deepEqual(data(h),['2','2',0,false]);
@@ -50,7 +50,9 @@ for(const screen of ['count','order']){
   assert.equal(h.run('keypad'),true);assert.equal(stored(h).quantity,'2');
   assert.equal(h.run("keySelected(mode,garlic,'qty')"),true);
   h.run("key('1');closePad()");assert.equal(stored(h).quantity,'1');
-  h.run('doUndo()');assert.equal(stored(h).quantity,'2');
+  assert.doesNotMatch(h.run("mode==='count'?countPad():orderPad()"),/data-act="undo"/);
+  await h.run('peerSave()');
+  assert.deepEqual(data(h),['1','1',1,false]);
  });
  test(screen+' independent peer work never resets the next digit or position',async()=>{
   const h=phone(screen);
@@ -166,7 +168,7 @@ test('switching to a different order while a decimal is unfinished keeps the ori
  assert.match(h.run('keypadReview()'),/保留本机副本/);
  await h.run('peerUseRemote()');
  assert.equal(h.run('draft.id'),'count-new-doc');
- assert.equal(h.run('keypad||!!editId||!!editRaw||!!undo'),false);
+ assert.equal(h.run('!!(keypad||editId||editRaw||keySelection||entered)'),false);
  const held=[...h.saved.entries()].find(([key])=>key.includes(':before-shared:'));
  assert.equal(JSON.parse(held[1]).draft.items[ID].quantity,'1.');
  assert.equal(stored(h).quantity,'');
@@ -208,7 +210,7 @@ for(const viaSave of [false,true]){
    await h.run('peerSave()');
    assert.equal(h.run('saves'),viaSave?1:0);
   }else{
-   assert.equal(h.run('!!(keypad||editId||editRaw||editSnap||keySelection)'),false);
+   assert.equal(h.run('!!(keypad||editId||editRaw||entered||keySelection)'),false);
    assert.equal(h.run('draft.scope.join()'),'kr');
    assert.match(h.run('lastToast'),/移出本单范围/);
    assert.throws(()=>h.run("openOrderKey('cn:3')"),/范围/);
@@ -218,14 +220,14 @@ for(const viaSave of [false,true]){
   }
  });
 }
-test('removing the previous category leaves an in-scope order editor active and discards stale undo',()=>{
+test('removing the previous category leaves an in-scope order editor active and clears held quantities outside it',()=>{
  const h=phone();
  h.run("remote('2','cn:3');tryLeave('order');openOrderKey('cn:3');typeOrderKey('del');openOrderKey(garlic)");
- assert.equal(h.run('undo.id'),'cn:3');
+ assert.equal(h.run("draft.items['cn:3'].quantity"),'');
  assert.equal(h.run("heldPrev['cn:3']"),'2');
  assert.equal(h.run('draft.catalog[pos].id'),'cn:3');
  h.run(narrowScope);
- assert.equal(h.run("!!(undo||heldPrev['cn:3']||cloudConflict)"),false);
+ assert.equal(h.run("!!(heldPrev['cn:3']||cloudConflict)"),false);
  assert.equal(h.run('keypad&&editId'),ID);assert.equal(h.run('draft.catalog[pos].id'),ID);
  h.run("typeOrderKey('4')");
  assert.equal(stored(h).quantity,'4');

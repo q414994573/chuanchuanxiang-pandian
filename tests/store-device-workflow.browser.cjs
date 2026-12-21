@@ -19,6 +19,15 @@ const fixture=path.join(__dirname,'mobile-layout.browser.cjs');
 const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0]
  .replace('localStorage.clear();','shopEpoch=null;localStorage.removeItem(KEY);')
  .replace(' state(){return {draftValues:',`
+ draftRows(){return C.clone(draft.items);},
+ storeDraft(reader){
+  this.setup(reader==='dawei'?'owner':'editor','draft');
+  member.active=true;
+  draft=Core().create(source,koreaDay(Date.now()),'count-browser-fixture');
+  draft.scope=['kr'];draft.seen={};screen='count';field='qty';
+  peerLatest=peerBase={...peerBase,date:draft.date,draft:C.clone(draft)};
+  saveLocalEnvelope();render();window.scrollTo(0,0);
+ },
  storeOrder(reader,version=4,expired=false,orderOnly=false,pictures){
   this.setup(reader==='dawei'?'owner':'editor','finalized');
   const names={dawei:'大伟',yu:'于姐',boss:'老板娘'};
@@ -606,6 +615,30 @@ async function exercise(browser,profile,standalone){
   assert.equal(await input.inputValue(),'1.05');
   assert.equal((await state()).order.quantities[key],1000);
   ok('decimal edit survives resize and reconnect without submitting or exporting pending data');
+
+  // On a fresh shared draft, correct quantities by navigating back or
+  // selecting the visible search result, never via a transient rollback.
+  await page.reload();await page.evaluate(id=>window.__ccx.storeDraft(id),id);
+  const noUndo=async()=>{
+   await page.locator('.pad [data-key="1"]').waitFor();
+   assert.equal(await page.locator('.undo,[data-act=undo]').count(),0);
+  };
+  await tap('[data-act=open][data-id="kr:3"][data-field=qty]');
+  await press('2');await tap('[data-act=next]');await noUndo();
+  await tap('[data-act=prev]');await press('4');await tap('[data-act=close]');
+  const counted=await page.evaluate(()=>window.__ccx.draftRows());
+  assert.equal(counted['kr:3'].quantity,'4');assert.equal(counted['kr:4'].decision,'pending');
+  ok('counting previous and direct correction leave the next product uncounted without undo');
+  await tap('.tabs [data-tab=order]');await tap('[data-act=open-order-search]');
+  await find.fill('大葱');await tap('[data-act=submit-search]');await settle(page);
+  await tap('[data-act=edit][data-id="kr:7"][data-field=qty]');
+  await press('2');await tap('[data-act=close]');
+  await find.fill('泡菜');await tap('[data-act=submit-search]');await settle(page);
+  await tap('[data-act=edit][data-id="kr:68"][data-field=qty]');
+  await noUndo();await press('3');await tap('[data-act=close]');
+  const searched=await page.evaluate(()=>window.__ccx.draftRows());
+  assert.equal(searched['kr:7'].quantity,'2');assert.equal(searched['kr:68'].quantity,'3');
+  ok('switching order search from scallions to kimchi keeps edits on their intended products');
  }finally{await ctx.close();}
 }
 (async()=>{

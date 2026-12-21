@@ -19,7 +19,7 @@ const expose=`
 window.__ccx={reads:0,saves:0,
  setup(role='owner',mode='draft'){
   productSpeech.stop();interactionFeedback.stop();busy=false;skipActUntil=0;resetOrderSearch();clearKeySelection();
-  clearTimeout(cloudTimer);clearTimeout(orderTimer);clearTimeout(showUndo._t);localStorage.clear();searchActivity.clear();productSpeech.set(false);interactionFeedback.set('sound',false);interactionFeedback.set('vibration',false);lastLocalRaw=localStorage.getItem(KEY);
+  clearTimeout(cloudTimer);clearTimeout(orderTimer);localStorage.clear();searchActivity.clear();productSpeech.set(false);interactionFeedback.set('sound',false);interactionFeedback.set('vibration',false);lastLocalRaw=localStorage.getItem(KEY);
   source=${JSON.stringify(fixture)};aliasById=new Map(${JSON.stringify(aliases.items)}.map(x=>[x.id,x.aliases]));
   releaseLocked=false;configFailed=false;sample=false;demoRole=null;peerEnabled=true;peerViewing=true;
   member={role,name:role==='owner'?'测试甲':'测试乙'};user={uid:'test-'+role};
@@ -38,7 +38,7 @@ window.__ccx={reads:0,saves:0,
   else{stocks={};stockBase={};stockBaseUnits={};baseQty={};baseUnits={};orderBase=null;}
   localBlocked=false;localConflict=false;localSaveFailed=false;cloudConflict=false;cloudPending=false;cloudReady=true;cloudPhase='saved';
   pos=0;field='stock';screen='order';keypad=false;textMode=false;query='';viewCat='kr';orderCat='kr';moduleEnd=false;
-  searchScroll=null;searchCat=null;wantFind=false;editId=null;editRaw=null;editSnap=null;editStockUnit=null;entered=null;undo=null;rowTap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
+  searchScroll=null;searchCat=null;wantFind=false;editId=null;editRaw=null;entered=null;rowTap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
   catScroll={kr:0,cn:0,other:0,drinks:0};orderScroll={kr:0,cn:0,other:0,drinks:0};this.reads=0;this.saves=0;
   searchActivity.record('测试热搜',${JSON.stringify(picks)});render();scrollTo(0,0);
  },
@@ -116,9 +116,9 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
     await runCase(prefix+' accepted quantity changes repaint search immediately and preserve heat ranking',async()=>{
      await setup(page,role);await open(page);await search(page,'虾丸',true);const before=await activity(page);await tap(edit(page,'cn:64','qty'));await tap(page.locator('[data-act="key"][data-key="8"]'));await settle(page);await assertDot(row(page,'cn:64'),true);assert.equal((await page.evaluate(()=>window.__ccx.row('cn:64'))).quantity,'8');await close(page);await clear(page);await assertDot(hot(page,'cn:64'),true);assert.deepEqual(await activity(page),before);assert.match(await hot(page,'cn:64').innerText(),/订货：8/);return {immediateLocal:true,rankUnchanged:true};
     });
-    await runCase(prefix+' zero inventory is handled and zero-order undo keeps existing progress semantics',async()=>{
+    await runCase(prefix+' zero inventory and cleared orders stay handled through direct re-entry',async()=>{
      await setup(page,role);await open(page);await search(page,'娃娃菜虾丸');await tap(edit(page,'kr:31','stock'));await tap(page.locator('[data-act="key"][data-key="0"]'));await settle(page);await assertDot(row(page,'kr:31'),true);assert.equal((await page.evaluate(()=>window.__ccx.row('kr:31'))).stock,'0');await close(page);
-     await tap(edit(page,'cn:64','qty'));await tap(page.locator('[data-act="zero"]'));await settle(page);await assertDot(row(page,'cn:64'),true);assert.equal((await page.evaluate(()=>window.__ccx.row('cn:64'))).quantity,'');await tap(page.locator('[data-act="undo"]'));await settle(page);await assertDot(row(page,'cn:64'),true);assert.equal((await page.evaluate(()=>window.__ccx.row('cn:64'))).quantity,'12');await close(page);await clear(page);await assertDot(hot(page,'kr:31'),true);await assertDot(hot(page,'cn:64'),true);return {stockZeroSeen:true,undoRestoresValueNotWorkflowReset:true};
+     await tap(edit(page,'cn:64','qty'));await tap(page.locator('[data-act="zero"]'));await settle(page);await assertDot(row(page,'cn:64'),true);assert.equal((await page.evaluate(()=>window.__ccx.row('cn:64'))).quantity,'');assert.equal(await page.locator('[data-act="undo"],.undo').count(),0);for(const key of ['1','2'])await tap(page.locator('[data-act="key"][data-key="'+key+'"]'));await settle(page);await assertDot(row(page,'cn:64'),true);assert.equal((await page.evaluate(()=>window.__ccx.row('cn:64'))).quantity,'12');await close(page);await clear(page);await assertDot(hot(page,'kr:31'),true);await assertDot(hot(page,'cn:64'),true);return {stockZeroSeen:true,reentryPreservesProgress:true};
     });
     await runCase(prefix+' deferred state stays gray while editing and resolves through existing Next action',async()=>{
      await setup(page,role);await open(page);await search(page,'腐竹虾丸');await tap(edit(page,'cn:33','qty'));await tap(page.locator('[data-act="defer"]'));await settle(page);await assertDot(row(page,'cn:33'),false);assert.equal(await row(page,'cn:33').locator('.deferred-tag').count(),1);

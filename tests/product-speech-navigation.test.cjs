@@ -100,10 +100,11 @@ for(const mode of modes)for(const role of roles(mode)){
   h.open(last,'qty');await click(h,h.next);await click(h,h.next);
   assert.equal(h.spoken.length,0,'end-of-list or repeated no-op must not read a stale/current product as a new target');
  });
- test('speech navigation undo announces the restored product '+label,async()=>{
+ test('retired undo action cannot change the active product or trigger narration '+label,async()=>{
   const h=navSetup(mode,role);h.open(firstId,'qty');h.type('8');h.run('closePad()');h.open(secondId,'qty');
-  await expectMove(h,'undo',firstId,'qty');assert.equal(h.value(firstId,'qty'),'2');
-  const before=h.spoken.length;await click(h,'undo');assert.equal(h.spoken.length,before,'a consumed undo cannot announce another product');
+  const before=h.spoken.length,active=cursor(h);
+  await click(h,'undo');assert.equal(h.spoken.length,before);assert.deepEqual(cursor(h),active);
+  assert.equal(h.value(firstId,'qty'),'8');h.type('3');assert.equal(h.value(secondId,'qty'),'3');assert.equal(h.value(firstId,'qty'),'8');
  });
 }
 

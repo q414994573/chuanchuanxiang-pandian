@@ -113,10 +113,10 @@ for(const role of ['owner','editor']){
   h.run(`openOrderKey('cn:33','qty');advanceOrder()`);assertSurfaces(h,'cn:33',true);
   assert.equal(h.run(`draft.deferred['cn:33']`),undefined);
  });
- test(`clearing and undo preserve the current handled-state rule (${role})`,()=>{
+ test(`clearing and direct re-entry preserve the current handled-state rule (${role})`,()=>{
   const h=setup(role);h.run(`viewCat='cn';query='腐竹';openOrderKey('cn:33','qty');typeOrderKey('2');cancelLine('cn:33')`);
   assertSurfaces(h,'cn:33',true);assert.equal(h.run(`qtyOf('cn:33')`),'');
-  h.run('doUndo()');assertSurfaces(h,'cn:33',true);assert.equal(h.run(`qtyOf('cn:33')`),'2');
+  assert.doesNotMatch(h.run('orderPad()'),/data-act="undo"/);h.run("typeOrderKey('2')");assertSurfaces(h,'cn:33',true);assert.equal(h.run(`qtyOf('cn:33')`),'2');
  });
  for(const mode of ['pending','finalized'])test(`opened ${mode} snapshot wins over an unrelated opposite draft (${role})`,()=>{
   const h=setup(role,mode);

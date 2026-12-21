@@ -10,7 +10,7 @@ const prelude=fs.readFileSync(path.join(__dirname,'mobile-workflow.browser.cjs')
   document.querySelector('#toast').style.display='none';
   draft=Core().create(source,'2026-12-17','count-quantity-isolated');
   draft.scope=['kr','cn','other','drinks'];draft.seen={};draft.ackWrong={};
-  entered=null;undo=null;peerConflict='';clearKeySelection();
+  entered=null;peerConflict='';clearKeySelection();
   this.head=peerBase=peerLatest={stage:'draft',revision:1,mutationId:'fixture-1',date:draft.date,
    localId:draft.id,orderId:draft.id,draft:C.clone(draft),updatedAt:Date.now()};
   this.writes=0;this.unavailable=false;

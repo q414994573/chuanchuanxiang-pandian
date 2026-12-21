@@ -44,7 +44,7 @@ for(const role of ['owner','editor']){
    assert.equal(h.run('JSON.stringify(draft)'),before);
   };
   assert.equal(h.run('searchScope()'),'本单范围 · 韩国');
-  assert.equal(h.run("labelFor(product('kr:3'),'qty','')"),'양상추 已清空数量');
+  assert.doesNotMatch(count()+search(),/不订|撤销/);
   assert.match(h.run('countGapButtons()'),/下一个未完成项/);
   check('未盘');
   h.run("draft.deferred['kr:3']=true");check('待定');

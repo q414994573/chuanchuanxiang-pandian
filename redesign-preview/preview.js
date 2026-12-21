@@ -43,15 +43,14 @@ let source,aliasById=new Map(),draft,pos=0,field='stock',screen='count',keypad=f
 let catScroll=Object.fromEntries(CATS.map(([cat])=>[cat,0])),orderScroll=Object.fromEntries(CATS.map(([cat])=>[cat,0]));
 const moduleScroll={count:0,order:0,more:0};
 let user=null,member=null,auth,db,api=null,order=null,baseQty={},baseUnits={},stocks={},stockBase={},stockBaseUnits={},history=[];
-let query='',status='正在准备…',sample=false,demoRole=null,busy=false,orderDirty=false,editId=null,editSnap=null,editRaw=null;
-let undo=null,heldPrev={},ack={},yellowOn=true,yellowOnly=false,archives=[],archiveAmounts=null,archiveRequest=0,archiveNotice='',cloudTimer=null,cloudPending=false,morePane='';
+let query='',status='正在准备…',sample=false,demoRole=null,busy=false,orderDirty=false,editId=null,editRaw=null;
+let heldPrev={},ack={},yellowOn=true,yellowOnly=false,archives=[],archiveAmounts=null,archiveRequest=0,archiveNotice='',cloudTimer=null,cloudPending=false,morePane='';
 let searchScroll=null,searchCat=null,wantFind=false,skipActUntil=0;
 let orderSearchOpen=false,searchContext=null,searchComposing=false;
 let searchCatalogKey=null,searchAliasKey=null,searchIndex=null,searchQuery=null,searchResult=null;
 let progressSnapshotKey=null,progressSnapshot=null;
 let rowTap=null;
 let editField='qty';
-let editStockUnit=null;
 // Selection belongs only to the current keypad edit, never to saved data.
 // Opening a number selects it visually; only the first numeric key replaces it.
 let keySelection=null;
@@ -467,12 +466,9 @@ function reconcileDraftScope(next){
  if(!next.scope)return;
  if(!Core().validate(next,source))throw Shared.failure('盘货范围与另一部手机的输入冲突，本机修改已保留');
  const active=editId||entered?.id||next.catalog[pos]?.id;
- if(undo&&!inDraftScope(next,undo.id)){
-  undo=null;clearTimeout(showUndo._t);document.querySelector('.undo')?.remove();
- }
  for(const id of Object.keys(heldPrev))if(!inDraftScope(next,id))delete heldPrev[id];
  if((keypad||textMode)&&!inDraftScope(next,active)){
-  keypad=textMode=false;entered=editId=editSnap=editRaw=editStockUnit=null;clearKeySelection();
+  keypad=textMode=false;entered=editId=editRaw=null;clearKeySelection();
   toast('正在查看的商品已移出本单范围');
  }
  if(!next.catalog[pos]||!Core().inScope(next,next.catalog[pos])){
@@ -485,10 +481,9 @@ function rebaseOpenChoice(before,record){
  const active=openDraftChoice();
  if(!active||active.doc!==before.doc||active.id!==before.id||active.value===before.value)return;
  const id=active.id;
- if(undo?.id===id){undo=null;clearTimeout(showUndo._t);}
  delete heldPrev[id];
  if(editId){
-  editRaw=editSnap=orderValue(id,'qty');
+  editRaw=orderValue(id,'qty');
   armKeySelection('order',id,'qty',editRaw);
  }else captureEntered(true);
  if(textMode){
@@ -598,9 +593,9 @@ function peerReceive(record,force=false){
   if(draft?.id!==record.localId){yellowOnly=false;setup84=null;onlyMissing=false;}
   if(draft?.id!==record.localId||record.stage!=='draft'){
    // An accepted different document or finalized snapshot cannot inherit an
-   // editor/undo baseline from the previous working draft.
-   entered=null;editId=null;editSnap=null;editRaw=null;editStockUnit=null;keypad=false;textMode=false;
-   clearKeySelection();undo=null;clearTimeout(showUndo._t);heldPrev={};ack={};
+   // editor from the previous working draft.
+   entered=null;editId=null;editRaw=null;keypad=false;textMode=false;
+   clearKeySelection();heldPrev={};ack={};
   }
   reconcileDraftScope(next);
   draft=C.clone(next);peerBase=record;peerConflict='';cloudConflict=false;cloudReady=true;cloudAt=Time.millis(record.updatedAt)||Date.now();
@@ -774,7 +769,7 @@ async function startSharedReader(authEpoch,retry=false){
       if(PRODUCTION&&authEpoch===sessionEpoch)window.ccxNoticeNavigation?.ready({latest:visitLatestNotice,thread:openNoticeThread,editing:noticeEditing,openCurrent:openNotifiedCurrent,read:readNotifiedRevision});
 }
 // Bound the actual read, not just its animation. A delayed reply after a
-// timeout cannot restore an old order, start a count, or undo a later retry.
+// timeout cannot restore an old order, start a count, or override a later retry.
 async function readWithLimit(promise,ms){
  let timer;
  try{return await Promise.race([promise,new Promise((_,reject)=>{
@@ -953,10 +948,10 @@ async function peerUseRemote(){
 
  const epoch=sessionEpoch,token=peerLocalToken(),offered=peerLatest?.localId;peerKeepLocal();
  const record=await peerApi.read();if(!record)throw Error('未读到共同盘货，已保留本机副本');if(epoch!==sessionEpoch)return;if(token!==peerLocalToken())throw Error('读取期间本机输入发生变化，已保留当前输入，请重新核对');if(offered&&record.localId!==offered||peerLatest?.revision>record.revision){if(!peerLatest||record.revision>=peerLatest.revision)peerLatest=record;paintBackupStatus();throw Error('盘货已变化，本机副本已保留，请核对日期后重新打开');}
- // The side copy now owns the previous input. No raw editor or undo
- // baseline may remain attached to the newly selected server version.
- entered=editId=editSnap=editRaw=editStockUnit=undo=null;
- keypad=textMode=false;clearKeySelection();clearTimeout(showUndo._t);heldPrev={};
+ // The side copy now owns the previous input. Close the old editor
+ // before switching to the selected server version.
+ entered=editId=editRaw=null;
+ keypad=textMode=false;clearKeySelection();heldPrev={};
  followCurrentEntry();peerBase=null;peerSavedBase=null;cloudConflict=false;peerConflict='';peerViewing=true;peerReceive(record);
 }
 function orderKey(){return user?.uid&&order?KEY+':order-edit:'+user.uid+':'+order.id:null;}
@@ -1015,7 +1010,7 @@ function beginOrderSession(data){
   if(choice==='saved'){localStorage.setItem(orderLocalKey,'');orderLocalRaw='';return;}
   orderBase=r.base;order=r.base;rememberStocks();baseQty={...r.base.quantities};baseUnits={...r.base.units};
   order=r.working;const restored=C.inventorySnapshot(order);stocks=Object.fromEntries(restored.catalog.map(p=>[p.id,restored.stockText?.[p.id]??restored.items[p.id]?.stock??'']));
-  if(r.editor){editId=r.editor.id;editField=r.editor.field;editRaw=r.editor.raw;editSnap=orderValue(editId,editField);keypad=true;}
+  if(r.editor){editId=r.editor.id;editField=r.editor.field;editRaw=r.editor.raw;keypad=true;}
   orderDirty=dirtyCount()>0;orderObserved='';
   if(choice==='conflict'){orderAutoBlocked=true;orderSaveNotice={id:order.id,epoch:sessionEpoch,phase:'conflict',message:'本机有未上传修改，但云端已更新或定稿。已暂停自动保存，请下载备份后查看云端新版。'};}
   else{orderEdited();toast('已找回上次未上传的修改');}
@@ -1443,7 +1438,7 @@ let amendInput = null;
 function liveAmendInput(a,id){return a && amendmentCell===id && amendInput?.owner===a && amendInput.id===id ? amendInput : null;}
 function amendmentPad(){
  if(!amendmentCell||!canAmend())return '';
- return '<div class="pad amend-pad"><div class="padbar"><button type="button" data-act="amend-zero" data-id="'+E(amendmentCell)+'">本次不订</button><button type="button" class="fold" data-act="amend-close">⌄ 收起</button></div>'+undoHtml()+endNote('pad')+keysHtml().replaceAll('data-act="key"','data-act="amend-key"')+'</div>';
+ return '<div class="pad amend-pad"><div class="padbar"><button type="button" data-act="amend-zero" data-id="'+E(amendmentCell)+'">本次不订</button><button type="button" class="fold" data-act="amend-close">⌄ 收起</button></div>'+endNote('pad')+keysHtml().replaceAll('data-act="key"','data-act="amend-key"')+'</div>';
 }
 function sharedPadHtml(){return amendmentPad()||(keypad&&editId&&!textMode?orderPad():'');}
 function currentAmendment(){
@@ -2061,18 +2056,6 @@ function reviveStock(p){
  if(String(draft.items[p.id].stock||'').trim())return;
  try{Core().edit(draft,p.id,'stock',draft.stockText[p.id]);delete draft.stockText[p.id];}catch(e){}
 }
-function labelFor(p,which,now){
- const name=Flow.largeName(p);
- if(which==='stock')return `${name} 库存 ${now===''?'空':now}`;
- // Clearing a scoped draft value is not a skip until the operator confirms it.
- if(now==='')return name+(!order&&draft?.scope?' 已清空数量':' 不订');
- return `${name} 订 ${now}`;
-}
-function showUndo(info){
- undo={...info,draftId:draft?.id,orderId:order?.id,expected:info.where==='count'?draft?.items[info.id]?.[info.field==='stock'?'stock':'quantity']:orderValue(info.id,info.field||'qty')};clearTimeout(showUndo._t);
- if(info.field==='stock'&&Object.hasOwn(info,'stockUnit'))undo.expectedStockUnit=stockUnitOf(product(info.id));
- showUndo._t=setTimeout(()=>{undo=null;const n=document.querySelector('.undo');if(n)n.remove();},4500);
-}
 function clearKeySelection(){keySelection=null;}
 function keySelectionScope(){return `${sessionEpoch}:${order?.id||draft?.id||''}`;}
 function armKeySelection(where,id,which,value){
@@ -2091,17 +2074,13 @@ function leaveCountCell(){
  if(!entered||!draft){clearKeySelection();return true;}
  if(!finishTyping())return false;
  clearKeySelection();
- const p=draft.catalog.find(x=>x.id===entered.id);if(!p){entered=null;return;}
- const r=draft.items[p.id];
- const now=entered.field==='stock'?r.stock:r.quantity;
- if(now!==entered.value||(entered.field==='stock'&&r.stockUnit!==entered.stockUnit))showUndo({where:'count',id:p.id,field:entered.field,value:entered.value,...(entered.field==='stock'?{stockUnit:entered.stockUnit}:{}),label:labelFor(p,entered.field,now)});
  entered=null;
  return true;
 }
 function captureEntered(select=false){
  const p=draft.catalog[pos],r=draft.items[p.id];
- entered={id:p.id,field,value:field==='stock'?r.stock:r.quantity,stockUnit:r.stockUnit};
- if(select)armKeySelection('count',p.id,field,entered.value);else clearKeySelection();
+ entered={id:p.id};
+ if(select)armKeySelection('count',p.id,field,field==='stock'?r.stock:r.quantity);else clearKeySelection();
 }
 function openCount(i,which){
  requirePeerDraft();
@@ -2244,31 +2223,6 @@ function showCat(cat){
  const y=query?0:(catScroll[cat]||0);
  requestAnimationFrame(()=>window.scrollTo(0,y));
 }
-function doUndo(){
- requirePeerDraft();
- if(!undo)return;
- requireDraftItem(undo.id);
- clearKeySelection();
- const info=undo;undo=null;
- if(info?.draftId&&info.draftId!==draft?.id||info?.orderId&&info.orderId!==order?.id)throw Error('已切换盘货或订单，旧操作不能撤销到这里');
- if(info&&Object.hasOwn(info,'expected')){const current=info.where==='count'?draft?.items[info.id]?.[info.field==='stock'?'stock':'quantity']:orderValue(info.id,info.field||'qty');if(current!==info.expected)throw Error('这格内容已变化，请核对后手动修改');}
- if(Object.hasOwn(info,'expectedStockUnit')&&stockUnitOf(product(info.id))!==info.expectedStockUnit)throw Error('这格库存单位已变化，请核对后手动修改');
- let restored=false;
- if(info.where==='count'&&draft){
-  try{Core().edit(draft,info.id,info.field==='stock'?'stock':'quantity',info.value);}catch(e){toast(Entry.sheet.message(e));return;}
-  if(info.field==='stock'&&Object.hasOwn(info,'stockUnit'))Core().edit(draft,info.id,'stockUnit',info.stockUnit);
-  const i=draft.catalog.findIndex(p=>p.id===info.id);
-  pos=i;viewCat=Flow.catOf(draft.catalog[i])||viewCat;field=info.field;keypad=true;textMode=false;screen='count';captureEntered();persistLocal();
-  restored=true;
- }else if(info.where==='order'){
-  applyOrderValue(info.id,info.field||'qty',info.value,{restoreUnit:info.stockUnit});
-  editId=info.id;editField=info.field||'qty';editSnap=info.value;editRaw=info.value;editStockUnit=!order&&editField==='stock'?draft.items[info.id].stockUnit:null;keypad=true;textMode=false;
-  if(order&&editField==='stock')screen='count';else if(screen!=='count')screen='order';
-  restored=true;
- }
- render();scrollActive();
- return restored?info.id:undefined;
-}
 
 function unitPicker(p,which){
  const order=screen==='count'&&!sharedCount()?null:globalOrder();
@@ -2343,8 +2297,7 @@ function applyOrderValue(id,which,value,options={}){
  reviveStock(p);
  Core().edit(draft,id,'stock',value);
  if(draft.stockText)delete draft.stockText[id];
- if(typeof options.restoreUnit==='string')Core().edit(draft,id,'stockUnit',options.restoreUnit);
- else if(options.entered)StockRepair.adoptEntered(draft,id,value);
+ if(options.entered)StockRepair.adoptEntered(draft,id,value);
  if(value.trim())markSeen(id);
  persistLocal();
 }
@@ -2355,14 +2308,13 @@ function openOrderKey(id,which='qty',approved=false){
  if(order?.orderStage==='finalized'){toast('订单已定稿，只能查看');return;}
  if(which==='stock'&&!canEditStock(product(id))){toast('这格库存只能查看');return;}
  if(textMode&&readPlain()===false)return;
- // A repeated tap on the same active cell must retain both the undo baseline
- // and an already-consumed selection, including unfinished decimal input.
+ // A repeated tap must not select the number again or discard an unfinished decimal.
  if(keypad&&editId===id&&editField===which){blurFind();textMode=false;render();scrollActive();return id;}
  if(editId&&commitOrderEdit()===false)return;
  if(order&&which==='stock'&&screen!=='count'){toast('请到盘货页修改库存');return;}
  if(order&&which==='stock'&&!approved)return afterChoice(ask('修改实际库存','继续修改','确认修改这项实际库存？订货数量不会改变。'),()=>openOrderKey(id,which,true));
  blurFind();
- editId=id;editField=which;editSnap=orderValue(id,which);editRaw=editSnap;editStockUnit=!order&&which==='stock'?draft.items[id].stockUnit:null;keypad=true;textMode=false;armKeySelection('order',id,which,editRaw);if(!sharedCount()||screen!=='count')screen='order';render();scrollActive();
+ editId=id;editField=which;editRaw=orderValue(id,which);keypad=true;textMode=false;armKeySelection('order',id,which,editRaw);if(!sharedCount()||screen!=='count')screen='order';render();scrollActive();
  return id;
 }
 function commitOrderEdit(){
@@ -2370,10 +2322,7 @@ function commitOrderEdit(){
  if(localSaveFailed)persistLocal();
  if(editRaw==='.'||/^\d+\.$/.test(editRaw||'')||order&&unfinishedOrderInput()){toast('数量还没写完');return false;}
  if(!order&&editField==='qty'&&/^\d+(?:\.\d{1,3})?$/.test(editRaw||'')&&Number(editRaw)===0){applyQty(editId,'');editRaw='';toast(Entry.input.zeroMessage(scopeOf()));}
- const now=orderValue(editId,editField);
- const unitChanged=!order&&editField==='stock'&&editStockUnit!==null&&draft.items[editId].stockUnit!==editStockUnit;
- if(now!==editSnap||unitChanged){const p=product(editId);showUndo({where:'order',id:editId,field:editField,value:editSnap,...(!order&&editField==='stock'&&editStockUnit!==null?{stockUnit:editStockUnit}:{}),label:labelFor(p,editField,now)});}
- clearKeySelection();editId=null;editSnap=null;editRaw=null;editStockUnit=null;return true;
+ clearKeySelection();editId=null;editRaw=null;return true;
 }
 function stepQty(delta){
  if(editField!=='qty')return;
@@ -2407,13 +2356,9 @@ function typeOrderKey(key){
  render();scrollActive();return true;
 }
 function cancelLine(id){
- const cur=qtyOf(id);
- if(cur)heldPrev[id]=cur;
  applyQty(id,'');
  clearKeySelection();
- showUndo({where:'order',id,value:cur,label:`${Flow.largeName(product(id))} 改为不订`});
- // Keep the original order keypad visible so its Undo remains reachable.
- editId=id;editField='qty';editRaw='';editSnap='';keypad=true;textMode=false;render();
+ editId=id;editField='qty';editRaw='';keypad=true;textMode=false;render();
 }
 function restoreLine(id){applyQty(id,heldPrev[id]||'1');delete heldPrev[id];render();}
 const Review=Entry.review;
@@ -2605,7 +2550,6 @@ function keysHtml(){
  const row=a=>a.map(k=>`<button type="button" data-act="key" data-key="${k}">${k==='del'?'删':k}</button>`).join('');
  return `<div class="keys">${row(['1','2','3'])}${row(['4','5','6'])}${row(['7','8','9'])}${row(['.','0','del'])}</div>`;
 }
-function undoHtml(){return undo?`<div class="undo"><span>${E(undo.label)} ·</span><button type="button" data-act="undo">撤销</button></div>`:'';}
 function canDefer(){return !order&&draft?.status==='draft'&&canCount();}
 function deferActive(onAccepted){
  requirePeerDraft();
@@ -2618,7 +2562,7 @@ function deferActive(onAccepted){
  const at=cells.findIndex(c=>c.id===id),target=at<0?null:cells.slice(at+1).find(c=>c.id!==id);
  draft.deferred=draft.deferred||{};draft.deferred[id]=true;
  draft.seen=draft.seen||{};draft.seen[id]=false;draft.items[id].processed=false;
- draft.contentVersion++;undo=null;entered=null;editId=null;editRaw=null;editSnap=null;textMode=false;
+ draft.contentVersion++;entered=null;editId=null;editRaw=null;textMode=false;
  persistLocal();
  let selected;
  if(target)selected=inCount?openCount(target.i,target.which):openOrderKey(target.id,target.which);
@@ -2641,12 +2585,12 @@ function navigationButtons(shared){
  return `<div class="cell-navigation"><button class="go" type="button" data-act="${shared?'order-prev':'prev'}" ${at<=0?'disabled':''}>上一格</button><button class="go" type="button" data-act="${shared?'order-next':'next'}">下一格</button></div>`;
 }
 function countPad(){
- if(draft?.scope)return '<div class="pad">'+reviewSlot()+'<div class="padbar"><button data-act="defer">待定</button><button class="fold" data-act="close">收起</button></div>'+undoHtml()+endNote('pad')+keysHtml()+navigationButtons(false).replace('上一格','上一项').replace('下一格','下一项')+'</div>';
- return `<div class="pad">${reviewSlot()}${padBar()}${undoHtml()}${endNote('pad')}${keysHtml()}${navigationButtons(false)}</div>`;
+ if(draft?.scope)return '<div class="pad">'+reviewSlot()+'<div class="padbar"><button data-act="defer">待定</button><button class="fold" data-act="close">收起</button></div>'+endNote('pad')+keysHtml()+navigationButtons(false).replace('上一格','上一项').replace('下一格','下一项')+'</div>';
+ return `<div class="pad">${reviewSlot()}${padBar()}${endNote('pad')}${keysHtml()}${navigationButtons(false)}</div>`;
 }
 function orderPad(){
  const step=editField==='qty'?'<div class="step"><button type="button" data-act="minus">−1</button><button type="button" data-act="plus">+1</button><button type="button" data-act="zero">本次不订</button></div>':'';
- return `<div class="pad">${reviewSlot()}${padBar()}${undoHtml()}${step}${keysHtml()}${navigationButtons(true)}</div>`;
+ return `<div class="pad">${reviewSlot()}${padBar()}${step}${keysHtml()}${navigationButtons(true)}</div>`;
 }
 function scrollActive(){
  const row=document.querySelector('.line.on, .order.on');if(!row)return;
@@ -2841,7 +2785,7 @@ function cancelFind(){
  if(screen==='count'&&!sharedCount()&&leaveCountCell()===false)return;
  recordOrderSearch();resetOrderSearch();
  searchScroll=null;searchCat=null;wantFind=false;
- keypad=false;textMode=false;editId=null;editSnap=null;editRaw=null;
+ keypad=false;textMode=false;editId=null;editRaw=null;
  if(cat){if(screen==='order')orderCat=cat;else viewCat=cat;}
  blurFind();
  query='';
@@ -2909,7 +2853,6 @@ function productNavigationAction(b){
   case 'order-next':return ()=>advanceOrder();
   case 'order-prev':return ()=>advanceOrder(-1);
   case 'defer':return ()=>deferActive();
-  case 'undo':return ()=>doUndo();
   case 'next-gap':return ()=>{
    if(allSeen()){if(draft?.scope)orderCat=draft.scope[0];tryLeave('order');return;}
    const i=firstGap();if(i<0)return;
@@ -4531,7 +4474,6 @@ async function resolveCells(){
   const before=openDraftChoice();
   peerKeepLocal();
   draft=merged;peerBase=peerLatest;cloudConflict=false;peerConflict='';cloudReady=true;
-  if(undo&&ids.includes(undo.id)){undo=null;clearTimeout(showUndo._t);}
   rebaseOpenChoice(before,head);
   cloudPending=peerDirty();cloudPhase=cloudPending?'waiting':'saved';localSerial++;
   cloudAt=Time.millis(head.updatedAt)||Date.now();

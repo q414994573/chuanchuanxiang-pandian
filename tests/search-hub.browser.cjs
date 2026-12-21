@@ -43,7 +43,7 @@ window.__ccx={copied:[],shared:[],reads:0,
   if(order){rememberStocks();baseQty={...order.quantities};baseUnits={...order.units};beginOrderSession(order);}else{stocks={};stockBase={};stockBaseUnits={};baseQty={};baseUnits={};orderBase=null;}
   localBlocked=false;localConflict=false;localSaveFailed=false;cloudConflict=false;cloudPending=false;cloudReady=true;cloudPhase='saved';
   pos=0;field='stock';screen='order';keypad=false;textMode=false;query='';viewCat='kr';orderCat='kr';moduleEnd=false;
-  searchScroll=null;searchCat=null;wantFind=false;editId=null;editRaw=null;editSnap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
+  searchScroll=null;searchCat=null;wantFind=false;editId=null;editRaw=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
   catScroll={kr:0,cn:0,other:0,drinks:0};orderScroll={kr:0,cn:0,other:0,drinks:0};
   window.__ccx.copied=[];window.__ccx.shared=[];window.__ccx.reads=0;
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>window.__ccx.copied.push(text)}});

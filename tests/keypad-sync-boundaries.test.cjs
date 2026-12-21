@@ -60,7 +60,7 @@ for(const p of source.products)for(const role of ['owner','editor'])for(const wh
   h.run('localStorage.setItem=savedWrite');
   await press(h,'8');assert.equal(h.valueNow(),'18');
   assert.equal(h.run('localSaveFailed'),false);
-  h.run('closePad();doUndo()');assert.equal(h.valueNow(),'12');
+  h.run('closePad()');assert.equal(h.valueNow(),'18');
  });
  test('save response does not replace digits typed during flight '+label,async()=>{
   const savedPath=paths.find(x=>x.name===(which==='stock'?'saved-count':'saved-order'));
@@ -95,7 +95,7 @@ for(const name of ['shared-count','draft-search','saved-order']){
    const h=setup(p,'qty',paths.find(x=>x.name===name),'editor',original);
    h.open();h.type('.');h.type('0');h.type('0');h.type('1');
    assert.equal(h.valueNow(),'0.001');h.type('9');assert.equal(h.valueNow(),'0.001','fourth decimal digit is rejected');
-   h.run('closePad();doUndo()');assert.equal(h.valueNow(),original);
+   h.run('closePad()');assert.equal(h.valueNow(),'0.001');
   });
  }
 }
@@ -115,12 +115,12 @@ for(const name of ['shared-count','draft-search']){
   h.type('9');assert.equal(h.run("draft.items['kr:7'].quantity"),'9');assert.equal(h.valueNow(),'1');
  });
 }
-test('saved quantity limit rejection keeps the last accepted digits and undo baseline',async()=>{
+test('saved quantity limit rejection keeps the last accepted digits on close',async()=>{
  const h=setup(p,'qty',paths.find(x=>x.name==='saved-order'));h.open();
  for(const key of '1000000')h.type(key);
  assert.equal(h.valueNow(),'1000000');await press(h,'1');assert.equal(h.valueNow(),'1000000');
  assert.equal(h.run('editRaw'),'1000000');
- h.run('closePad();doUndo()');assert.equal(h.valueNow(),'12');
+ h.run('closePad()');assert.equal(h.valueNow(),'1000000');
 });
 test('changing account during a save prevents its response from restoring the previous order',async()=>{
  const h=setup(p,'qty',paths.find(x=>x.name==='saved-order'));installSave(h);h.open();h.type('1');
@@ -138,12 +138,12 @@ for(const role of ['owner','editor'])for(const name of ['shared-count','draft-se
  });
 }
 for(const role of ['owner','editor'])for(const name of ['shared-count','draft-search']){
- test('accepted new shared document clears the former editor and undo '+name+'/'+role,()=>{
+ test('accepted new shared document clears the former editor and selection '+name+'/'+role,()=>{
   const h=setup(p,'qty',paths.find(x=>x.name===name),role);h.open();h.type('8');h.run('closePad()');
-  assert.ok(h.run('undo'));
+  assert.equal(h.valueNow(),'8');h.open();assert.ok(h.run('keySelection'));
   h.run("peerBase={...peerBase,revision:2,draft:C.clone(draft)};peerLatest=peerBase;globalThis.remote=C.clone(peerBase);remote.revision=3;remote.localId='count-next-boundary';remote.draft.id=remote.localId;remote.draft.items[testId].quantity='4';peerReceive(remote)");
-  assert.equal(h.run('draft.id'),'count-next-boundary');assert.equal(h.run('keypad'),false);assert.equal(h.run('undo'),null);assert.equal(h.run('entered'),null);assert.equal(h.run('editId'),null);
-  h.run('doUndo()');assert.equal(h.valueNow(),'4');
+  assert.equal(h.run('draft.id'),'count-next-boundary');assert.equal(h.run('keypad'),false);assert.equal(h.run('keySelection'),null);assert.equal(h.run('entered'),null);assert.equal(h.run('editId'),null);
+  assert.equal(h.valueNow(),'4');
  });
 }
 test('pending zero fraction is locally recoverable but not a cloud quantity',()=>{
@@ -184,7 +184,7 @@ function countExitSetup(exit,which,role){
 }
 for(const role of ['owner','editor'])for(const exit of countExits){
  for(const raw of ['0','00','0.0','0.00','0.000']){
-  test('count exit normalizes complete zero and preserves undo '+role+'/'+exit.name+'/'+raw,()=>{
+  test('count exit normalizes complete zero and clears the old selection '+role+'/'+exit.name+'/'+raw,()=>{
    const h=countExitSetup(exit,'qty',role),unit=h.run('draft.items[testId].unit');
    h.type('0');assert.equal(h.valueNow(),'12','selected quantity is protected');
    h.type('del');h.type('del');
@@ -196,10 +196,7 @@ for(const role of ['owner','editor'])for(const exit of countExits){
    assert.equal(h.run("draft.items[testId].decision==='order'"),false,'zero cannot remain a hidden invalid order');
    assert.equal(JSON.parse(h.saved.get(h.run('KEY'))).draft.items[p.id].quantity,'','local recovery must retain normalized data');
    assert.equal(h.run('draft.items[testId].unit'),unit,'leaving a numeric field never changes its order unit');
-   h.run('doUndo()');
-   assert.equal(h.valueNow(),'12');assert.equal(h.run('draft.items[testId].decision'),'order');
-   assert.equal(h.run('screen'),'count');assert.equal(h.run('draft.catalog[pos].id'),p.id);
-   assert.equal(h.run("keySelected('count',testId,'qty')"),false,'undo retains append semantics');
+   assert.equal(h.run("keySelected('count',testId,'qty')"),false);
   });
  }
  for(const raw of ['0.','1.']){
@@ -211,10 +208,10 @@ for(const role of ['owner','editor'])for(const exit of countExits){
    h.run(exit.run);
    assert.equal(h.run('JSON.stringify([screen,pos,field,viewCat,query,searchCat,searchScroll,keypad,entered,draft.contentVersion,draft.items[testId]])'),before,'blocked exit must keep the visible editor and all search/navigation context');
    assert.match(h.run('lastToast'),/数量还没写完/);
-   assert.equal(h.run('undo'),null,'an unfinished fragment is not committed as a finished edit');
+   assert.equal(h.run('entered?.id'),p.id,'the unfinished fragment is still being edited');
    h.type('5');assert.equal(h.valueNow(),raw+'5');
    h.run(exit.run);assert.equal(h.run(exit.arrived),true,'finishing the fraction unblocks this same exit');
-   h.run('doUndo()');assert.equal(h.valueNow(),'12');
+   assert.equal(h.valueNow(),raw+'5');
   });
  }
  test('count exit retains genuine zero stock '+role+'/'+exit.name,()=>{
@@ -222,6 +219,6 @@ for(const role of ['owner','editor'])for(const exit of countExits){
   assert.equal(h.run(exit.arrived),true);assert.equal(h.valueNow(),'0');
   assert.equal(h.run('draft.items[testId].stockStatus'),'counted');
   assert.equal(JSON.parse(h.saved.get(h.run('KEY'))).draft.items[p.id].stock,'0');
-  h.run('doUndo()');assert.equal(h.valueNow(),'12');
+  assert.equal(h.run("keySelected('count',testId,'stock')"),false);
  });
 }

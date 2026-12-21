@@ -208,14 +208,16 @@ test('next field follows visible search results and Other only offers quantity',
  h.run(`openOrderKey('other:11','qty')`);assert.throws(()=>h.run(`typeOrderKey('2')`),/单位/);
  assert.equal(h.run(`qtyOf('other:11')`),'');
 });
-test('cancel order and undo preserve stock and restore original quantity in search',()=>{
+test('cancel and re-enter an order quantity in search without changing stock',()=>{
  const h=harness();h.run(`query='鸡精';applyQty('cn:9','5');openOrderKey('cn:9');cancelLine('cn:9');`);
  assert.equal(h.run(`qtyOf('cn:9')`),'');assert.equal(h.run('keypad'),true);
- assert.match(h.run('orderPad()'),/data-act="undo"/);
- h.run('doUndo()');assert.equal(h.run(`qtyOf('cn:9')`),'5');assert.equal(h.run('query'),'鸡精');
+ assert.doesNotMatch(h.run('orderPad()'),/data-act="undo"|撤销/);
+ h.run("typeOrderKey('5')");assert.equal(h.run(`qtyOf('cn:9')`),'5');assert.equal(h.run('query'),'鸡精');
  assert.equal(h.run(`stockShown(product('cn:9'))`),'');
- h.run(`openOrderKey('cn:9','stock');typeOrderKey('2');advanceOrder();doUndo();`);
- assert.equal(h.run('editField'),'stock');assert.equal(h.run(`stockShown(product('cn:9'))`),'');
+ h.run(`openOrderKey('cn:9','stock');typeOrderKey('2');advanceOrder();advanceOrder(-1);`);
+ assert.equal(h.run('editField'),'stock');assert.equal(h.run(`stockShown(product('cn:9'))`),'2');
+ h.run("typeOrderKey('del')");assert.equal(h.run(`stockShown(product('cn:9'))`),'');
+ assert.equal(h.run(`qtyOf('cn:9')`),'5');
 });
 test('cancel search restores original category/scroll; incomplete input cannot silently disappear',()=>{
  const h=harness();h.run(`orderCat='cn';rememberSearchOrigin();query='鸡精';openOrderKey('cn:9');typeOrderKey('2');typeOrderKey('.');cancelFind();`);
@@ -230,7 +232,7 @@ test('boss can correct inventory with confirmation without changing the submitte
  h.ctx.confirm=()=>true;h.run(`openOrderKey('kr:7','stock');typeOrderKey('0');closePad()`);assert.equal(h.run(`stocks['kr:7']`),'0');
  h.run(`openOrderKey('kr:7');stepQty(1)`);assert.equal(h.run(`qtyOf('kr:7')`),'11');
  h.run(`stepQty(-1)`);assert.equal(h.run(`qtyOf('kr:7')`),'10');
- h.run(`cancelLine('kr:7');doUndo()`);assert.equal(h.run(`qtyOf('kr:7')`),'10');
+ h.run(`cancelLine('kr:7');typeOrderKey('1');typeOrderKey('0')`);assert.equal(h.run(`qtyOf('kr:7')`),'10');
  assert.equal(h.run('order.snapshot'),before);
 });
 test('text stock 0 is inventory zero, cloud text quantity blocks close/save and local failure is explicit',async()=>{
@@ -844,10 +846,16 @@ test('offline supplier copies use only acknowledged finalized snapshot for both 
   h.run(`order.revision++`);copied='';await assert.rejects(h.run(`supplierExport('kr')`),/没有已确认的定稿版本/);assert.equal(copied,'');
  }
 });
-test('undo cannot overwrite a remotely changed cell or a different count',()=>{
- const h=harness();h.run(`Core().edit(draft,'kr:43','stock','3');showUndo({where:'count',id:'kr:43',field:'stock',value:'1'});Core().edit(draft,'kr:43','stock','4');`);
- assert.throws(()=>h.run('doUndo()'),/这格内容已变化/);assert.equal(h.run(`draft.items['kr:43'].stock`),'4');
- h.run(`showUndo({where:'count',id:'kr:43',field:'stock',value:'1'});draft.id='count-another'`);assert.throws(()=>h.run('doUndo()'),/已切换盘货/);
+test('neither keypad offers a stale rollback action after a peer edit or a count switch',()=>{
+ const h=harness();
+ h.run(`screen='count';openCount(draft.catalog.findIndex(p=>p.id==='kr:43'),'stock');typeKey('3');nextCell();`);
+ for(const update of ["Core().edit(draft,'kr:43','stock','4')","draft.id='count-another'"]){
+  h.run(update);
+  assert.doesNotMatch(h.run('countPad()+orderPad()'),/data-act="undo"|撤销/);
+  assert.equal(h.run("productNavigationAction({dataset:{act:'undo'}})"),null);
+  assert.equal(h.run(`draft.items['kr:43'].stock`),'4');
+ }
+ for(const fn of ['showUndo','doUndo'])assert.equal(h.run('typeof '+fn),'undefined');
 });
 test('clean retry applies a newer shared revision instead of falsely declaring saved',async()=>{
  const h=harness();h.run(`peerEnabled=true;peerApi={};peerBase={localId:draft.id,revision:1,stage:'draft',draft:C.clone(draft)};peerLatest={...peerBase,revision:2,draft:C.clone(draft)};peerLatest.draft.items['kr:43'].stock='7';`);

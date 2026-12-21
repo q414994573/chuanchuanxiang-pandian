@@ -24,7 +24,7 @@ window.__ccx={reads:0,saves:0,copied:[],shared:[],
   if(typeof orderSearchOpen!=='undefined')orderSearchOpen=false;
   if(typeof searchComposing!=='undefined')searchComposing=false;
   if(typeof clearKeySelection==='function')clearKeySelection();
-  clearTimeout(cloudTimer);clearTimeout(orderTimer);clearTimeout(showUndo._t);
+  clearTimeout(cloudTimer);clearTimeout(orderTimer);
   if(fresh){localStorage.clear();productSpeech.set(false);interactionFeedback.set('sound',false);interactionFeedback.set('vibration',false);searchActivity.clear();}
   lastLocalRaw=localStorage.getItem(KEY);
   source=${JSON.stringify(fixture)};aliasById=new Map(${JSON.stringify(aliases.items)}.map(x=>[x.id,x.aliases]));
@@ -44,7 +44,7 @@ window.__ccx={reads:0,saves:0,copied:[],shared:[],
   if(order){rememberStocks();baseQty={...order.quantities};baseUnits={...order.units};beginOrderSession(order);}else{stocks={};stockBase={};stockBaseUnits={};baseQty={};baseUnits={};orderBase=null;}
   localBlocked=false;localConflict=false;localSaveFailed=false;cloudConflict=false;cloudPending=false;cloudReady=true;cloudPhase='saved';
   pos=0;field='stock';screen='order';keypad=false;textMode=false;query='';viewCat='kr';orderCat='kr';moduleEnd=false;
-  searchScroll=null;searchCat=null;searchContext=null;wantFind=false;editId=null;editRaw=null;editSnap=null;entered=null;undo=null;rowTap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
+  searchScroll=null;searchCat=null;searchContext=null;wantFind=false;editId=null;editRaw=null;entered=null;rowTap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
   catScroll={kr:0,cn:0,other:0,drinks:0};orderScroll={kr:0,cn:0,other:0,drinks:0};
   this.reads=0;this.saves=0;this.copied=[];this.shared=[];
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>window.__ccx.copied.push(text)}});
@@ -212,13 +212,15 @@ async function nativeCapability(browser){
      await search(page,'大葱腐竹虾丸');const field=mode==='draft'?'stock':'qty';await tap(searchCell(page,'cn:33',field));await tap(page.locator('[data-act="mode"][data-mode="text"]'));await resetSpeech(page);
      const searched=await expectNarration(page,()=>page.locator('input.plain').press('Enter'),mode==='draft'?'cn:33':'cn:64','qty');return {counted,searched};
     });
-    await runCase(prefix+' undo narrates its restored target in counting order and search routes',async()=>{
+    await runCase(prefix+' retapping an edited product narrates its name without reverting the edit',async()=>{
      const results=[];
      for(const where of ['count','order','search']){
       await ready(page,role,mode);if(where==='search')await search(page,'大葱腐竹虾丸');else await tab(page,where);
       const field=where==='count'?'stock':'qty';const cell=id=>where==='count'?stockCell(page,mode,id,field):where==='search'?searchCell(page,id,field):orderCell(page,id);
       await tap(cell('kr:7'));await key(page,'8');await close(page);await tap(cell(where==='search'?'cn:33':'kr:8'));await resetSpeech(page);
-      results.push(await expectNarration(page,()=>tap(action(page,'undo')),'kr:7',field));assert.equal((await row(page,'kr:7'))[field==='stock'?'stock':'quantity'],'12');
+      assert.equal(await action(page,'undo').count(),0);
+      results.push(await expectNarration(page,()=>tap(cell('kr:7')),'kr:7',field));
+      assert.equal((await row(page,'kr:7'))[field==='stock'?'stock':'quantity'],'8');
      }
      return {destinations:results};
     });

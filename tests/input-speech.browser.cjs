@@ -22,7 +22,7 @@ window.__ccx={reads:0,saves:0,copied:[],shared:[],
   if(typeof orderSearchOpen!=='undefined')orderSearchOpen=false;
   if(typeof searchComposing!=='undefined')searchComposing=false;
   if(typeof clearKeySelection==='function')clearKeySelection();
-  clearTimeout(cloudTimer);clearTimeout(orderTimer);clearTimeout(showUndo._t);
+  clearTimeout(cloudTimer);clearTimeout(orderTimer);
   if(fresh){localStorage.clear();productSpeech.set(false);interactionFeedback.set('sound',false);interactionFeedback.set('vibration',false);searchActivity.clear();}
   lastLocalRaw=localStorage.getItem(KEY);
   source=${JSON.stringify(fixture)};aliasById=new Map(${JSON.stringify(aliases.items)}.map(x=>[x.id,x.aliases]));
@@ -39,7 +39,7 @@ window.__ccx={reads:0,saves:0,copied:[],shared:[],
   if(order){rememberStocks();baseQty={...order.quantities};baseUnits={...order.units};beginOrderSession(order);}else{stocks={};stockBase={};stockBaseUnits={};baseQty={};baseUnits={};orderBase=null;}
   localBlocked=false;localConflict=false;localSaveFailed=false;cloudConflict=false;cloudPending=false;cloudReady=true;cloudPhase='saved';
   pos=0;field='stock';screen='order';keypad=false;textMode=false;query='';viewCat='kr';orderCat='kr';moduleEnd=false;
-  searchScroll=null;searchCat=null;searchContext=null;wantFind=false;editId=null;editRaw=null;editSnap=null;entered=null;undo=null;rowTap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
+  searchScroll=null;searchCat=null;searchContext=null;wantFind=false;editId=null;editRaw=null;entered=null;rowTap=null;preparedExport=null;history=[];heldPrev={};ack={};yellowOn=true;yellowOnly=false;
   catScroll={kr:0,cn:0,other:0,drinks:0};orderScroll={kr:0,cn:0,other:0,drinks:0};
   this.reads=0;this.saves=0;this.copied=[];this.shared=[];
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>window.__ccx.copied.push(text)}});
@@ -172,7 +172,7 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
     await runCase(prefix+' first count digit replaces, later digits append and same-cell tap does not rearm',async()=>{
      await setup(page,role,mode);await settings(page,true,true);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));const said=(await metrics(page)).speech.texts.length,audio=(await metrics(page)).audio.started;
      await key(page,'1');assert.equal((await row(page,'kr:7')).quantity,'1');await tap(countCell(page,'kr:7','qty'));await key(page,'8');assert.equal((await row(page,'kr:7')).quantity,'18');assert.equal((await metrics(page)).audio.started,audio,'click sounds are muted while speaking');assert.ok((await metrics(page)).speech.texts.length<=said+1,'numeric keys do not narrate');
-     await finishSpeech(page);await page.waitForTimeout(50);await key(page,'0');assert.equal((await row(page,'kr:7')).quantity,'180');assert.ok((await metrics(page)).audio.started>audio,'click tones resume after speech');await close(page);await tap(countCell(page,'kr:7','qty'));await tap(page.locator('[data-act="undo"]'));assert.equal((await row(page,'kr:7')).quantity,'12');return {replacement:'12 → 1 → 18 → 180',undo:'12'};
+     await finishSpeech(page);await page.waitForTimeout(50);await key(page,'0');assert.equal((await row(page,'kr:7')).quantity,'180');assert.ok((await metrics(page)).audio.started>audio,'click tones resume after speech');await close(page);await tap(countCell(page,'kr:7','qty'));assert.equal(await page.locator('[data-act="undo"],.undo').count(),0);assert.equal((await row(page,'kr:7')).quantity,'180');await key(page,'1');await key(page,'2');assert.equal((await row(page,'kr:7')).quantity,'12');return {replacement:'12 → 1 → 18 → 180',retyped:'12'};
     });
     await runCase(prefix+' stock zero applies, a selected quantity survives an accidental zero and can still be explicitly cleared',async()=>{
      await setup(page,role,mode);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));await key(page,'del');await key(page,'8');assert.equal((await row(page,'kr:7')).quantity,'18');await close(page);
@@ -184,7 +184,7 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
     });
     await runCase(prefix+' order and search replacement stay immediate during active narration and autosave',async()=>{
      await setup(page,role,mode);await settings(page,true,true);await tab(page,'order');await tap(orderCell(page,'kr:7'));const said=(await metrics(page)).speech.texts.length;await key(page,'2');await key(page,'0');assert.equal((await row(page,'kr:7')).quantity,'20');assert.equal((await metrics(page)).speech.texts.length,said);assert.equal((await state(page)).speaking,true);await page.evaluate(()=>window.__ccx.flush());assert.equal((await state(page)).dirty,false);await close(page);
-     await search(page,'腐竹');await tap(searchCell(page,'cn:33','qty'));await key(page,'8');assert.equal((await row(page,'cn:33')).quantity,'8');await close(page);assert.equal((await state(page)).orderSearchOpen,true);await tap(searchCell(page,'cn:33','qty'));await tap(page.locator('[data-act="undo"]'));assert.equal((await row(page,'cn:33')).quantity,'12');return {orderQuantity:'20',searchQuantity:'8 → undo12',mockCloudSaves:(await state(page)).saves};
+     await search(page,'腐竹');await tap(searchCell(page,'cn:33','qty'));await key(page,'8');assert.equal((await row(page,'cn:33')).quantity,'8');await close(page);assert.equal((await state(page)).orderSearchOpen,true);await tap(searchCell(page,'cn:33','qty'));assert.equal(await page.locator('[data-act="undo"],.undo').count(),0);assert.equal((await row(page,'cn:33')).quantity,'8');await key(page,'1');await key(page,'2');assert.equal((await row(page,'cn:33')).quantity,'12');return {orderQuantity:'20',searchQuantity:'8 → 12',mockCloudSaves:(await state(page)).saves};
     });
     await runCase(prefix+' plus and minus consume replacement selection and keep their arithmetic',async()=>{
      await setup(page,role,mode);await tab(page,'order');await tap(orderCell(page,'kr:7'));await tap(page.locator('[data-act="plus"]'));assert.equal((await row(page,'kr:7')).quantity,'13');await key(page,'8');assert.equal((await row(page,'kr:7')).quantity,'138');await close(page);
@@ -194,12 +194,12 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
      await setup(page,role,mode);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));const off=await geometry(page);await close(page);await settings(page,true,true);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));const on=await geometry(page);
      assert.equal(on.pad.height,off.pad.height);assert.equal(on.pad.top,off.pad.top);assert.equal(on.scrollWidth,off.scrollWidth);assert.ok(on.scrollWidth<=width+1);assert.ok(on.pad.height<innerLimit(on.height));await page.screenshot({path:path.join(output,`${width}-${role}-speech-keypad.png`)});return {off,on};
     });
-    await runCase(prefix+' legacy blank stock corrects while populated stock changes unit only on explicit replacement and undo restores both',async()=>{
+    await runCase(prefix+' legacy blank stock corrects while populated stock changes unit only on explicit replacement and persists when reopened',async()=>{
      await setup(page,role,mode);await page.evaluate(()=>window.__ccx.legacy('kr:31',true));assert.equal((await row(page,'kr:31')).stockUnit,'개');assert.equal((await row(page,'kr:31')).stock,'');
      await page.evaluate(()=>window.__ccx.legacy('cn:21',false));await tab(page,'count');await tap(page.locator('[data-act="jumpcat"][data-cat="cn"]'));const old=await row(page,'cn:21');assert.equal(old.stock,'12');assert.equal(old.stockUnit,'箱');await tap(countCell(page,'cn:21','stock'));await close(page);assert.deepEqual(await row(page,'cn:21'),old);
-     await tap(countCell(page,'cn:21','stock'));await key(page,'8');let changed=await row(page,'cn:21');assert.equal(changed.stock,'8');assert.equal(changed.stockUnit,'包');assert.equal(changed.unit,'箱');await close(page);await tap(countCell(page,'cn:21','stock'));await tap(page.locator('[data-act="undo"]'));changed=await row(page,'cn:21');assert.equal(changed.stock,'12');assert.equal(changed.stockUnit,'箱');assert.equal(changed.quantity,old.quantity);return {before:old,afterUndo:changed};
+     await tap(countCell(page,'cn:21','stock'));await key(page,'8');let changed=await row(page,'cn:21');assert.equal(changed.stock,'8');assert.equal(changed.stockUnit,'包');assert.equal(changed.unit,'箱');await close(page);await tap(countCell(page,'cn:21','stock'));assert.equal(await page.locator('[data-act="undo"],.undo').count(),0);changed=await row(page,'cn:21');assert.equal(changed.stock,'8');assert.equal(changed.stockUnit,'包');assert.equal(changed.unit,'箱');assert.equal(changed.quantity,old.quantity);return {before:old,reopened:changed};
     });
-    await runCase(prefix+' native input preserves untouched legacy stock and adopts its unit on explicit same-value entry with coupled undo',async()=>{
+    await runCase(prefix+' native input preserves untouched legacy stock and adopts its unit on explicit same-value entry and keeps the corrected unit',async()=>{
      const outcomes=[];
      for(const [where,id,wanted] of [['count','kr:31','개'],['search','cn:21','包']]){
       await setup(page,role,mode);await page.evaluate(id=>window.__ccx.legacy(id,false),id);await settings(page,true,true);
@@ -208,7 +208,7 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
       await tap(cell());await tap(page.locator('[data-act="mode"][data-mode="text"]'));assert.equal(await page.locator('input.plain').inputValue(),'12');await close(page);assert.deepEqual(await row(page,id),before,'opening and closing native text mode is not a fresh measurement');
       await tap(cell());await tap(page.locator('[data-act="mode"][data-mode="text"]'));const said=(await metrics(page)).speech.texts.length;await page.locator('input.plain').fill('12');
       const entered=await row(page,id),m=await metrics(page);assert.equal(entered.stock,'12');assert.equal(entered.stockUnit,wanted);assert.equal(entered.unit,before.unit);assert.equal(entered.quantity,before.quantity);assert.equal(m.speech.texts.length,said);assert.deepEqual(m.audio.inputs,[{value:'12',trusted:true}],'same-value replacement comes from one trusted native input event');
-      await close(page);await tap(cell());await tap(page.locator('[data-act="undo"]'));assert.deepEqual(await row(page,id),before,'undo restores the old number and old unit together');outcomes.push({where,id,before,entered,undone:await row(page,id)});
+      await close(page);await tap(cell());assert.equal(await page.locator('[data-act="undo"],.undo').count(),0);assert.deepEqual(await row(page,id),entered,'reopening keeps the explicitly entered value and unit together');outcomes.push({where,id,before,entered,reopened:await row(page,id)});
      }
      return {outcomes};
     });

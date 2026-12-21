@@ -73,8 +73,6 @@ h1{font-size:22px;margin:4px 0 8px}
 .hero{height:120px;border-radius:16px;background:#2b0e15 center/cover no-repeat;color:#fff;display:flex;align-items:flex-end;padding:10px}
 .hero img{width:42px;height:42px;border-radius:10px;object-fit:cover;border:2px solid #fff}
 .pad{position:fixed;left:0;right:0;bottom:calc(var(--tabs) + env(safe-area-inset-bottom));z-index:28;background:#f3f0ee;padding:8px;border-top:1px solid var(--line)}
-.undo{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#1c1917;color:#fff;border-radius:10px;padding:4px 10px;margin-bottom:6px;font-size:14px}
-.undo button{border:0;background:transparent;color:#fff;font-weight:800;min-height:36px}
 .same,.go,.primary,.ghost{min-height:48px;border-radius:12px;font-size:16px;font-weight:800}
 .same,.go,.primary{display:block;width:100%}
 .same{margin-bottom:6px;border:1px solid var(--line);background:#fff}
@@ -450,7 +448,7 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 .sealed-history p{font-size:14px;color:var(--muted);line-height:1.5}
 .sealed-history [data-vault-status]:empty{display:none}
 #network-note{position:fixed;pointer-events:none;top:var(--safe-top);left:50%;transform:translateX(-50%);width:min(100%,560px);background:#673509;color:white;z-index:95;text-align:center;padding:5px 3px;font-size:13px;font-weight:600}
-.backup-status button,.undo button,.history-chip,.amend-editor input,.amend-editor select,.cell.unit-cell,.plain{min-height:44px}
+.backup-status button,.history-chip,.amend-editor input,.amend-editor select,.cell.unit-cell,.plain{min-height:44px}
 [data-act="export-copy"],[data-act="export-share"],[data-act="preview"],.order-actions>.ghost{min-height:46px}
 .final-quantity-status{color:#554b45}
 .deferred-tag{background:#ffedbf;color:#714509;font-weight:700}
@@ -646,7 +644,7 @@ dialog[open] > #ccx-return-state[data-wait=text].return-failed {top:auto;bottom:
 }
 .choice-review strong{font-size:14px}
 .choice-review span,.textbar .choice-review span{font-size:15px;font-weight:700;color:#51270a}
-.pad:has(.choice-review) :is(.step,.undo,.endgo){display:none}
+.pad:has(.choice-review) :is(.step,.endgo){display:none}
 [data-feedback] .opening-music summary{cursor:pointer;min-height:44px;font-weight:700;padding:11px 0}
 [data-feedback] .opening-music button{margin-top:8px}
 [data-feedback] .opening-choice{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between}

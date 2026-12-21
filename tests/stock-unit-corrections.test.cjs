@@ -56,8 +56,8 @@ for(const [id,from,to] of pairs){
    assert.equal(draft.contentVersion,version+1);assert.equal(Core.validate(draft,source),true);
    const roundtrip=JSON.parse(JSON.stringify(draft));assert.equal(roundtrip.items[id].stock,raw);assert.equal(roundtrip.items[id].stockUnit,to);
    assert.deepEqual(Units.adoptEntered(draft,id,raw),null);
-   // Undo must restore the number and its recorded unit together; this helper
-   // deliberately does not run when an undo restores the original inventory.
+   // Replaying an existing stock record must keep its recorded unit without
+   // applying the correction intended for a newly entered number.
    Core.edit(draft,id,'stock',original.items[id].stock);Core.edit(draft,id,'stockUnit',original.items[id].stockUnit);
    assert.equal(draft.items[id].stock,'12');assert.equal(draft.items[id].stockUnit,from);
   });

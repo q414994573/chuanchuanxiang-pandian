@@ -65,9 +65,9 @@ for(const p of source.products)for(const path of paths)for(const role of path.pr
    assert.equal(h.run('JSON.stringify([draft.items,draft.seen,draft.deferred,draft.contentVersion,order?.quantities,order?.stockEdits,orderDirty])'),untouched,'opening/closing must not count or edit');
    h.open();h.type('8');assert.equal(h.valueNow(),'8','first digit replaces twelve');
    h.open();h.type('1');assert.equal(h.valueNow(),'81','same cell must not rearm');
-   h.run('closePad();doUndo()');
-   assert.equal(h.valueNow(),'12','undo retains original baseline across same-cell tap');
-   h.type('3');assert.equal(h.valueNow(),'123','undo keeps existing append behavior');
+   h.run('closePad()');assert.equal(h.valueNow(),'81','closing keeps the final input');
+   h.open();assert.doesNotMatch(h.run(path.count?'countPad()':'orderPad()'),/data-act="undo"/);
+   h.type('3');assert.equal(h.valueNow(),'3','manual correction replaces the latest value');
    h.run('closePad()');h.open();h.type('1');h.type('8');
    assert.equal(h.valueNow(),'18','new session replaces once, then appends');
    assert.equal(h.stable(),stable,'numbers must not modify names or units');
@@ -86,7 +86,7 @@ for(const path of paths)for(const which of path.stock?['stock','qty']:['qty']){
   if(path.saved)assert.equal(h.valueNow(),'12','incomplete decimal preserves saved number');
   if(!path.count)assert.equal(h.run('closePad()'),false);
   h.open();h.type('5');assert.equal(h.valueNow(),'0.5');
-  h.run('closePad();doUndo()');assert.equal(h.valueNow(),'12');
+  h.run('closePad()');assert.equal(h.valueNow(),'0.5');
  });
  test(label+'delete retains single-character behavior and consumes selection',()=>{
   const h=setup(p,which,path);h.open();h.type('del');assert.equal(h.valueNow(),'1');h.type('8');assert.equal(h.valueNow(),'18');
@@ -115,8 +115,10 @@ for(const path of paths.filter(p=>!p.count)){
   const h=setup(quantityProduct,'qty',path);h.open();h.run('stepQty(1)');assert.equal(h.valueNow(),'13');h.type('4');assert.equal(h.valueNow(),'134');
   h.run('closePad()');h.open();h.run('stepQty(-1)');assert.equal(h.valueNow(),'133');h.type('5');assert.equal(h.valueNow(),'1335');
  });
- test(path.name+': cancel/undo restores original quantity',()=>{
-  const h=setup(quantityProduct,'qty',path);h.open();h.run('cancelLine(testId)');assert.equal(h.valueNow(),'');h.run('doUndo()');assert.equal(h.valueNow(),'12');h.type('3');assert.equal(h.valueNow(),'123');
+ test(path.name+': cancellation leaves a blank editable quantity without a temporary restore action',()=>{
+  const h=setup(quantityProduct,'qty',path);h.open();h.run('cancelLine(testId)');assert.equal(h.valueNow(),'');
+  assert.doesNotMatch(h.run('orderPad()'),/data-act="undo"/);
+  h.type('3');assert.equal(h.valueNow(),'3');
  });
 }
 for(const which of ['stock','qty']){
@@ -158,7 +160,7 @@ test('native text mode consumes keypad selection and retains existing text entry
 });
 test('restored incomplete edit continues the fraction without a new selection',()=>{
  const h=setup(stockProduct,'qty',paths.find(p=>p.name==='saved-order'));
- h.run("editId=testId;editField='qty';editSnap='12';editRaw='2.';keypad=true");h.type('5');assert.equal(h.valueNow(),'2.5');
+ h.run("editId=testId;editField='qty';editRaw='2.';keypad=true");h.type('5');assert.equal(h.valueNow(),'2.5');
 });
 test('selected value is scoped to document identity and login session',()=>{
  const h=setup(stockProduct,'stock',paths[0]);h.open();h.run('sessionEpoch++');assert.equal(h.run("keySelected('count',testId,'stock')"),false);
@@ -174,12 +176,12 @@ for(const path of paths.filter(p=>p.stock)){
  });
 }
 for(const role of ['owner','editor']){
- test('saved stock undo stays in counting view and remains editable ('+role+')',()=>{
+ test('saved stock stays in counting view and remains editable after closing ('+role+')',()=>{
   const h=setup(stockProduct,'stock',paths.find(p=>p.name==='saved-count'),role);
-  h.open();h.type('8');h.run('closePad();doUndo()');
-  assert.equal(h.run('screen'),'count');assert.equal(h.valueNow(),'12');
+  h.open();h.type('8');h.run('closePad()');
+  assert.equal(h.run('screen'),'count');assert.equal(h.valueNow(),'8');
   assert.equal(h.run("keySelected('order',testId,'stock')"),false);
-  h.type('3');assert.equal(h.valueNow(),'123');
+  h.open();h.type('3');assert.equal(h.valueNow(),'3');
  });
 }
 test('count numeric zero is selected and replaced rather than gaining a leading zero',()=>{
@@ -187,8 +189,8 @@ test('count numeric zero is selected and replaced rather than gaining a leading 
  h.open();assert.equal(h.run("keySelected('count',testId,'stock')"),true);
  h.type('8');assert.equal(h.valueNow(),'8');
 });
-test('return to the same selected count field without typing keeps the original undo baseline',()=>{
- const h=setup(stockProduct,'stock',paths[0]);h.open();h.open();h.type('8');h.open();h.type('1');h.run('closePad();doUndo()');assert.equal(h.valueNow(),'12');
+test('return to the same selected count field without typing keeps replacement armed only once',()=>{
+ const h=setup(stockProduct,'stock',paths[0]);h.open();h.open();h.type('8');h.open();h.type('1');h.run('closePad()');assert.equal(h.valueNow(),'81');
 });
 test('an unfinished restored count decimal appends without becoming selected',()=>{
  const h=setup(stockProduct,'stock',paths[0],'owner','2.');

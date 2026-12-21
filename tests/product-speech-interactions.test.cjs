@@ -180,20 +180,20 @@ function oldUnitEditor(role='owner'){
  const h=harness(true);h.run("member={role:"+q(role)+"};peerEnabled=true;peerApi={};screen='count';flushCloud=()=>{};draft.items['kr:31'].stock='12';draft.items['kr:31'].stockStatus='counted';draft.items['kr:31'].stockUnit='박스';peerBase={localId:draft.id,stage:'draft',revision:1,draft:C.clone(draft)};peerLatest=peerBase;pos=draft.catalog.findIndex(p=>p.id==='kr:31');openCount(pos,'stock')");return h;
 }
 for(const role of ['owner','editor']){
- test('remote stock unit changes cannot turn an untouched edit into undoable local work: '+role,()=>{
+ test('remote stock unit changes cannot turn an untouched edit into local work: '+role,()=>{
   const h=oldUnitEditor(role);h.run("globalThis.remote=C.clone(peerBase);remote.revision=2;remote.draft.items['kr:31'].stockUnit='개';peerReceive(remote)");
   if(h.run('cloudConflict'))assert.equal(h.run("draft.items['kr:31'].stockUnit"),'박스');
-  else {h.run('closePad()');assert.equal(h.run('undo'),null);assert.equal(h.run("draft.items['kr:31'].stockUnit"),'개');}
+  else {h.run('closePad()');assert.equal(h.run('peerDirty()'),false);assert.equal(h.run("draft.items['kr:31'].stockUnit"),'개');}
  });
- test('receiving a different clean draft closes the old editor without creating cross-draft undo: '+role,()=>{
+ test('receiving a different clean draft closes the old editor and cannot carry over edits: '+role,()=>{
   const h=oldUnitEditor(role);h.run("globalThis.remote={localId:'count-new-other',stage:'draft',revision:2,draft:Core().create(source,'2026-10-26','count-new-other')};peerReceive(remote);closePad()");
-  assert.equal(h.run('draft.id'),'count-new-other');assert.equal(h.run('undo'),null);assert.equal(h.run('entered'),null);assert.equal(h.run('editId'),null);assert.equal(h.run('keySelection'),null);
+  assert.equal(h.run('draft.id'),'count-new-other');assert.equal(h.run('keypad'),false);assert.equal(h.run('entered'),null);assert.equal(h.run('editId'),null);assert.equal(h.run('keySelection'),null);
   assert.equal(h.run("draft.items['kr:31'].stock"),'');assert.equal(h.run("draft.items['kr:31'].stockUnit"),'개');
  });
 }
 
 for(const [id,from,to] of [['kr:31','박스','개'],['cn:21','箱','包']])for(const role of ['owner','editor'])for(const where of ['count','order-search']){
- test('corrected stock value and unit persist and undo together: '+id+'/'+role+'/'+where,()=>{
+ test('corrected stock value and unit persist together after reopening: '+id+'/'+role+'/'+where,()=>{
   const h=harness(true);h.ctx.confirm=()=>true;
   h.run("member={role:"+q(role)+"};peerEnabled=true;peerApi={};screen="+q(where==='count'?'count':'order')+";flushCloud=()=>{};globalThis.testId="+q(id)+";globalThis.testIndex=draft.catalog.findIndex(p=>p.id===testId);draft.items[testId].stock='12';draft.items[testId].stockStatus='counted';draft.items[testId].stockUnit="+q(from)+";draft.items[testId].quantity='3';draft.items[testId].decision='order';peerBase={localId:draft.id,stage:'draft',revision:1,draft:C.clone(draft)};peerLatest=peerBase;");
   const open=()=>h.run(where==='count'?"openCount(testIndex,'stock')":"openOrderKey(testId,'stock')");
@@ -201,8 +201,8 @@ for(const [id,from,to] of [['kr:31','박스','개'],['cn:21','箱','包']])for(c
   open();h.run('closePad()');assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),from);
   open();type('1');type('2');assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),to);
   const stored=JSON.parse(h.saved.get(h.run('KEY'))).draft.items[id];assert.equal(stored.stock,'12');assert.equal(stored.stockUnit,to);assert.equal(stored.quantity,'3');
-  h.run('closePad();doUndo()');assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),from);
-  const restored=JSON.parse(h.saved.get(h.run('KEY'))).draft.items[id];assert.equal(restored.stock,'12');assert.equal(restored.stockUnit,from);assert.equal(restored.quantity,'3');
+  h.run('closePad()');open();assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),to);
+  const reopened=JSON.parse(h.saved.get(h.run('KEY'))).draft.items[id];assert.deepEqual(reopened,stored);
  });
  test('same-number native input repairs only an explicitly entered stock unit: '+id+'/'+role+'/'+where,()=>{
   const h=harness(true);h.run("member={role:"+q(role)+"};peerEnabled=true;peerApi={};screen="+q(where==='count'?'count':'order')+";flushCloud=()=>{};globalThis.testId="+q(id)+";globalThis.testIndex=draft.catalog.findIndex(p=>p.id===testId);draft.items[testId].stock='12';draft.items[testId].stockStatus='counted';draft.items[testId].stockUnit="+q(from)+";peerBase={localId:draft.id,stage:'draft',revision:1,draft:C.clone(draft)};peerLatest=peerBase;");
@@ -211,7 +211,7 @@ for(const [id,from,to] of [['kr:31','박스','개'],['cn:21','箱','包']])for(c
   h.document.querySelector=s=>s==='input.plain'?input:null;
   h.run('readPlain()');assert.equal(h.run('draft.items[testId].stockUnit'),from,'merely leaving native input cannot reinterpret the old value');
   h.handlers.input({target:input});assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),to,'an explicit same-number entry has the same repair semantics in both views');
-  h.run('closePad();doUndo()');assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),from,'native-input undo restores the old value and its recorded unit together');
+  h.run('closePad()');assert.equal(h.run('draft.items[testId].stock'),'12');assert.equal(h.run('draft.items[testId].stockUnit'),to,'closing keeps the explicitly entered stock unit');
  });
 }
 test('blank-stock correction preserves the acknowledged cloud base and merges unrelated quantity updates',()=>{
@@ -224,7 +224,7 @@ test('blank-stock correction preserves the acknowledged cloud base and merges un
 });
 
 for(const role of ['owner','editor'])for(const surface of ['draft-order','draft-search'])for(const exit of ['close','switch-product']){
- test('draft decimal zero normalizes on editor exit without losing undo: '+role+'/'+surface+'/'+exit,()=>{
+ test('draft decimal zero normalizes on editor exit and permits direct re-entry: '+role+'/'+surface+'/'+exit,()=>{
   const h=harness(true);
   h.run("member={role:"+q(role)+"};peerEnabled=true;peerApi={};screen='order';query="+q(surface==='draft-search'?'鸡精，辣椒':'')+";flushCloud=()=>{};draft.items['cn:9'].quantity='12';draft.items['cn:9'].decision='order';draft.items['cn:5'].quantity='3';draft.items['cn:5'].decision='order';peerBase={localId:draft.id,stage:'draft',revision:1,draft:C.clone(draft)};peerLatest=peerBase;openOrderKey('cn:9','qty')");
   const untouched=h.run("JSON.stringify([draft.items['cn:9'].stock,draft.items['cn:9'].stockUnit,draft.items['cn:9'].unit])");
@@ -234,9 +234,9 @@ for(const role of ['owner','editor'])for(const surface of ['draft-order','draft-
   assert.equal(h.run("draft.items['cn:9'].quantity"),'','a completed zero cannot remain an ordered quantity after leaving its editor');
   assert.equal(h.run("draft.items['cn:9'].decision"),'pending');
   assert.equal(JSON.parse(h.saved.get(h.run('KEY'))).draft.items['cn:9'].quantity,'');
-  assert.equal(h.run('undo.value'),'12');assert.equal(h.run('undo.expected'),'');
+  assert.equal(h.run("draft.items['cn:5'].quantity"),'3');
   assert.equal(h.run("JSON.stringify([draft.items['cn:9'].stock,draft.items['cn:9'].stockUnit,draft.items['cn:9'].unit])"),untouched);
-  h.run('doUndo()');assert.equal(h.run("draft.items['cn:9'].quantity"),'12');assert.equal(h.run("draft.items['cn:9'].decision"),'order');
+  h.run("openOrderKey('cn:9','qty');typeOrderKey('1');typeOrderKey('2');closePad()");assert.equal(h.run("draft.items['cn:9'].quantity"),'12');assert.equal(h.run("draft.items['cn:9'].decision"),'order');
  });
 }
 for(const surface of ['draft-order','draft-search']){
@@ -245,6 +245,6 @@ for(const surface of ['draft-order','draft-search']){
   h.run("member={role:'editor'};peerEnabled=true;peerApi={};screen='order';query="+q(surface==='draft-search'?'鸡精':'')+";flushCloud=()=>{};draft.items['cn:9'].quantity='12';draft.items['cn:9'].decision='order';peerBase={localId:draft.id,stage:'draft',revision:1,draft:C.clone(draft)};peerLatest=peerBase;openOrderKey('cn:9','qty');typeOrderKey('.');typeOrderKey('0');typeOrderKey('1');closePad()");
   assert.equal(h.run("draft.items['cn:9'].quantity"),'0.01');assert.equal(h.run("draft.items['cn:9'].decision"),'order');
   assert.equal(JSON.parse(h.saved.get(h.run('KEY'))).draft.items['cn:9'].quantity,'0.01');
-  h.run('doUndo()');assert.equal(h.run("draft.items['cn:9'].quantity"),'12');
+  h.run("openOrderKey('cn:9','qty');typeOrderKey('1');typeOrderKey('2');closePad()");assert.equal(h.run("draft.items['cn:9'].quantity"),'12');
  });
 }
