@@ -29,7 +29,8 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
    return pictures;
   };
   user={uid:'fixture-'+reader};member.active=true;member.name=names[reader];
-  const now=Date.now(),day=koreaDay(now),key=expired?'count-expired-fixture':orderOnly?'count-reading-fixture':order.id;
+  const now=Date.now(),day=koreaDay(now),key=expired?'count-expired-fixture':
+   orderOnly==='banner'?'count-banner-fixture':orderOnly?'count-reading-fixture':order.id;
   draft.date=order.date=day;draft.id=order.id=key;
   shopEpoch=sessionEpoch;clockAnchor={ms:now,source:'server',wall:now,tick:clockTick(),slack:0,epoch:sessionEpoch};
   syncShopClock=async()=>day;
@@ -52,7 +53,7 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
     snapshot:JSON.stringify(draft)});
   }
   const latest=versions[0];
-  peerLatest=peerBase={...peerBase,orderId:key,localId:key,revision:version+10,date:day,mutationId:latest.mutationId,
+  peerLatest=peerBase={...peerBase,orderId:key,localId:key,revision:version+(orderOnly?5:10),date:day,mutationId:latest.mutationId,
    updatedAt:latest.updatedAt,body:latest.snapshot,draft:C.clone(draft)};
   // A local-only server fixture. Never borrow the current viewer or order
   // from mutable globals when a previous request completes.
@@ -98,6 +99,27 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
     updatedByName:next.updatedByName,updatedAt:next.updatedAt,body:next.snapshot,draft:nextDraft});
   };
   acceptOrder(C.clone(latest),true);history=versions;render();window.scrollTo(0,0);
+ },
+ restrictedStorage(){
+  const saved=Object.getOwnPropertyDescriptor(window,'localStorage');
+  orderThread.reset();
+  try{
+   Object.defineProperty(window,'localStorage',{configurable:true,get(){throw new DOMException('Disabled','SecurityError');}});
+   render();
+  }finally{
+   if(saved)Object.defineProperty(window,'localStorage',saved);else delete window.localStorage;
+  }
+ },
+ slipClock(){
+  // The phone was fast while copying and sharing this order. Its clock is
+  // accurate again for the next order. Keep the real shared-head numbers.
+  const keys=Object.keys(localStorage).filter(k=>k.startsWith(KEY+Entry.dispatch.keyPrefix));
+  return keys.map(k=>{
+   const slip=JSON.parse(localStorage.getItem(k));
+   slip.at=Date.now()+3600000;
+   localStorage.setItem(k,JSON.stringify(slip));
+   return [slip.id,slip.headRevision,slip.route];
+  }).sort();
  },
  state(){return {draftValues:`);
 assert.ok(prelude.includes('storeOrder(reader,version=4,expired=false,orderOnly=false,pictures)'));
@@ -173,29 +195,73 @@ async function exercise(browser,profile,standalone){
   ok('failed avatar request does not interrupt messages or write receipts');
   ok('expired unread indicators disappear without deleting the message history');
   await page.reload();
-  if(standalone){
+  const sender=id==='dawei'?'yu':'dawei',third=Object.keys(names).find(who=>who!==sender&&who!==id);
+  const banner=()=>page.locator('.changes-banner .thread-bar').innerText();
+  {
+   // Keep the initial save unread while a second screen of the same account
+   // reads the newest changes first. The current order stays at v4.
+   await setup(4,false,'banner');
+   await page.evaluate(()=>__ccx.restrictedStorage());await settle(page);
+   await unread(4);assert.match(await banner(),/当前第 4 版.*3 次修改.*4 样有变化/s);
+   ok('restricted local storage does not prevent the order and group from opening');
+   const readOtherScreen=v=>page.evaluate(([who,n])=>__ccx.markAs(who,'fixture-v'+n),[id,v]);
+   await readOtherScreen(4);await unread(3);
+   assert.match(await banner(),/当前第 4 版.*还有 2 次修改未读/s);
+   await readOtherScreen(2);await unread(2);
+   assert.match(await banner(),new RegExp('第 3 版.*'+names[third]+'.*1 样变动未读','s'));
+   assert.doesNotMatch(await banner(),/第 4 版/);
+   await readOtherScreen(3);await unread(1);
+   assert.match(await banner(),new RegExp('第 1 版.*'+names[sender]+'确认整单.*未读','s'));
+   await controls(page,'.changes-banner '+open,1);
+   await readOtherScreen(1);await unread(0);
+   assert.match(await banner(),/当前第 4 版.*已定稿/s);
+   assert.equal((await state()).order.revision,4);
+   assert.deepEqual(await page.evaluate(()=>__ccx.writes),[]);
+   ok('out-of-order receipts identify the remaining revision, sender and initial save independently');
+  }
+  {
    // A person can stay in the order without opening the group at all.
    await setup(1,false,true);await unread(1);
    await page.waitForFunction(()=>__ccx.writes.includes('fixture-v1'));
    await unread(0);
    await setup(4,false,true);await unread(3);
-   const showChange=async product=>{
-    await page.locator('#rows .order[data-id="'+product+'"] .thread-delta').evaluate(el=>{
+   const showChange=async (product,coverName=false)=>{
+    const delta=page.locator('#rows .order[data-id="'+product+'"] .thread-delta');
+    await delta.evaluate((el,cover)=>{
      const top=document.querySelector('.bar').getBoundingClientRect().bottom;
      const bottom=document.querySelector('.dock').getBoundingClientRect().top;
-     const r=el.getBoundingClientRect();
-     window.scrollBy(0,r.top+r.height/2-(top+bottom)/2);
-    });
+     const r=el.getBoundingClientRect(),name=el.closest('.order').firstElementChild.querySelector('b').getBoundingClientRect();
+     window.scrollBy(0,cover?r.top-top-5:(name.top+r.bottom-top-bottom)/2);
+    },coverName);
     await settle(page);
+    assert.deepEqual(await delta.evaluate(el=>{
+     const name=el.closest('.order').firstElementChild.querySelector('b');
+     const exposed=node=>{
+      const r=node.getBoundingClientRect();
+      return [r.top+2,r.bottom-2].every(y=>node.contains(document.elementFromPoint(r.left+r.width/2,y)));
+     };
+     return [exposed(name),exposed(el)];
+    }),[!coverName,true],product+' visibility relative to the sticky header');
    };
    await showChange('kr:49');
    await page.waitForTimeout(1750); // Longer than one complete read interval.
    assert.deepEqual(await page.evaluate(()=>__ccx.writes),[],'one visible item is only part of v4');
-   await tab('cn');await showChange('cn:71');
+   await page.evaluate(who=>__ccx.markAs(who,'fixture-v2'),id);
+   await tab('cn');await settle(page);await showChange('cn:71',true);
+   await page.waitForTimeout(1750);
+   assert.deepEqual(await page.evaluate(()=>__ccx.writes),[],'an exposed change without its product name must not finish v4');
+   await showChange('cn:71');
    await page.waitForFunction(()=>__ccx.writes.includes('fixture-v4'));
    assert.equal(await page.evaluate(()=>__ccx.writes.includes('fixture-v3')),false,'the missed cancellation stays unread');
    assert.equal(await thread.count(),0);
    ok('reading the order itself counts the initial save and both parts of an amendment, preserving a missed change');
+   ok('a sticky header hiding the product name prevents a read until name and change are visible together');
+   await tab('kr');await settle(page);
+   await page.evaluate(()=>window.scrollTo(0,0));await settle(page);
+   await tap('[data-act=copy]');await tap('[data-act=share]');
+   assert.deepEqual(await page.evaluate(()=>__ccx.slipClock()),[
+    ['count-reading-fixture',9,'copy'],['count-reading-fixture',9,'share']
+   ]);
   }
   await setup();
   await unread(3);
@@ -242,7 +308,6 @@ async function exercise(browser,profile,standalone){
     fills:img.offsetWidth===frame.offsetWidth&&img.offsetHeight===frame.offsetHeight&&getComputedStyle(img).visibility==='visible',
     right:frame.getBoundingClientRect().left>m.querySelector('.thread-body').getBoundingClientRect().left};
   })));
-  const sender=id==='dawei'?'yu':'dawei',third=Object.keys(names).find(who=>who!==sender&&who!==id);
   assert.deepEqual(portraits,[id,sender,third,sender].map(who=>({
    name:names[who],src:avatars[who],box:[38,38,'6px','6px'],fills:true,right:who===id
   })));
@@ -303,8 +368,10 @@ async function exercise(browser,profile,standalone){
   assert.equal(await page.locator('textarea[readonly]').inputValue(),expected);
   await tap('[data-act=export-copy]');await tap('[data-act=export-share]');
   assert.deepEqual(await page.evaluate(()=>[__ccx.copied,__ccx.shared]),[[expected],[expected]]);
+  assert.match(await page.locator('[data-dispatch-detail="kr"] summary').innerText(),/本机复制、分享记录/);
   assert.deepEqual((await state()).order,before);
   ok('preview, clipboard and share retain the entire category');
+  ok('an earlier order with future timestamps cannot prevent recording either route for the new order');
   await page.reload();await setup();await unread(0);
   if(standalone){
    await size(page,width,640);
@@ -406,6 +473,14 @@ async function exercise(browser,profile,standalone){
   ok('foreground recheck locks and re-enables export without duplicate reads');
   await size(page,width,height);
   await page.evaluate(()=>__ccx.enableAmend('editor'));
+  const reminder='如已发给供货商，请记得通知对方本次变更。';
+  await tap('.tabs [data-tab=count]');await tap('[data-act=reopen]');
+  const explanation=page.locator('dialog.ccx-sheet[open] .sheet-explain');
+  assert.equal((await explanation.innerText()).split(reminder).length,2);
+  await tap('[data-sheet=cancel]');await explanation.waitFor({state:'hidden'});
+  await tap('.tabs [data-tab=order]');await settle(page);
+  assert.equal((await state()).order.revision,3);
+  ok('reopening warns about supplier follow-up, and cancellation preserves the finalized order');
   const product=page.locator('[data-act=amend-open]').first(),key=await product.getAttribute('data-id');
   await product.tap();
   const press=k=>tap('.pad [data-key="'+k+'"]');
@@ -431,6 +506,10 @@ async function exercise(browser,profile,standalone){
    assert.equal(await page.locator('[data-act=copy]').isDisabled(),true);
   }finally{await ctx.setOffline(false);}
   await page.waitForFunction(()=>navigator.onLine&&document.querySelector('[data-act=amend-save]')?.disabled===false);
+  const review=page.locator('.amend-review');
+  assert.equal((await review.innerText()).split(reminder).length,2);
+  assert.equal(await review.locator('button').count(),2,'one pending change needs no extra confirmation control');
+  ok('amendment review warns about supplier follow-up without an extra action');
   await page.locator('[data-act=amend-open][data-id="'+key+'"]').tap();
   assert.equal(await input.inputValue(),'1.05');
   assert.equal((await state()).order.quantities[key],1000);

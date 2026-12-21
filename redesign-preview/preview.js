@@ -1527,6 +1527,7 @@ function setAmendment(id,raw,unit){
  a.error='';rememberAmendment(a);refreshAmendmentControls();
 }
 function amountLabel(amount,unit){return amount===null?'待填写':amount===0?'本次不订':String(amount/1000)+unit;}
+const supplierChangeReminder='如已发给供货商，请记得通知对方本次变更。';
 function amendmentSummary(){
  const a=currentAmendment(),entries=amendmentEntries();
  if(a?.unread)return '<section class="amend-review"><strong role="status">'+E(a.error)+'</strong><div class="pair"><button data-act="amend-read">重新读取本机修改</button><button class="ghost" data-act="amend-drop-unread">放弃无法读取的本机修改</button></div></section>';
@@ -1553,6 +1554,7 @@ function amendmentSummary(){
  const notice=!canAmend()?(amendmentBlock()||'这份订单已不是当前定稿')+'。本机修改已保留，未确认保存':a.saving?'正在保存…':checkReceipt?'云端记录已更新，请先核对上一次保存结果':conflicts.length?'请核对同一商品的两份修改':exportOffline()?'当前离线，修改尚未保存':a.error||(invalid?'请填写有效数量并选择订货单位':'');
  return '<section class="amend-review"><strong role="status">'+E(scope)+(notice?'<br>'+E(notice):'')+'</strong>'+(attention.size?'<p class="qty-risk">保存前请核对 '+attention.size+' 样数量或单位</p>':'')+lines+
   (count>2?'<button class="ghost" data-act="amend-expand">'+(a.expanded?'收起':'查看全部 '+count+' 项')+'</button>':'')+
+  '<div class="amend-line">'+supplierChangeReminder+'</div>'+
   '<div class="pair"><button class="primary" data-act="amend-save" '+(disabled?'disabled':'')+'>'+(a.saving?'正在保存…':checkReceipt?'核对上次保存结果':(a.error?'重试保存':'保存全部')+' '+count+' 项')+'</button><button class="ghost" data-act="amend-discard" '+(a.saving?'disabled':'')+'>放弃全部 '+count+' 项</button></div></section>';
 }
 // A finalized zero is a decision. An unfinished local edit or absent record is not.
@@ -3357,7 +3359,8 @@ function supplierFallbackCheck(){
 const dispatchMemory=Entry.dispatch.create(()=>localStorage);
 function dispatchContext(){
  if(sample||!user?.uid||!member||order?.orderStage!=='finalized'||historicalShopOrder()||supplierOrderSuperseded())return;
- return {namespace:KEY,uid:user.uid,id:order.id,date:order.date,revision:order.revision,epoch:sessionEpoch,scope:scopeOf()};
+ return {namespace:KEY,uid:user.uid,id:order.id,date:order.date,revision:order.revision,epoch:sessionEpoch,scope:scopeOf(),
+  headRevision:peerLatest?.orderId===order.id&&peerLatest.stage==='finalized'&&order.mutationId&&peerLatest.mutationId===order.mutationId?peerLatest.revision:undefined};
 }
 function dispatchReviews(ctx){
  if(!ctx||!completeSupplierDetail(orderBase))return [];
@@ -3399,7 +3402,7 @@ async function deliverSupplier(cat,sharing,preview){
  // A pending platform sheet can outlive the order version, tab or login.
  const ctx=dispatchContext(),rows=supplierRows(cat),text=blockText(cat,rows),recheck=supplierFallbackCheck();
  if(preview!==undefined&&preview!==text)throw Error('订货文字已经变化，请重新预览');
- if(ctx)ctx.started=Date.now();
+ if(ctx)dispatchMemory.begin(ctx,cat);
  if(sharing&&exportOffline())toast('当前离线，使用本机已确认定稿版本');
  const channel=sharing?await shareOrCopy(text,recheck):await copyOnly(text,recheck);
  if(!ctx||sessionEpoch!==ctx.epoch||user?.uid!==ctx.uid||!member||sample||
@@ -3409,7 +3412,8 @@ async function deliverSupplier(cat,sharing,preview){
  refreshDispatchMemory();
  if(screen!=='order')return;
  const label=channel==='share'?'已交给系统分享':sharing?'分享未完成，已改为复制':'已复制';
- if(!saved)toast(label+'，本机记录仅在此页保留');
+ if(saved==='superseded')toast(label+'，保留较新的交接记录');
+ else if(!saved)toast(label+'，本机记录仅在此页保留');
  else if(supplierOrderSuperseded()||!order)toast(label+'第 '+ctx.revision+' 版，正在核对新版');
  else if(order.revision!==ctx.revision&&dispatchReviews(dispatchContext()).some(r=>r.cat===cat&&r.stale.some(x=>x.route===channel)))toast(label+'第 '+ctx.revision+' 版，订单有更新，请核对');
  else if(sharing)toast(exportOffline()?'当前离线，'+label:label);
@@ -3600,7 +3604,8 @@ async function changeOrderStage(stage){
  if(peerEnabled&&peerLatest?.orderId===order?.id){
   if(stage!=='pending')throw Error('请在当前盘货页面定稿');
   const base=peerLatest,client=peerApi,epoch=sessionEpoch;
-  if(!await ask('重新盘货','重新盘货',peerApi?.amend?'重新盘货后，所有成员都可继续盘货。盘完再次确认整单，就能复制或分享。继续吗？':'解除定稿后，所有成员都可继续修改；再次定稿后才能复制分享。继续吗？'))return;
+  const explanation=peerApi?.amend?'重新盘货后，所有成员都可继续盘货。盘完再次确认整单，就能复制或分享。':'解除定稿后，所有成员都可继续修改。再次定稿后才能复制分享。';
+  if(!await ask('重新盘货','重新盘货',explanation+supplierChangeReminder+'继续吗？'))return;
   if(epoch!==sessionEpoch||client!==peerApi)return;
   if(amendmentBlock()){render();throw Error(amendmentBlock());}
   if(order?.id!==base.orderId||historicalShopOrder()||amendLocked()||supplierOrderSuperseded()||

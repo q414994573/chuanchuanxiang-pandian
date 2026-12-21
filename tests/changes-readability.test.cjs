@@ -174,3 +174,31 @@ test('unread reversal remains available to review and never enters a supplier ex
  assert.equal(h.run("rowsOf('kr').gray.some(p=>p.id==='kr:26')"),true);
  assert.doesNotMatch(h.run("blockText('kr')"),new RegExp(h.run("product('kr:26').name")));
 });
+for(const role of ['owner','editor']){
+ test(role+' sees a supplier reminder before saving changes or reopening, without a second prompt or handoff',async()=>{
+  const {h,copies}=fixture(role);
+  const reminder='如已发给供货商，请记得通知对方本次变更。';
+  const text=h.run("blockText('cn')");
+  assert.equal(h.run("amendmentSummary()"),'');
+  h.run("setAmendment('cn:9','4',order.units['cn:9'])");
+  const html=h.run("amendmentSummary()");
+  assert.equal(html.split(reminder).length,2);
+  assert(html.indexOf(reminder)<html.indexOf('data-act="amend-save"'));
+  h.run("setAmendment('cn:9','3',order.units['cn:9'])");
+  assert.equal(h.run('amendmentSummary()'),'');
+  const dialogs=[];
+  h.ctx.capture=spec=>{dialogs.push(spec);return false;};
+  h.run('sheetRequest=capture');
+  for(const edit of ['','delete peerApi.amend']){
+   if(edit)h.run(edit);
+   await h.run("changeOrderStage('pending')");
+   assert.equal(dialogs.at(-1).body.split(reminder).length,2);
+   assert.equal(dialogs.at(-1).action,'重新盘货');
+   assert.equal(h.run('order.orderStage'),'finalized');
+  }
+  assert.equal(dialogs.length,2);
+  assert.equal(h.run("blockText('cn')"),text);
+  assert(!text.includes(reminder));
+  assert.deepEqual(copies,[]);
+ });
+}

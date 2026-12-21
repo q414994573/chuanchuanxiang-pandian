@@ -45,6 +45,9 @@ const worker=fs.readFileSync(file,'utf8')
  .replace(/^const introManifest=.*$/m,'const introManifest='+JSON.stringify(videos)+';');
 const install=hash(fs.readFileSync('ordering/install.js')).slice(0,16);
 html=html.replace(/src="[.]\/install[.]js[?]v=[^"]+"/,'src="./install.js?v='+install+'"');
+const push=hash(fs.readFileSync('ordering/phone-push.js')).slice(0,16);
+html=html.replace(/src="[.]\/phone-push[.]js[?]v=[^"]+"/,'src="./phone-push.js?v='+push+'"');
+if(!html.includes('src="./phone-push.js?v='+push+'"'))throw Error('Missing phone registration reference');
 const meta=/<meta name="ccx-version" content="[0-9a-f]{16}">/;
 if(!html.includes('src="./install.js?v='+install+'"')||!meta.test(html))throw Error('Missing client build references');
 html=html.replace(meta,'<meta name="ccx-version" content="0000000000000000">');
@@ -61,5 +64,5 @@ const manifest=JSON.stringify({version,build,digests});
 fs.writeFileSync(file,worker.replace(workerSlot,'const shellManifest='+manifest+';'));
 // Network-only. Keep release lookup out of both versioned shell caches and
 // the standby's mirror. Its payload is never used to choose a script URL.
-const summary='订货群换上三位店员各自的方形头像。图片暂时加载不出来时，仍可按名字查看消息。';
+const summary='订货群显示未读修改的实际版本，商品名和变动同时看全才计已读。改单时提醒联系供货商，并改进了通知和清单记录。';
 fs.writeFileSync('ordering/release.json',JSON.stringify({build,version,entry:digests['index.html'],summary})+'\n');

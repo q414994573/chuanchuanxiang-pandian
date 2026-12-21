@@ -10,6 +10,15 @@ const keyPrefix=':supplier-slip-v1:';
 const keyFor=(ctx,cat,route)=>ctx.namespace+keyPrefix+JSON.stringify([ctx.uid,cat,route]);
 const same=(record,ctx)=>record?.id===ctx.id&&record.date===ctx.date&&record.uid===ctx.uid;
 const positive=n=>Number.isSafeInteger(n)&&n>0;
+// The shared head advances across orders. Order revisions start over at 1.
+// Older slips lack the head, so compare business days, never device clocks.
+function compare(a,b){
+ if(same(a,b))return a.revision-b.revision;
+ if(positive(a.headRevision)&&positive(b.headRevision))return a.headRevision-b.headRevision;
+ if(a.date!==b.date)return a.date>b.date?1:-1;
+ return Number(positive(a.headRevision))-Number(positive(b.headRevision));
+}
+const token=r=>r&&JSON.stringify([r.id,r.date,r.revision,r.at]);
 const validRows=rows=>Array.isArray(rows)&&rows.length<=512&&rows.every(r=>
  r&&typeof r.id==='string'&&typeof r.name==='string'&&typeof r.qty==='string'&&typeof r.unit==='string'
 )&&new Set(rows.map(r=>r.id)).size===rows.length;
@@ -37,16 +46,26 @@ function create(storage){
    if(!raw)return fallback;
    const r=JSON.parse(raw);
    if(!positive(r.revision)||!positive(r.at)||!validRows(r.rows)||typeof r.id!=='string'||!/^\d{4}-\d\d-\d\d$/.test(r.date))return fallback;
-   if(fallback&&(same(fallback,r)?fallback.revision>=r.revision:fallback.at>=r.at))return fallback;
+   if(fallback&&compare(fallback,r)>=0)return fallback;
    return r;
   }catch{return fallback;}
+ }
+ function begin(ctx,cat){
+  // Only non-shared orders need a snapshot for ambiguous same-day handoffs.
+  // Sharing can fall back to copying. Do not write either route on this path.
+  if(positive(ctx.headRevision))return;
+  ctx.prior=Object.fromEntries(channels.map(route=>[route,token(read(keyFor(ctx,cat,route)))]));
  }
  function remember(ctx,cat,route,rows){
   if(!Object.hasOwn(labels,route)||!Object.hasOwn(Flow.NAMES,cat)||!ctx.uid||!ctx.id||!positive(ctx.revision)||!validRows(rows))return false;
   const key=keyFor(ctx,cat,route),prior=read(key);
   // An older tab or an older completion may see a newer baseline.
-  if(prior&&(same(prior,ctx)?prior.revision>ctx.revision:prior.at>ctx.started))return !prior.transient;
+  if(prior){
+   const distance=compare(prior,ctx);
+   if(distance>0||distance===0&&!same(prior,ctx)&&ctx.prior&&ctx.prior[route]!==token(prior))return 'superseded';
+  }
   const value={uid:ctx.uid,id:ctx.id,date:ctx.date,revision:ctx.revision,at:Date.now(),cat,route,rows};
+  if(positive(ctx.headRevision))value.headRevision=ctx.headRevision;
   try{
    storage().setItem(key,JSON.stringify(value));
    transient.delete(key);return true;
@@ -73,7 +92,7 @@ function create(storage){
   }
   return result;
  }
- return {remember,review};
+ return {begin,remember,review};
 }
 function names(records){return records.map(r=>labels[r.route]).join('、');}
 function summary(reviews,current,escape){

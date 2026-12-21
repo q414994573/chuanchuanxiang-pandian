@@ -8,13 +8,7 @@ import {messages} from './scanner.mjs';
 
 test('two people finalize the same fixture in turn; repeat scan and revisions without order changes are silent', async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-09T10:00:00Z')});
-  const sql=new DatabaseSync(':memory:');
-  sql.exec('PRAGMA foreign_keys=ON;'+readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
-  t.after(()=>sql.close());
-  const db={prepare(query){const stmt=sql.prepare(query);let args=[];return {
-    bind(...values){args=values;return this;},run(){return {meta:stmt.run(...args)};},
-    first(){return stmt.get(...args);},all(){return {results:stmt.all(...args)};}
-  };}};
+  const {db,sql}=scanFixture(t);
   const key=createECDH('prime256v1');key.generateKeys();
   const rsa=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
   const env={DB:db,FIRESTORE_READER:JSON.stringify({client_email:'fixture@example.invalid',private_key:rsa}),
@@ -118,12 +112,13 @@ test('short summaries compare notified versions by sorted id, including fraction
   const [first,amend,again]=messages('fixture',history);
   assert.match(first.body,/大伟定稿，韩国食品 2 样/);
   assert.match(amend.body,/改了 3 项：生菜 1箱→1.05箱、新增蒜 0.5包、取消紫甘蓝 1个/);
-  assert.ok(amend.amended);assert.match(again.body,/明细未变/);
+  assert.ok(amend.amended);assert.equal(again.body,'大伟重新定稿，请查看最新订单。');
   const follow=(q,extras)=>messages('fixture',[...history,row(5,'pending',q),row(6,'finalized',q,extras)]).at(-1).body;
-  assert.match(follow('1050,500,0'),/明细未变/);
+  assert.equal(follow('1050,500,0'),'大伟重新定稿，请查看最新订单。');
   assert.match(follow('1050,500,0',{units:{...base.units,'kr:4':'盒'}}),/0.5包→0.5盒/);
   assert.match(follow('1050,500,2000'),/新增.*2个/);
-  assert.match(follow(''),/点开查看/);
+  // Malformed item data cannot be safely summarized, even as a re-confirmation.
+  assert.deepEqual(messages('fixture',[...history,row(5,'pending',''),row(6,'finalized','')]),[first,amend,again]);
 });
 
 test('first notice counts positive product lines per category, in shop order',()=>{
@@ -305,12 +300,30 @@ function scanFixture(t){
   const sql=new DatabaseSync(':memory:');
   sql.exec('PRAGMA foreign_keys=ON;'+readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
   t.after(()=>sql.close());
-  const db={prepare(q){const s=sql.prepare(q);let values=[];return {
-    bind(...args){values=args;return this;},run(){return {meta:s.run(...values)};},
-    all(){return {results:s.all(...values)};},first(){return s.get(...values);}
-  };}};
+  let calls=0;
+  const db={
+    prepare(q){
+      const s=sql.prepare(q);let values=[];
+      return {
+        bind(...args){values=args;return this;},
+        execute(){return {meta:s.run(...values)};},
+        run(){calls++;return this.execute();},
+        all(){calls++;return {results:s.all(...values)};},
+        first(){calls++;return s.get(...values);}
+      };
+    },
+    batch(statements){
+      calls++;
+      sql.exec('BEGIN');
+      try{
+        const rows=statements.map(s=>s.execute());
+        sql.exec('COMMIT');
+        return rows;
+      }catch(error){sql.exec('ROLLBACK');throw error;}
+    }
+  };
   const retries=()=>sql.prepare("SELECT name FROM state WHERE name GLOB 'order-scan:*' ORDER BY name").all().map(r=>r.name);
-  return {db,sql,retries};
+  return {db,sql,retries,calls:()=>calls};
 }
 
 test('scheduled scan isolates bad dates, missing timestamps and failed reads; repaired orders survive the overlap exactly once',async t=>{
@@ -513,4 +526,128 @@ test('8-hour expiry uses each commit independently across immediate calls, scans
   await scan();
   assert.equal(read(7).done,2);
   assert.deepEqual(sent,[0,28769,28]);
+});
+
+async function backlogFixture(t,receivers){
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-21T04:58:30Z')});
+  const {db,sql,retries,calls}=scanFixture(t),vapid=createECDH('prime256v1'),phone=createECDH('prime256v1');
+  do{vapid.generateKeys();}while(vapid.getPrivateKey().length!==32);
+  phone.generateKeys();
+  const env={DB:db,FIRESTORE_READER:JSON.stringify({client_email:'fixture@example.invalid',
+    private_key:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'})}),
+    VAPID_PUBLIC:vapid.getPublicKey('base64url'),VAPID_PRIVATE:vapid.getPrivateKey('base64url'),VAPID_SUBJECT:'mailto:fixture@example.invalid'};
+  const sent=[],rows=[],id='count-budget',date='2026-12-21';
+  for(let i=0;i<=receivers;i++){
+    const uid=i===0?'dawei':i%2?'yu':'boss';
+    const endpoint=(uid==='boss'?'https://fcm.googleapis.com/fcm/send/':'https://web.push.apple.com/')+i;
+    const sub={endpoint,keys:{p256dh:phone.getPublicKey('base64url'),auth:randomBytes(16).toString('base64url')}};
+    sql.prepare('INSERT INTO devices VALUES(?,?,?,?)').run(endpoint,uid,JSON.stringify(sub),new Date().toISOString());
+  }
+  const {default:core}=await import('../count-core.js');
+  const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
+  const draft=core.create(catalog,date,'count-archive');
+  const state={status:201,broken:false};
+  const str=stringValue=>({stringValue});
+  t.mock.method(globalThis,'fetch',async input=>{
+    const u=new URL(input);
+    if(u.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture',expires_in:3600});
+    if(u.pathname.endsWith('/sharedCounts/current'))return Response.json({fields:{
+      localId:str(draft.id),orderId:str(draft.id),date:str(date),mutationId:str('budget-draft'),
+      stage:str('draft'),revision:{integerValue:'1'},body:str(JSON.stringify(draft))}});
+    if(u.pathname.endsWith(':runQuery'))return Response.json([id,...(state.broken?['count-missing']:[])].map(key=>({document:{name:'fixture/orders/'+key}})));
+    if(u.pathname.endsWith('/count-missing/revisions'))return new Response(null,{status:503});
+    if(u.pathname.endsWith('/'+id+'/revisions'))return Response.json({documents:rows});
+    if(u.pathname.includes('/members/'))return Response.json({fields:{active:{booleanValue:true},role:str('editor')}});
+    if(['web.push.apple.com','fcm.googleapis.com'].includes(u.hostname)){
+      sent.push(u.pathname.split('/').pop());return new Response(null,{status:state.status});
+    }
+    throw Error('Unexpected request');
+  });
+  function add(){
+    const n=String(rows.length+1);
+    rows.push({fields:{revision:{integerValue:n},mutationId:str('m'+n),orderStage:str('finalized'),date:str(date),
+      updatedBy:str('dawei'),updatedAt:{timestampValue:new Date().toISOString()},quantities:str(n+'000'),
+      units:{mapValue:{fields:{'kr:3':str('箱')}}}}});
+  }
+  async function notify(){
+    const before=calls();
+    const res=await worker.fetch(new Request('https://fixture.invalid/finalized',{method:'POST',
+      headers:{Origin:'https://q414994573.github.io',Authorization:'Bearer x.'+Buffer.from('{"sub":"dawei"}').toString('base64url')+'.x'},
+      body:JSON.stringify({orderId:id,mutationId:'m'+rows.length})}),env);
+    assert.equal(res.status,204);
+    assert.ok(calls()-before<=50,'immediate delivery exceeded D1 Free');
+  }
+  async function scan(){
+    const before=calls(),pending=[];
+    try{await worker.scheduled({scheduledTime:Date.now()},env,{waitUntil:p=>pending.push(p)});}
+    finally{await Promise.all(pending);}
+    const total=calls()-before;
+    t.diagnostic('D1 calls including archive and cleanup: '+total);
+    assert.ok(total<=50,'scheduled delivery exceeded D1 Free');
+  }
+  return {sql,sent,add,notify,scan,state,retries};
+}
+
+test('six edits, two offline providers: retry all twelve within D1 Free even during archive recovery and hourly cleanup',async t=>{
+  const {sql,sent,add,notify,scan,state,retries}=await backlogFixture(t,2);
+  state.status=503;
+  for(let i=0;i<6;i++){add();await notify();}
+  assert.equal(sent.length,12);
+  assert.equal(sql.prepare('SELECT count(*) n FROM order_receipts WHERE upstream=503').get().n,12);
+  state.status=201;state.broken=true;
+  // Force the largest archive path including its fallback write.
+  sql.exec(`INSERT INTO state VALUES('archive-error','fixture');
+    CREATE TRIGGER archive_busy BEFORE DELETE ON state WHEN OLD.name='archive-error'
+    BEGIN SELECT RAISE(ABORT,'archive busy'); END;
+    INSERT INTO phone_tests(id,uid,started,selection,key_check,receipt_hash) VALUES('expired','yu',0,'fixture','unknown','fixture');`);
+  t.mock.timers.tick(90000);
+  await scan();
+  assert.deepEqual(retries(),['order-scan:count-missing']);
+  assert.equal(sql.prepare('SELECT count(*) n FROM verified_counts').get().n,1);
+  assert.equal(sql.prepare('SELECT count(*) n FROM phone_tests').get().n,0);
+  assert.equal(sql.prepare('SELECT count(*) n FROM order_receipts WHERE upstream=201').get().n,12);
+  assert.equal(sql.prepare('SELECT count(*) n FROM deliveries WHERE done=1 AND json_extract(payload,\'$.attempts\')=2').get().n,12);
+  assert.deepEqual(sent.sort(),[...Array(12).fill('1'),...Array(12).fill('2')]);
+  sql.exec('DROP TRIGGER archive_busy');
+  await scan();assert.equal(sent.length,24);
+});
+
+test('scheduled overflow is durable, balanced by device and drained in order across minutes',async t=>{
+  const {sql,sent,add,scan}=await backlogFixture(t,5);
+  for(let i=0;i<6;i++)add();
+  for(let i=0;i<3;i++){
+    await scan();
+    assert.equal(sent.length,Math.min((i+1)*12,30));
+    for(let device=1;device<=5;device++){
+      const events=sql.prepare("SELECT event FROM deliveries WHERE endpoint LIKE ? AND done=1 ORDER BY rowid").all('%/'+device);
+      assert.ok(events.length>=Math.floor(sent.length/5));
+      assert.deepEqual(events.map(e=>e.event),Array.from({length:events.length},(_,j)=>'count-budget/m'+(j+1)));
+    }
+    t.mock.timers.tick(60000);
+  }
+  assert.equal(sql.prepare('SELECT count(*) n FROM deliveries WHERE done=1').get().n,30);
+  await scan();assert.equal(sent.length,30);
+});
+
+test('immediate delivery retains its 15 endpoint fan-out, then the scanner only sends the remainder',async t=>{
+  const {sent,add,notify,scan}=await backlogFixture(t,16);
+  add();await notify();assert.equal(sent.length,15);
+  await scan();assert.equal(sent.length,16);assert.equal(new Set(sent).size,16);assert.ok(!sent.includes('0'));
+});
+
+test('failed queue batch keeps the retry journal and shared cursor until the complete queue is durable',async t=>{
+  const {sql,sent,add,scan,retries}=await backlogFixture(t,2);
+  add();add();
+  const old=new Date(Date.now()-60000).toISOString();
+  sql.prepare("INSERT INTO state VALUES('cursor',?)").run(old);
+  sql.prepare("INSERT INTO state VALUES('order-scan:count-budget',?)")
+    .run(JSON.stringify({due:Date.now(),since:old,until:Date.now()+600000,attempt:1}));
+  sql.exec(`CREATE TRIGGER queue_busy BEFORE INSERT ON deliveries WHEN NEW.event='count-budget/m2'
+    BEGIN SELECT RAISE(ABORT,'queue busy'); END;`);
+  await assert.rejects(scan(),/queue busy/);
+  assert.deepEqual(retries(),['order-scan:count-budget']);
+  assert.equal(sql.prepare("SELECT value FROM state WHERE name='cursor'").get().value,old);
+  assert.equal(sql.prepare('SELECT count(*) n FROM deliveries').get().n,0);
+  sql.exec('DROP TRIGGER queue_busy');
+  await scan();assert.deepEqual(retries(),[]);assert.equal(sent.length,4);
 });

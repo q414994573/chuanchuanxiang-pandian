@@ -146,12 +146,17 @@
       button.disabled=!supported() || displayTestPending || remotePending || pending || !registration || !publicKey;
       button.textContent=confirmed?'关闭本机通知':enabled?'重新登记本机通知':'开启本机通知';
       hint.className='muted';hint.setAttribute('role','status');
-      hint.textContent='服务器登记：'+(note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:confirmed?'已确认；订阅公钥'+keyCheck+'。':'尚未确认。'));
+      hint.textContent='服务器登记：'+(note || (!supported()?unavailable:Notification.permission==='denied'?permissionHint:
+        enabled&&Notification.permission==='default'?(confirmed?permissionHint:'本机通知权限已重置，请点「重新登记本机通知」并允许通知。'):
+        confirmed?'已确认；订阅公钥'+keyCheck+'。':'尚未确认。'));
       button.onclick=async()=>{
         const account=current, version=generation;
         try {
           pending=true;
-          const permission=enabled || Notification.permission==='granted'?null:Notification.requestPermission();
+          // A browser can retain an endpoint after permission was reset.
+          // Only a deliberate enrollment may prompt. Closing always works.
+          if(!confirmed&&Notification.permission==='denied')throw Error(permissionHint);
+          const permission=confirmed || Notification.permission==='granted'?null:Notification.requestPermission();
           render();
           if(permission && await permission!=='granted') throw Error(permissionHint);
           if(version!==generation) return;
@@ -160,12 +165,15 @@
             let sub=await registration.pushManager.getSubscription();
             if(confirmed){
               if(sub)await revoke(sub,account);
+              else if(localStorage.getItem(ownerKey)===account.uid)localStorage.removeItem(ownerKey);
               enabled=false;confirmed=false;
             }else{
+              if(Notification.permission!=='granted')throw Error(permissionHint);
               if(sub && compareKey(sub)==='不一致'){await revoke(sub,account);sub=null;enabled=false;}
               await finishRelease(account);
               for(let attempt=0;attempt<2;attempt++){
                 sub ||= await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
+                if(Notification.permission!=='granted')throw Error(permissionHint);
                 try{await api('/subscribe',sub,account);break;}
                 catch(e){
                   if(e.status!==409||attempt===1)throw e;
@@ -302,6 +310,7 @@
             // Complete an interrupted local revocation before enabling this endpoint again.
             if(local){await revoke(local,account);local=null;}
             await finishRelease(account);
+            if(localStorage.getItem(ownerKey)===account.uid)localStorage.removeItem(ownerKey);
           }
           return local;
         });
@@ -310,9 +319,11 @@
         if(version!==generation)return;
         publicKey=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));enabled=!!sub;
         keyCheck=compareKey(sub);
-        if(sub && keyCheck==='不一致'){note='未确认。订阅公钥不一致，请重新登记本机通知。';}
+        if(!sub&&Notification.permission!=='denied'&&localStorage.getItem(ownerKey)===account.uid&&!localStorage.getItem(cleanupKey(account.uid))){
+          note='本机订阅已失效，请重新开启本机通知。';
+        }else if(sub && keyCheck==='不一致'){note='未确认。订阅公钥不一致，请重新登记本机通知。';}
         else if(sub && Notification.permission==='granted'){
-          try{await serialize(async()=>{if(version!==generation)return;
+          try{await serialize(async()=>{if(version!==generation||Notification.permission!=='granted')return;
             await api('/subscribe',sub,account);if(version===generation)confirmed=true;});}
           catch(e){if(version===generation)note='未确认。'+(e.status?'HTTP '+e.status+'。':'')+'可重新登记本机通知。';}
         }

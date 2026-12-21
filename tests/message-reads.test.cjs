@@ -53,3 +53,21 @@ test('the message listener ignores cached and pending reads, forwards errors and
  fail('unavailable');assert.deepEqual(errors,['unavailable']);
  stop();assert.equal(stopped,true);
 });
+test('a future migration must keep the reviewed receipt and avatar policy together',()=>{
+ const check=require('../scripts/check-chat-profile.cjs');
+ const live=fs.readFileSync('firestore.chat.rules','utf8');
+ check(live);
+ const avatar=addition.indexOf('  match /shopAssets/');
+ assert(avatar>0);
+ for(const fragment of [addition.slice(0,avatar),addition.slice(avatar),addition]){
+  assert.throws(()=>check(live.replace(fragment,'')),/Missing or changed/);
+ }
+ const candidate=fs.readFileSync('firestore.phase3.rules','utf8');
+ if(candidate.includes(addition))check(candidate);
+ else {
+  assert.throws(()=>check(candidate),/Missing or changed/);
+  const config=JSON.parse(fs.readFileSync('firebase.json','utf8')).firestore;
+  assert.notEqual(config.rules,'firestore.phase3.rules');
+  assert(config.predeploy.includes('node scripts/block-default-firestore-deploy.cjs'));
+ }
+});

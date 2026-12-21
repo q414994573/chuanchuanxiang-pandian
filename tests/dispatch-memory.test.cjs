@@ -64,7 +64,7 @@ test('while the share sheet is open the original version must stay attached to t
  const p=h.run('navigator.share=()=>new Promise(r=>globalThis.finishDispatch=r);supplierExport("kr",true)');
  assert.equal(receipts().length,0);
  h.run('nextSlip({"kr:67":0});finishDispatch()');await p;
- assert.equal(receipts()[0].revision,1);assert.match(summary(),/分享/);
+ assert.equal(receipts()[0].revision,1);assert.equal(receipts()[0].headRevision,1);assert.match(summary(),/分享/);
  assert.match(details(),/물티슈.*1박스 → 不订/);
  assert.match(h.run('lastToast'),/第 1 版.*有更新/);
 });
@@ -154,4 +154,55 @@ test('application links and sample orders never create a supplier handoff',async
  const {h,receipts}=setup();
  await h.run('preparedExport={kind:"link",epoch:sessionEpoch,id:order.id,revision:order.revision,text:"https://example.invalid/"};deliverPrepared(true)');
  await h.run('buildSample("boss");supplierExport("kr",true)');assert.deepEqual(receipts(),[]);
+});
+for(const route of ['copy','share'])for(const legacy of [false,true]){
+ test(route+' on a new order survives a clock rollback ('+(legacy?'legacy':'shared')+' baseline)',async()=>{
+  const {h,summary,receipts}=setup(),run=()=>h.run('supplierExport("kr",'+(route==='share')+')');
+  await run();
+  const [key]=[...h.saved.keys()].filter(k=>k.includes(Dispatch.keyPrefix));
+  const old={...receipts()[0],id:'count-old',revision:7,at:Date.now()+86400000};
+  if(legacy)delete old.headRevision;
+  else old.date='2026-01-01';
+  h.saved.set(key,JSON.stringify(old));
+  h.run('peerLatest.revision=40');
+  await run();
+  const actual=receipts()[0];
+  assert.equal(actual.id,h.run('order.id'));assert.equal(actual.revision,1);
+  assert.equal(actual.headRevision,40);assert.equal(actual.route,route);
+  assert.doesNotMatch(summary(),/dispatch-review/);
+  h.run('nextSlip({"kr:67":0})');assert.match(summary(),/dispatch-review/);
+ });
+}
+test('a late share in a second tab cannot replace a newer order from the same business day',async()=>{
+ const old=setup(),fresh=setup();
+ old.h.ctx.localStorage=fresh.h.ctx.localStorage;
+ const pending=old.h.run('navigator.share=()=>new Promise(r=>globalThis.finishDispatch=r);supplierExport("kr",true)');
+ await fresh.h.run('order.id=peerLatest.orderId="count-next";orderBase=C.clone(order);peerLatest.revision=42;supplierExport("kr",true)');
+ old.h.run('finishDispatch()');await pending;
+ assert.equal(fresh.receipts()[0].id,'count-next');
+ assert.match(old.h.run('lastToast'),/较新/);
+ fresh.h.run('nextSlip({"kr:67":0})');assert.match(fresh.summary(),/分享/);
+});
+test('transient and durable receipts follow the same shared order sequence',async()=>{
+ const {h,summary,details}=setup();
+ await h.run('supplierExport("kr")');
+ const [key,raw]=[...h.saved].find(([k])=>k.includes(Dispatch.keyPrefix));
+ const old={...JSON.parse(raw),id:'count-old',at:Date.now()+86400000};
+ h.saved.set(key,JSON.stringify(old));
+ await h.run('peerLatest.revision=10;localStorage.setItem=()=>{throw Error("quota")};supplierExport("kr")');
+ h.run('nextSlip({"kr:67":0})');
+ assert.match(summary(),/复制/);assert.match(details(),/仅本页/);
+ h.saved.set(key,JSON.stringify({...old,id:'count-other',headRevision:20,at:1}));
+ assert.doesNotMatch(summary(),/dispatch-review/);
+});
+test('without a shared head, a same-day handoff cannot erase another tab’s newer slip',()=>{
+ const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)};
+ const page=Dispatch.create(()=>storage),other=Dispatch.create(()=>storage);
+ const ctx={namespace:'test',uid:'a',id:'old',revision:5,date:'2026-12-21'};
+ const next={...ctx,id:'fresh',revision:1};
+ page.begin(ctx,'kr');other.begin(next,'kr');assert.equal(map.size,0);
+ assert.equal(other.remember(next,'kr','copy',[]),true);
+ assert.equal(page.remember(ctx,'kr','copy',[]),'superseded');
+ assert.equal(JSON.parse([...map.values()][0]).id,'fresh');
+ assert.equal(page.remember(ctx,'kr','share',[]),true);
 });

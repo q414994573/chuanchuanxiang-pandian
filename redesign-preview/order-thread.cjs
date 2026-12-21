@@ -73,7 +73,8 @@ function create({win,doc,now,valid,canRead,go,warning}){
    reset();ctx=next;let storage;
    try{storage=next.storage||win.localStorage;}catch{}
    const old=ctx;shownAt=0;autoKey="";
-   ledger=M.ledger({...ctx,storage,now,post:ctx.api?.markRead?async mid=>{
+   // Do not spread ctx here. Its storage getter can itself throw SecurityError.
+   ledger=M.ledger({uid:ctx.uid,id:ctx.id,key:ctx.key,storage,now,post:ctx.api?.markRead?async mid=>{
     if(ctx!==old||!active()||win.navigator?.onLine===false)throw Error('deferred');
     try{await old.api.markRead(old.id,mid);}catch(e){
      if(ctx===old){
@@ -117,20 +118,31 @@ function create({win,doc,now,valid,canRead,go,warning}){
   if(!ready)return '<small class="thread-sync">同步中</small>';
   return n?'<button type="button" class="thread-count" aria-label="'+n+' 人未读，查看阅读情况" data-receipt="'+E(m.id)+'">'+n+'</button>':'';
  }
- function status(){
-  const list=unread(),n=list.length;
+ function status(n){
   return '<button type="button" class="thread-launch" data-act="order-thread">订货群<span class="thread-unread"'+(n?'':' hidden')+'>'+n+'</span></button>';
  }
  function banner(){
   if(!model)return '';
-  const pending=unread().filter(m=>!m.first);
+  const list=unread(),pending=list.filter(m=>!m.first),initial=list.find(m=>m.first);
   const {changes,scopes}=M.summary(model,pending);
-  const m=pending.at(-1),count=changes.length;
-  const caption=m?(pending.length>1?pending.length+' 次修改':E(m.name)+'提交')+' · '+(count?count+' 样有变化':m.scope?'盘货范围有变化':'重新定稿'):'';
-  const brief=m?'<button type="button" data-act="order-summary" class="thread-summary">第 '+model.order.revision+' 版 · '+caption+(scopes.length?'<small>'+E(scopes.at(-1).note)+'</small>':'')+' ›</button>':'<span class="thread-label">第 '+model.order.revision+' 版 · '+(ctx.archive?'历史记录':'已定稿')+'</span>';
+  const m=pending.at(-1),count=changes.length,revision=model.order.revision;
+  const current='当前第 '+revision+' 版',detail=count?count+' 样有变化':scopes.length?'盘货范围有变化':'重新定稿';
+  let caption='';
+  if(pending.length>1){
+   caption=current+' · '+(m.revision===revision?pending.length+' 次修改 · '+detail:'还有 '+pending.length+' 次修改未读');
+  }else if(m){
+   // A read, self-authored or expired later revision must never lend its number to an older author.
+   caption='第 '+m.revision+' 版 · '+E(m.name)+(m.revision===revision?
+    (m.reopened?'重新定稿':'提交')+' · '+(count||scopes.length?detail:'未读'):
+    ' · '+(count?count+' 样变动':m.scope?'范围变动':'重新定稿')+'未读');
+  }else if(initial&&initial.revision!==revision){
+   // With no amendments left, open('summary') falls through to the first unread message.
+   caption='第 '+initial.revision+' 版 · '+E(initial.name)+'确认整单 · 未读';
+  }
+  const brief=caption?'<button type="button" data-act="order-summary" class="thread-summary">'+caption+(scopes.length?'<small>'+E(scopes.at(-1).note)+'</small>':'')+' ›</button>':'<span class="thread-label">'+current+' · '+(ctx.archive?'历史记录':initial?'未读':'已定稿')+'</span>';
   const first=model.messages[0],full=first&&first.revision===model.order.revision&&!own(first)&&M.live(first,now())?
    '<div class="thread-first"'+readTag(first,'whole')+'>'+E(first.name)+'确认整单 · '+first.counts.map(c=>E(c.short)+' '+c.n).join('　')+'</div>':'';
-  return '<div class="changes-banner"><div class="thread-bar">'+brief+status()+'</div>'+full+'</div>';
+  return '<div class="changes-banner"><div class="thread-bar">'+brief+status(list.length)+'</div>'+full+'</div>';
  }
  function patchBanner(){
   const el=$('.changes-banner .thread-bar');
@@ -147,6 +159,8 @@ function create({win,doc,now,valid,canRead,go,warning}){
   const {m,c:edit}=step;
   const o=model.order;
   if(o.quantities[c.id]!==edit.after||o.units[c.id]!==edit.unit||!ledger.unread(m))return '';
+  // Returning to the same quantity does not make an earlier edit current again.
+  if(model.messages.some(later=>later.revision>m.revision&&later.edits.some(e=>e.id===c.id)))return '';
   return '<span class="thread-delta"'+readTag(m,c.id)+'>'+E(m.name)+' · '+E(edit.action)+'　'+changeText(edit)+'</span>';
  }
  function item(m,c){
@@ -294,11 +308,22 @@ function create({win,doc,now,valid,canRead,go,warning}){
   const first=unread()[0];
   fill(target||((view==='thread'&&first)?first.id:undefined));return true;
  }
- function visible(el){
-  const r=el.getBoundingClientRect();
+ function visible(el,r=el.getBoundingClientRect(),edges=false){
   if(!r.width||!r.height||r.top<0||r.left<0||r.bottom>win.innerHeight||r.right>win.innerWidth+1)return false;
-  const x=r.left+r.width/2;
-  return [r.top+2,r.top+r.height/2,r.bottom-2].every(y=>el.contains(doc.elementFromPoint(x,y)));
+  const x=r.left+r.width/2,inset=Math.min(2,r.width/2);
+  const xs=edges?[x,r.left+inset,r.right-inset]:[x];
+  return [r.top+2,r.top+r.height/2,r.bottom-2].every(y=>xs.every(x=>el.contains(doc.elementFromPoint(x,y))));
+ }
+ function visibleChange(el){
+  if(!el.classList.contains('thread-delta'))return visible(el);
+  const row=el.closest('.order');
+  if(!row||row.dataset.id!==el.dataset.readPart||!visible(el,el.getBoundingClientRect(),true))return false;
+  // The first column holds the product name, optionally inside a speech/edit button.
+  // Test every wrapped line. The second column and the delta also contain bold numbers.
+  const name=row.firstElementChild?.querySelector('b');
+  if(!name)return false;
+  const lines=name.getClientRects(),target=name.closest('.spoken-name')||name;
+  return lines.length>0&&Array.from(lines).every(r=>visible(target,r,true));
  }
  function scanSoon(){
   if(!hasUI()||!active()||raf)return;
@@ -314,7 +339,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
   let next=Infinity;
   for(const el of (dialog||doc).querySelectorAll('[data-read-message]')){
    const m=model.byId.get(el.dataset.readMessage);
-   if(!m||!ledger.unread(m)||!visible(el))continue;
+   if(!m||!ledger.unread(m)||!visibleChange(el))continue;
    seen.add(el);
    const start=pending.get(el)??t;
    pending.set(el,start);

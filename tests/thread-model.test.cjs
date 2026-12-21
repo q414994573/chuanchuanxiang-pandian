@@ -33,6 +33,15 @@ function build(history){
  const versions=history.slice().reverse();
  return Thread.build({...versions[0],id:orderId},versions);
 }
+// Match the notification worker's Firestore field mask. The scanner does
+// not load a full snapshot and therefore cannot infer a scope-only change.
+function wireRows(history){
+ return history.map(({date,revision,orderStage,updatedBy,updatedByName,updatedAt,mutationId,quantities,units})=>({
+  date,revision:String(revision),orderStage,updatedBy,updatedByName,mutationId,units,
+  quantities:Object.keys(units).sort().map(id=>quantities[id]).join(','),
+  updatedAt:new Date(updatedAt.seconds*1000).toISOString()
+ }));
+}
 function steps(){
  const one={[wet]:1,[cheese]:8,[soda]:2},two={...one,[pumpkin]:2},three={...two,[wet]:0},four={...three,[enoki]:1,[cheese]:5};
  return [revision(1,one),revision(2,two),revision(3,three),revision(4,four),
@@ -76,8 +85,7 @@ test('push scanner and chat agree on immutable IDs and senders across edits, no-
   revision(10,{[pumpkin]:2,[enoki]:1,[cheese]:6,[soda]:2},'wei',{stage:'pending'}),
   revision(11,{[pumpkin]:2,[enoki]:1,[cheese]:5.125,[soda]:2},'wei')];
  const views=build(history).messages;
- const wire=history.map(row=>({...row,quantities:Object.keys(row.units).sort().map(id=>row.quantities[id]).join(','),
-  updatedAt:new Date(row.updatedAt.seconds*1000).toISOString()}));
+ const wire=wireRows(history);
  const events=messages(orderId,[...wire].reverse(),()=>assert.fail('unexpected invalid event'));
  assert.deepEqual(views.map(m=>m.revision),[1,2,3,4,5,6,9,11]);
  assert.deepEqual(events.map(e=>[e.id,e.actor,Date.parse(e.time)]),views.map(m=>[orderId+'/'+m.id,m.uid,m.at]));
@@ -85,6 +93,50 @@ test('push scanner and chat agree on immutable IDs and senders across edits, no-
  assert(events[3].amended);
  assert(views[6].reopened);assert.deepEqual(views[6].parts,['whole']);
  assert(views[7].reopened);assert.equal(views[7].edits[0].next,'5.125봉');
+});
+test('a new confirmation describes product changes without crediting draft edits or denying a scope change',async()=>{
+ const {messages}=await import('../notifications/scanner.mjs');
+ const narrow=['kr','cn','other'],wide=[...narrow,'drinks'];
+ for(const [before,after,amounts,unit,expected] of [
+  [wide,wide,{},'박스',/莲藕粉耗子 单位 봉→박스（未订）/],
+  [narrow,wide,{},'봉',/请查看最新订单/],
+  [wide,narrow,{},'봉',/请查看最新订单/],
+  [narrow,wide,{[soda]:2},'봉',/新增.+2/],
+  [wide,wide,{[wet]:1},'박스',/2 项商品变化/]
+ ]){
+  const history=[revision(1,{},'wei',{scope:before}),revision(2,{},'boss',{scope:before,stage:'pending'}),
+   revision(3,amounts,'yu',{scope:after,unit})];
+  const views=build(history).messages;
+  const events=messages(orderId,wireRows(history).reverse(),()=>assert.fail('valid reopen was deferred'));
+  assert.deepEqual(events.map(e=>e.revision),[1,3]);
+  assert.equal(!!views[1].scope,before!==after);
+  assert.equal(events[1].actor,views[1].uid);assert(!events[1].amended);
+  assert.match(events[1].title,/已重新定稿$/);
+  assert.match(events[1].body,/^于姐重新定稿，/);
+  assert.match(events[1].body,expected);
+  assert.doesNotMatch(events[1].body,/改了|未变/);
+ }
+});
+test('missing, damaged or duplicate revisions defer one scan without guessing a difference across the gap',async()=>{
+ const {messages}=await import('../notifications/scanner.mjs');
+ const [one,two,three,four]=wireRows(rows);
+ const valid=messages(orderId,[one,two,three,four],()=>assert.fail('repaired history still deferred'));
+ assert.deepEqual(valid.map(e=>e.revision),[1,2,3,4]);
+ for(const broken of [
+  [],[{...two,quantities:'bad'}],[{...two,units:{}}],[{...two,units:undefined,quantities:undefined}],
+  [{...two,orderStage:'bad'}],[{...two,updatedAt:''}],[{...two,revision:'NaN'}],
+  [two,{...two,mutationId:'duplicate',quantities:three.quantities}]
+ ]){
+  let deferred=0;
+  const events=messages(orderId,[four,...broken,one,three],()=>deferred++);
+  assert.equal(deferred,1);
+  assert.deepEqual(events,[valid[0],valid[3]],'only the initial and independent consecutive edit can be trusted');
+ }
+ let deferred=0;
+ const pending={...three,orderStage:'pending'};
+ const next=messages(orderId,[one,pending,four],()=>deferred++);
+ assert.equal(deferred,1);assert.deepEqual(next.map(e=>e.revision),[1,4]);
+ assert.equal(next[1].body,'大伟重新定稿，请查看最新订单。');
 });
 test('legacy wet-wipe unit, unselected zero-quantity unit change and reopened scope stay distinguishable',()=>{
  const catalog=require('../catalog-v151-bag.json');

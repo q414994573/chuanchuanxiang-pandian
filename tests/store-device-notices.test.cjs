@@ -60,7 +60,7 @@ function device(profile){
     calls.push({path:new URL(url).pathname,auth:init.headers.Authorization,body:JSON.parse(init.body)});
     if(!state.settingsOnline)throw Error('offline');
     if(url===service+'/key')return Response.json({key:'YQ'});
-    return new Response(null,{status:url===service+'/subscribe'?204:404});
+    return new Response(null,{status:url===service+'/subscribe'||url===service+'/unsubscribe'?204:404});
    }
   });
   const api=window.ccxPhone;
@@ -198,7 +198,7 @@ for(const profile of profiles){
   assert.ok(cards.every(c=>c.title===author+' · 2026年12月20日订货群（周日）'));
   assert.deepEqual(cards.map(c=>c.body),[
    '已定稿，韩国食品 1 样、其他商品 1 样。','改了 1 项：咖啡 4박스→2박스。',
-   '改了 2 项：取消湿巾 1박스、咖啡 2박스→4박스。','已重新定稿，订货明细未变。'
+   '改了 2 项：取消湿巾 1박스、咖啡 2박스→4박스。','已重新定稿，请查看最新订单。'
   ]);
   assert.deepEqual(targets,[]);assert.ok(!receipts.some(r=>r.stage==='seen'));
   await sw.click(cards[0]);await settle();
@@ -209,6 +209,26 @@ for(const profile of profiles){
   assert.deepEqual(targets,[[cards[0].tag,'updated',true],[cards[2].tag,'updated',true],[cards[3].tag,'current',true]]);
   assert.equal(state.tab.nav.hasPending(),false);assert.equal(state.tab.hint.hidden,true);
   assert.deepEqual(state.tab.reads,[]);assert.ok(!cards[1].closed);
+ });
+ test(name+' | reopened order card names the finisher and shows an unordered unit change without an amendment tag',async()=>{
+  const {messages}=await import('../notifications/scanner.mjs');
+  const people={dawei:'大伟',yu:'于姐',boss:'老板娘'};
+  const [opener,finisher]=Object.keys(people).filter(uid=>uid!==profile.id);
+  const rows=[profile.id,opener,finisher].map((uid,i)=>({
+   revision:i+1,date:'2026-12-20',updatedAt:new Date(Date.UTC(2026,11,20,11,i)).toISOString(),
+   updatedBy:uid,updatedByName:people[uid],orderStage:i===1?'pending':'finalized',
+   quantities:'0',units:{'cn:45':i===2?'박스':'봉'},mutationId:'rev-'+(i+1)
+  }));
+  const events=messages('count-reopen',rows,()=>assert.fail('valid history was deferred'));
+  assert.deepEqual(events.map(m=>m.revision),[1,3]);
+  const event=events[1],{state,cards,wake}=device(profile);
+  state.permission='granted';state.now=Date.parse(event.time)+1000;
+  const packet={title:event.title,body:event.body,revision:event.revision,finalizedAt:event.time,
+   tag:event.amended?event.id.replace('/','/amend-'):event.id};
+  await wake().push(packet);await wake().push(packet);
+  assert.equal(cards.length,1);assert.equal(cards[0].tag,'count-reopen/rev-3');
+  assert.equal(cards[0].title,people[finisher]+' · 2026年12月20日订货群（周日）');
+  assert.equal(cards[0].body,'第 3 版 · 已重新定稿，本次有 1 项商品变化：莲藕粉耗子 单位 봉→박스（未订）。');
  });
  test(name+' | eight hours from the saved revision, expired cards cannot open the old message',async()=>{
   const {state,cards,wake,page}=device(profile),sw=wake();
@@ -236,3 +256,75 @@ for(const profile of profiles){
   assert.equal(state.tab.nav.hasPending(),false);
  });
 }
+
+for(const profile of profiles){
+ const name=profile.model+(profile.id==='boss'?' / Android Chrome':' / Safari');
+ test(name+' | a retained subscription is not permission to register after revocation',async()=>{
+  const {loadSettings,state,calls}=device(profile);
+  const initial=loadSettings();await initial.open();await initial.panel()[1].onclick();
+  const endpoint=state.sub.endpoint;
+  const registrations=()=>calls.filter(c=>c.path==='/subscribe').map(c=>c.body.endpoint);
+  state.permission='denied';
+  const blocked=loadSettings();await blocked.open();await blocked.panel()[1].onclick();
+  assert.deepEqual(registrations(),[endpoint]);assert.equal(state.grants,1);
+  assert.match(blocked.panel()[2].textContent,/手机通知设置/);
+  assert.notEqual(blocked.panel()[1].textContent,'关闭本机通知');
+  assert.equal(blocked.api.noticeAccess(profile.id,100),null);
+  state.permission='default';
+  const reset=loadSettings();await reset.open();
+  assert.equal(state.grants,1);assert.deepEqual(registrations(),[endpoint]);
+  assert.doesNotMatch(reset.panel()[2].textContent,/已确认/);
+  await reset.panel()[1].onclick();
+  assert.equal(state.grants,2);assert.equal(state.subscriptions,1);
+  assert.deepEqual(registrations(),[endpoint,endpoint]);
+  assert.equal(reset.panel()[1].textContent,'关闭本机通知');
+  // Revoking permission in system settings must not block an explicit opt-out.
+  state.permission='denied';await reset.panel()[1].onclick();
+  assert.equal(state.grants,2);assert.equal(state.sub,null);
+  assert.equal(calls.at(-1).path,'/unsubscribe');
+ });
+ test(name+' | a missing endpoint offers recovery only to the enrolled owner, never after opt-out',async()=>{
+  const {loadSettings,state,calls}=device(profile);
+  const initial=loadSettings();await initial.open();
+  const recovery=/本机订阅.*重新开启/;
+  assert.doesNotMatch(initial.panel()[2].textContent,recovery);
+  await initial.panel()[1].onclick();
+  const endpoint=state.sub.endpoint;
+  state.sub=null;
+  const restored=loadSettings();
+  await restored.api.session(service,{uid:'other-fixture',getIdToken:async()=>'other-fixture'});
+  assert.doesNotMatch(restored.panel()[2].textContent,recovery);
+  await restored.open();
+  assert.match(restored.panel()[2].textContent,recovery);
+  assert.equal(restored.api.noticeAccess(profile.id,200),null);
+  assert.equal(calls.filter(c=>c.path==='/subscribe').length,1);
+  assert.equal(state.grants,1);assert.equal(state.subscriptions,1);
+  await restored.panel()[1].onclick();
+  assert.notEqual(state.sub.endpoint,endpoint);
+  assert.equal(state.grants,1);assert.equal(state.subscriptions,2);
+  assert.doesNotMatch(restored.panel()[2].textContent,recovery);
+  // The browser may already have discarded the endpoint when Close is tapped.
+  state.sub=null;await restored.panel()[1].onclick();await restored.open();
+  assert.doesNotMatch(restored.panel()[2].textContent,recovery);
+  assert.equal(calls.filter(c=>c.path==='/subscribe').length,2);
+  // A close interrupted between the local and remote steps is also an opt-out.
+  await restored.panel()[1].onclick();
+  const closing=state.sub.endpoint;
+  state.settingsOnline=false;
+  state.sub.unsubscribe=async()=>{state.sub=null;return false;};
+  await restored.panel()[1].onclick();
+  state.settingsOnline=true;await restored.open();
+  assert.equal(calls.filter(c=>c.path==='/unsubscribe'&&c.body.endpoint===closing).length,2);
+  assert.doesNotMatch(restored.panel()[2].textContent,recovery);
+  assert.equal(calls.filter(c=>c.path==='/subscribe').length,3);
+ });
+}
+
+test('a new phone enrollment script always gets its own URL and matches the installed shell',()=>{
+ const files=require('node:fs');
+ const digest=require('node:crypto').createHash('sha256').update(files.readFileSync('ordering/phone-push.js')).digest('hex');
+ const url='./phone-push.js?v='+digest.slice(0,16);
+ assert(files.readFileSync('ordering/index.html','utf8').includes('src="'+url+'"'));
+ const shell=JSON.parse(files.readFileSync('ordering/phone-service.js','utf8').match(/^const shellManifest=(.*);$/m)[1]);
+ assert.equal(shell.digests[url],digest);
+});

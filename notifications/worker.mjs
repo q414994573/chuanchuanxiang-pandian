@@ -67,22 +67,23 @@ async function orderEvents(id,headers,onInvalid) {
     }
     page=data.nextPageToken;
   } while(page);
-  return messages(id,records,onInvalid);
+  // Both paths validate actor and commit metadata. Only scans own the retry journal.
+  return messages(id,records,onInvalid||(()=>{}));
 }
-async function enqueue(db,event,trigger) {
+function queueStatement(db,event,trigger) {
   const committed=Date.parse(event.time),expires=committed+ORDER_TTL_MS;
   if(!Number.isFinite(committed)||Date.now()>=expires)return;
   const time=new Date(committed).toISOString();
-  await db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
+  return db.prepare('INSERT OR IGNORE INTO deliveries(endpoint,event,payload) SELECT endpoint,?,? FROM devices WHERE uid<>? AND since<=?')
     .bind(event.id,JSON.stringify({title:event.title,body:event.body,tag:event.amended?event.id.replace('/','/amend-'):event.id,
-      finalizedAt:time,revision:event.revision,queuedAt:Date.now(),trigger,expires}),event.actor,time).run();
+      finalizedAt:time,revision:event.revision,queuedAt:Date.now(),trigger,expires}),event.actor,time);
 }
 async function scan(env) {
   const db=env.DB;
-  if (!await db.prepare('SELECT 1 FROM devices LIMIT 1').first()) return;
+  const {firstSeen,checkpoint}=await db.prepare("SELECT MIN(since) AS firstSeen,(SELECT value FROM state WHERE name='cursor') AS checkpoint FROM devices").first();
+  if(!firstSeen)return;
   const end=new Date().toISOString();
-  const checkpoint=await db.prepare("SELECT value FROM state WHERE name='cursor'").first();
-  const cursor=checkpoint ? Date.parse(checkpoint.value)-120000 : Date.parse((await db.prepare('SELECT MIN(since) AS value FROM devices').first()).value);
+  const cursor=checkpoint ? Date.parse(checkpoint)-120000 : Date.parse(firstSeen);
   const since=new Date(Math.max(cursor,Date.parse(end)-ORDER_TTL_MS)).toISOString();
   const headers={Authorization:'Bearer '+await reader(env)};
   const query={from:[{collectionId:'orders'}],select:{fields:[{fieldPath:'updatedAt'}]},where:{fieldFilter:{
@@ -94,9 +95,9 @@ async function scan(env) {
       const id=entry?.document?.name?.split('/').pop();
       if(/^count-[\w-]+$/.test(id))ids.add(id);
     }
-    await scanOrders(db,ids,since,end,async(id,lower,onInvalid)=>{
+    await scanOrders(db,ids,since,end,async(id,lower,onInvalid,enqueue)=>{
       for(const event of await orderEvents(id,headers,onInvalid)) {
-        if(new Date(event.time).toISOString()>=lower)await enqueue(db,event,'scan');
+        if(new Date(event.time).toISOString()>=lower)enqueue(queueStatement(db,event,'scan'));
       }
     });
     await db.prepare("INSERT INTO state VALUES('cursor',?) ON CONFLICT(name) DO UPDATE SET value=max(value,excluded.value)").bind(end).run();
@@ -106,7 +107,12 @@ async function scan(env) {
   }
 }
 async function deliver(db,env,headers,eventId=null) {
-  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription,row_number() OVER (PARTITION BY d.endpoint ORDER BY d.lease,d.rowid) AS device_position FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) ORDER BY device_position,d.lease,d.rowid LIMIT 15').bind(Date.now(),eventId,eventId).all();
+  // D1 Free: 50 calls. Scheduled work reserves 6 for discovery, queue,
+  // journal, cursor and selection, 5 for archive (including error handling)
+  // and 2 for hourly cleanup. Immediate requests use just 3 before delivery.
+  // Each row uses at most 3 calls: lease, receipt, atomic result.
+  const limit=eventId===null?12:15;
+  const {results}=await db.prepare('SELECT d.endpoint,d.event,d.payload,s.uid,s.subscription,row_number() OVER (PARTITION BY d.endpoint ORDER BY d.lease,d.rowid) AS device_position FROM deliveries d JOIN devices s USING(endpoint) WHERE done=0 AND lease<=? AND (? IS NULL OR d.event=?) ORDER BY device_position,d.lease,d.rowid LIMIT ?').bind(Date.now(),eventId,eventId,limit).all();
   // Preserve the order of selected revisions on each device while other devices progress.
   const byDevice = new Map();
   for (const item of results) {
@@ -134,10 +140,13 @@ async function deliverOne(db,env,headers,item) {
   const committed=Date.parse(record.finalizedAt);
   const expires=Number.isFinite(committed)?Math.min(committed+ORDER_TTL_MS,record.expires??Infinity):0;
   const attempts=(record.attempts||0)+1;
-  const update=(done,next)=>db.prepare('UPDATE deliveries SET done=?,lease=?,payload=? WHERE endpoint=? AND event=? AND done=0 AND lease=?')
-    .bind(done,next,JSON.stringify({...record,expires,attempts}),item.endpoint,item.event,lease).run();
+  let upstream;
+  const finish=statement=>upstream?db.batch([upstream,statement]):statement.run();
+  const update=(done,next)=>finish(db.prepare('UPDATE deliveries SET done=?,lease=?,payload=? WHERE endpoint=? AND event=? AND done=0 AND lease=?')
+    .bind(done,next,JSON.stringify({...record,expires,attempts}),item.endpoint,item.event,lease));
   if(!Number.isFinite(expires)||Date.now()>=expires){await update(2,0);return;}
   let delay=Math.min(3600000,90000*2**Math.min(attempts-1,6));
+  let tracking,result;
   try {
     const member=await fetch(root+'/members/'+encodeURIComponent(item.uid),{headers,signal:AbortSignal.timeout(8000)});
     if(member.status===404 || (member.ok && !active((await member.json()).fields))) {
@@ -145,14 +154,18 @@ async function deliverOne(db,env,headers,item) {
     }
     if(!member.ok)throw Error('membership check unavailable');
     if(Date.now()>=expires){await update(2,0);return;}
-    const tracking=await startReceipt(db,item);
-    const result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,
+    tracking=await startReceipt(db,item);
+    result=await sendPush(env,JSON.parse(item.subscription),{title:record.title,body:record.body,tag:record.tag,
       finalizedAt:record.finalizedAt,revision:record.revision,serverNow:Date.now(),expires,orderReceipt:tracking},
       ORDER_TTL_MS/1000,expires);
-    if(!result){await update(2,0);return;}
-    await db.prepare('UPDATE order_receipts SET upstream=? WHERE id=?').bind(result.status,tracking.id).run();
+  } catch { /* Keep a temporary failure eligible for retry within the event lifetime. */ }
+  // A failed D1 commit leaves the lease in force. Never convert a failed
+  // result write into another attempt in the same invocation.
+  if(result===null){await update(2,0);return;}
+  if(result){
+    upstream=db.prepare('UPDATE order_receipts SET upstream=? WHERE id=?').bind(result.status,tracking.id);
     if(result.status===404 || result.status===410){
-      await db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid).run();return;
+      await finish(db.prepare('DELETE FROM devices WHERE endpoint=? AND uid=?').bind(item.endpoint,item.uid));return;
     }
     if(result.ok){await update(1,0);return;}
     if(result.status===400||result.status===413){await update(2,0);return;}
@@ -164,7 +177,7 @@ async function deliverOne(db,env,headers,item) {
         if(Number.isFinite(retry))delay=Math.max(delay,retry);
       }
     }
-  } catch { /* Keep a temporary failure eligible for retry within the event lifetime. */ }
+  }
   if(Date.now()>=expires)await update(2,0);
   else await update(0,Math.min(expires,now+delay));
 }
@@ -231,7 +244,7 @@ export default {
       const headers={Authorization:'Bearer '+await reader(env)};
       const event=(await orderEvents(data.orderId,headers)).find(e=>e.actor===uid&&e.id===data.orderId+'/'+data.mutationId);
       if(!event) return reply(409);
-      await enqueue(env.DB,event,'finalized');
+      await queueStatement(env.DB,event,'finalized')?.run();
       await deliver(env.DB,env,headers,event.id);
       return reply(204);
     }
