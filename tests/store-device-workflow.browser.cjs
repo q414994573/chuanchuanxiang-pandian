@@ -46,7 +46,8 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
    return pictures;
   };
   user={uid:'fixture-'+reader};member.active=true;member.name=names[reader];
-  const now=Date.now(),day=expired?'2025-08-15':koreaDay(now),key=expired?'count-expired-fixture':
+  const archive=orderOnly==='archive';
+  const now=Date.now(),day=expired?'2025-08-15':koreaDay(now),key=archive?'count-archive-fixture':expired?'count-expired-fixture':
    orderOnly==='banner'?'count-banner-fixture':orderOnly?'count-reading-fixture':order.id;
   draft.date=order.date=day;draft.id=order.id=key;
   shopEpoch=sessionEpoch;clockAnchor={ms:now,source:'server',wall:now,tick:clockTick(),slack:0,epoch:sessionEpoch};
@@ -62,7 +63,7 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   // Keep this order's clock separate from the current order and any retries.
   const end=expired?Date.parse(day+'T23:59:00+09:00'):base;
   for(let i=1;i<=version;i++){
-   const actor=(i===1&&!orderOnly)||(expired&&i===2)?reader:i===3?third:author;
+   const actor=(i===1&&(!orderOnly||archive))||(expired&&i===2)?reader:i===3?third:author;
    for(const [product,quantity] of changes[i-1])quantities[product]=quantity;
    for(const [id,value] of Object.entries(quantities)){
     draft.items[id].quantity=value?String(value/1000):'';
@@ -90,10 +91,14 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
    receive?.(list);
   };
   const write=this.markAs;
-  api.watchReads=(id,callback)=>{
+  api.watchReads=(id,callback,error)=>{
    if(id!==key)throw Error('wrong order for read listener');
    receive=callback;
-   queueMicrotask(()=>{if(receive===callback)callback(rows());});
+   const deliver=()=>{if(receive===callback)callback(rows());};
+   if(archive){
+    this.finishSnapshot=deliver;
+    this.failWatch=error;
+   }else queueMicrotask(deliver);
    return ()=>{if(receive===callback)receive=null;};
   };
   api.markRead=async(id,mutationId)=>{
@@ -121,7 +126,13 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
    peerReceive({...peerBase,revision:peerBase.revision+1,mutationId:next.mutationId,updatedBy:next.updatedBy,
     updatedByName:next.updatedByName,updatedAt:next.updatedAt,body:next.snapshot,draft:nextDraft});
   };
-  acceptOrder(C.clone(latest),true);history=versions;render();window.scrollTo(0,0);
+  acceptOrder(C.clone(latest),true);history=versions;
+  if(archive){
+   peerViewing=false;
+   peerLatest={...peerLatest,orderId:'a-different-current-order'};
+   this.moveClock=offset=>{clockAnchor.ms=now+offset;orderThread.resume();};
+  }
+  render();window.scrollTo(0,0);
  },
  restrictedStorage(){
   const saved=Object.getOwnPropertyDescriptor(window,'localStorage');
@@ -323,6 +334,36 @@ async function exercise(browser,profile,standalone){
    assert.deepEqual(await page.evaluate(()=>[__ccx.writes,__ccx.copied,__ccx.shared]),[[],[],[]]);
    assert.equal(await page.locator(back).count(),0);
    ok('outside the group, dismiss only the top layer per tap with no edits, exports or receipts');
+   await page.reload();
+  }
+  {
+   // Another order is current. Reopen a read-only order while the first
+   // server snapshot is delayed, then resume with the detail panel open.
+   await setup(1,false,'archive');
+   await tap(open);await thread.locator('.thread-sync').waitFor();
+   assert.match(await thread.locator('.thread-status').innerText(),/历史订单/);
+   assert.equal(await thread.locator('[data-receipt]').count(),0);
+   await page.evaluate(()=>__ccx.finishSnapshot());
+   const b=await receiptButton(1,'unread','2');
+   await mark(peers[0],1,Date.now()-60000);
+   await b.tap();await receipts.waitFor();
+   assert.match(await receipts.innerText(),/未读/);
+   await page.evaluate(()=>__ccx.moveClock(8*3600000));
+   assert.match(await receipts.innerText(),/未记录/);
+   assert.doesNotMatch(await receipts.innerText(),/未读/);
+   await receipts.locator('[data-dismiss]').tap();await receipts.waitFor({state:'hidden'});
+   await receiptButton(1,'incomplete');
+   await mark(peers[1],1,Date.now());
+   const dot=await receiptButton(1,'read');
+   await dot.tap({position:{x:39,y:21}});await receipts.waitFor();
+   assert.equal(await receipts.locator('p').count(),2);
+   await page.evaluate(()=>__ccx.failWatch(new Error('fixture offline')));
+   assert.match(await receipts.innerText(),/同步中/);
+   assert.equal(await thread.locator('[data-receipt]').count(),0);
+   await page.evaluate(()=>{__ccx.moveClock(10*3600000);__ccx.finishSnapshot();});
+   assert.equal(await receipts.locator('p').count(),2);
+   assert.deepEqual(await page.evaluate(()=>__ccx.writes),[]);
+   ok('archive waits for server reads, expires in the open panel and recovers after a lost listener');
    await page.reload();
   }
   // An expired message does not create an alert or pretend that someone
