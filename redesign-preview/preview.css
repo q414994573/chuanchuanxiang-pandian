@@ -753,8 +753,10 @@ dialog.ccx-thread{position:fixed;inset:auto 0 0;margin:0 auto;padding:0;max-widt
 .thread-current{padding:4px 5px;background:#ffffff90;color:#98152c;border-radius:5px}
 .thread-item i{background:#fff1cb;color:#74400d;display:inline-block;font-size:12px;vertical-align:1px;padding:2px 5px;border-radius:6px;margin-right:5px;font-style:normal}
 .thread-item i.plus{background:#d8f3e9;color:#105744}.thread-item i.minus{background:#ffeaed;color:#a31530}
-.thread-counter{display:flex;align-self:flex-end;justify-content:center;min-width:28px;max-width:44px}
-.ccx-thread .thread-count{min-width:42px;color:#9d4f00;font-weight:800;font-size:16px}
+.thread-counter{display:flex;align-self:flex-end;justify-content:center;align-items:center;flex:0 0 44px;min-height:44px}
+.ccx-thread .thread-count{display:grid;place-items:center;min-width:44px;min-height:44px;color:#9d4f00;font-weight:800;font-size:16px}
+.thread-dot{box-sizing:border-box;width:8px;height:8px;border-radius:50%;background:#608476;pointer-events:none}
+.thread-count[data-state="incomplete"] .thread-dot{background:transparent;border:1.5px solid #858481}
 .thread-sync{font-size:11px;color:#796761}
 .ccx-thread .thread-new{position:absolute;bottom:calc(79px + env(safe-area-inset-bottom));right:14px;min-height:40px;background:#44292a;color:#fff;border-radius:23px;padding:9px 14px;font-size:14px}
 .ccx-thread footer{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:white;border-top:1px solid var(--line)}

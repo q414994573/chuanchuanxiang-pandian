@@ -46,11 +46,11 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
    return pictures;
   };
   user={uid:'fixture-'+reader};member.active=true;member.name=names[reader];
-  const now=Date.now(),day=koreaDay(now),key=expired?'count-expired-fixture':
+  const now=Date.now(),day=expired?'2025-08-15':koreaDay(now),key=expired?'count-expired-fixture':
    orderOnly==='banner'?'count-banner-fixture':orderOnly?'count-reading-fixture':order.id;
   draft.date=order.date=day;draft.id=order.id=key;
   shopEpoch=sessionEpoch;clockAnchor={ms:now,source:'server',wall:now,tick:clockTick(),slack:0,epoch:sessionEpoch};
-  syncShopClock=async()=>day;
+  syncShopClock=async()=>koreaDay(now);
   draft.scope=['kr','cn','other','drinks'];
   const author=reader==='dawei'?'yu':'dawei',versions=[];
   const third=Object.keys(names).find(id=>id!==author&&id!==reader);
@@ -58,15 +58,18 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   const quantities={...order.quantities,'cn:73':0,'kr:49':0,'cn:71':8000,'kr:68':2000};
   const base=Number(localStorage.getItem('fixture-clock'))||now;
   localStorage.setItem('fixture-clock',String(base));
+  // Two saves by the viewer just before midnight, followed by two peer edits.
+  // Keep this order's clock separate from the current order and any retries.
+  const end=expired?Date.parse(day+'T23:59:00+09:00'):base;
   for(let i=1;i<=version;i++){
-   const actor=i===1&&!orderOnly?reader:i===3?third:author;
+   const actor=(i===1&&!orderOnly)||(expired&&i===2)?reader:i===3?third:author;
    for(const [product,quantity] of changes[i-1])quantities[product]=quantity;
    for(const [id,value] of Object.entries(quantities)){
     draft.items[id].quantity=value?String(value/1000):'';
     draft.items[id].decision=value?'order':'skip';
    }
    versions.unshift({...C.clone(order),quantities:{...quantities},revision:i,mutationId:'fixture-v'+i,
-    updatedBy:'fixture-'+actor,updatedByName:names[actor],updatedAt:new Date(base-(6-i)*60000-(expired?9*3600000:0)).toISOString(),
+    updatedBy:'fixture-'+actor,updatedByName:names[actor],updatedAt:new Date(end-(6-i)*60000).toISOString(),
     snapshot:JSON.stringify(draft)});
   }
   const latest=versions[0];
@@ -78,10 +81,10 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   const rows=()=>JSON.parse(localStorage.getItem(receipts)||'[]');
   let receive;
   this.writes=[];
-  this.markAs=async (who,mutationId)=>{
+  this.markAs=async (who,mutationId,readAt=Date.now())=>{
    const list=rows(),other='fixture-'+who;
    if(!list.some(e=>e.uid===other&&e.mutationId===mutationId)){
-    list.push({uid:other,name:names[who],mutationId,readAt:Date.now()});
+    list.push({uid:other,name:names[who],mutationId,readAt});
     localStorage.setItem(receipts,JSON.stringify(list));
    }
    receive?.(list);
@@ -221,6 +224,36 @@ async function exercise(browser,profile,standalone){
   const open='[data-act=order-thread]',back='[data-act=thread-back]';
   const thread=page.locator('dialog.ccx-thread[open]');
   const message=v=>thread.locator('[data-message="fixture-v'+v+'"]');
+  const peers=Object.keys(names).filter(who=>who!==id);
+  const receipts=thread.locator('.thread-receipts');
+  const receiptButton=async(v,status,digit='')=>{
+   const b=message(v).locator('button.thread-count[data-receipt="fixture-v'+v+'"]');
+   await b.waitFor();
+   assert.equal(await b.getAttribute('data-state'),status);
+   assert.equal((await b.textContent()).trim(),digit);
+   assert.match(await b.getAttribute('aria-label'),/阅读|已读|回执/);
+   assert.ok(await b.evaluate(el=>el.offsetWidth>=44&&el.offsetHeight>=44),'receipt hit area must be at least 44 x 44');
+   if(digit)assert.equal(await b.locator('.thread-dot').count(),0);
+   else{
+    const dot=await b.locator('.thread-dot').evaluate(el=>{
+     const style=getComputedStyle(el);
+     return {size:[el.offsetWidth,el.offsetHeight],visible:style.visibility==='visible'&&Number(style.opacity)>0,
+      hollow:['transparent','rgba(0, 0, 0, 0)'].includes(style.backgroundColor),
+      outlined:parseFloat(style.borderTopWidth)>0&&style.borderTopStyle!=='none'};
+    });
+    assert.deepEqual(dot.size,[8,8]);assert.ok(dot.visible);
+    assert.equal(dot.hollow,status==='incomplete');
+    if(dot.hollow)assert.ok(dot.outlined,'a missing receipt must have a visible ring');
+   }
+   return b;
+  };
+  const checkReceiptRows=async(v,states)=>{
+   await receipts.waitFor();
+   assert.match(await receipts.innerText(),new RegExp('第\\s*'+v+'\\s*版'));
+   const rows=await receipts.locator('p').evaluateAll(list=>list.map(p=>p.textContent.replace(/\s/g,'')));
+   assert.deepEqual(rows.sort(),states.map((s,i)=>names[peers[i]]+s).sort());
+  };
+  const mark=(who,v,at)=>page.evaluate(([person,version,ms])=>__ccx.markAs(person,'fixture-v'+version,ms),[who,v,at]);
   const badge=page.locator(open+' .thread-unread');
   const close=async()=>{await thread.locator('.thread-close').tap();await thread.waitFor({state:'hidden'});};
   const unread=async n=>{
@@ -234,7 +267,7 @@ async function exercise(browser,profile,standalone){
    // by screen coordinate so actionability checks cannot mask click-through.
    await setup(1);
    const original=await state();
-   const receipts=thread.locator('.thread-receipts'),count=message(1).locator('.thread-count');
+   const count=message(1).locator('.thread-count');
    const full=message(1).locator('.thread-whole-link'),shade=thread.locator('.thread-shade');
    const rest=async el=>{
     await settle(page);
@@ -250,12 +283,14 @@ async function exercise(browser,profile,standalone){
     assert.ok(await full.evaluate(el=>!el.closest('[inert]')),'uncovered controls must work again');
    };
    await tap(open);await count.waitFor();await rest(thread);
+   await receiptButton(1,'unread','2');
    const box=await thread.boundingBox();
    assert.ok(box.y>2,'there is a tappable strip outside the group');
    const outside=()=>page.touchscreen.tap(width/2,Math.floor(box.y/2));
    const link=await full.boundingBox();
    const overLink=()=>page.touchscreen.tap(link.x+link.width/2,link.y+link.height/2);
    await openReceipts();
+   await checkReceiptRows(1,['未读','未读']);
    await receipts.locator('p').first().tap();
    assert.ok(await receipts.isVisible(),'tapping a reader must keep the panel open');
    const bottom=(await receipts.boundingBox()).y,card=await message(1).boundingBox();
@@ -296,7 +331,22 @@ async function exercise(browser,profile,standalone){
   await unread(0);
   await tap(open);await message(4).waitFor();
   assert.equal(await thread.locator('[data-message]').count(),4);
-  assert.equal(await message(1).locator('.thread-count:visible').count(),0);
+  assert.equal(await thread.locator('.thread-msg:not(.mine) [data-receipt]').count(),0);
+  const ring=await receiptButton(1,'incomplete');
+  await ring.tap();await checkReceiptRows(1,['未记录','未记录']);
+  const midnight=Date.parse('2025-08-16T00:00:00+09:00');
+  await mark(peers[0],1,midnight-60000);
+  await mark(peers[0],1,midnight+120000); // Another visit cannot move the first receipt.
+  await mark(peers[0],2,midnight+180000);
+  await mark(peers[1],2,midnight+360000);
+  await checkReceiptRows(1,['已读23:59','未记录']);
+  await receipts.locator('[data-dismiss]').tap();await receipts.waitFor({state:'hidden'});
+  await receiptButton(1,'incomplete');
+  const oldDot=await receiptButton(2,'read');
+  await oldDot.tap();await checkReceiptRows(2,['已读08-1600:03','已读08-1600:06']);
+  await receipts.locator('[data-dismiss]').tap();await receipts.waitFor({state:'hidden'});
+  await unread(0);
+  ok('expired saves distinguish a missing record from two recorded reads, with separate first times across Korean midnight');
   await page.waitForFunction(()=>__ccx.pictureFailure);
   assert.equal(await thread.locator('.thread-avatar img:visible').count(),0);
   assert.equal((await message(1).locator('.thread-avatar').innerText()).trim(),{dawei:'伟',yu:'于',boss:'店'}[id]);
@@ -492,25 +542,38 @@ async function exercise(browser,profile,standalone){
   assert.deepEqual(await page.evaluate(()=>window.__ccx.writes.slice().sort()),['fixture-v2','fixture-v3','fixture-v4']);
   await unread(0);
   ok('automatic read after actual visibility, once per submission including two-item amendments');
-  const count=message(1).locator('.thread-count');
+  assert.equal(await thread.locator('.thread-msg:not(.mine) [data-receipt]').count(),0);
+  const count=await receiptButton(1,'unread','2');
   await count.scrollIntoViewIfNeeded();
-  assert.equal((await count.innerText()).trim(),'2');
-  const peers=['dawei','yu','boss'].filter(who=>who!==id);
-  await page.evaluate(who=>__ccx.markAs(who,'fixture-v1'),peers[0]);await settle(page);
-  assert.equal((await count.innerText()).trim(),'1');
+  const base=await page.evaluate(()=>Number(localStorage.getItem('fixture-clock')));
+  const times=[base-180000,base-60000];
+  const clocks=times.map(t=>new Date(t+9*3600000).toISOString().slice(11,16));
+  await mark(peers[0],1,times[0]);await settle(page);
+  await receiptButton(1,'unread','1');
   await count.tap();
-  const receipts=page.locator('.thread-receipts');
   await receipts.waitFor();
-  for(const who of peers)assert.ok((await receipts.innerText()).includes({dawei:'大伟',yu:'于姐',boss:'老板娘'}[who]));
+  const readerRows=()=>receipts.locator('p').evaluateAll(list=>list.map(p=>p.textContent.replace(/\s/g,'')));
+  assert.ok((await readerRows()).some(row=>row.startsWith(names[peers[0]]+'已读')&&row.endsWith(clocks[0])));
+  assert.ok((await readerRows()).includes(names[peers[1]]+'未读'));
   await receipts.locator('[data-dismiss]').tap();await receipts.waitFor({state:'hidden'});
   await count.tap();await receipts.waitFor();
+  await mark(peers[1],1,times[1]);await settle(page);
+  const both=await readerRows();
+  assert.equal(both.length,2);
+  for(const [i,who] of peers.entries())assert.ok(both.some(row=>row.startsWith(names[who]+'已读')&&row.endsWith(clocks[i])));
+  ok('the second receipt updates the open panel with a distinct time for each reader');
   await pull(receipts.locator('.thread-grip'));
   await receipts.waitFor({state:'hidden'});
   assert.ok(await thread.isVisible());
   ok('pulling down the read receipt panel leaves the group open');
-  await page.evaluate(who=>__ccx.markAs(who,'fixture-v1'),peers[1]);
-  await count.waitFor({state:'hidden'});
-  ok('two readers, one reader with names, then the sender badge disappears');
+  const readDot=await receiptButton(1,'read');
+  await readDot.tap({position:{x:5,y:22}}); // Deliberately outside the painted 8px dot.
+  await receipts.waitFor();assert.deepEqual(await readerRows(),both);
+  await thread.locator('.thread-shade').tap({position:{x:10,y:25}});
+  await receipts.waitFor({state:'hidden'});
+  assert.ok(await thread.isVisible());
+  assert.deepEqual(await page.evaluate(()=>__ccx.writes.slice().sort()),['fixture-v2','fixture-v3','fixture-v4']);
+  ok('2 then 1 then a tappable dot for the author only, with no extra writes or tap-through');
   for(const [v,key,cat] of [[2,'cn:73','cn'],[3,'kr:67','kr'],[4,'cn:71','cn'],[4,'kr:49','kr']]){
    await message(v).locator('[data-jump-id="'+key+'"]').tap();
    await thread.waitFor({state:'hidden'});await settle(page);
@@ -562,6 +625,8 @@ async function exercise(browser,profile,standalone){
   }
   await message(5).waitFor();
   assert.equal(await thread.locator('[data-message]').count(),5);
+  await receiptButton(1,'read');
+  assert.equal(await message(5).locator('[data-receipt]').count(),0);
   assert.match(await message(5).innerText(),/油菜/);
   await message(5).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   await page.waitForFunction(()=>__ccx.writes.includes('fixture-v5'));

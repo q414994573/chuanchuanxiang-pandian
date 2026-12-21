@@ -200,12 +200,60 @@ test('each revision expires exactly eight hours from its own timestamp, includin
   reader.state.now=sender.state.now=m.at+8*hour-1;
   assert(reader.unread(m));assert.equal(sender.peers(m).length,2);
   reader.state.now=sender.state.now=m.at+8*hour;
-  assert(!reader.unread(m));assert(!reader.see(m,m.parts[0]));assert.deepEqual(sender.peers(m),[]);
+  assert(!reader.unread(m));assert(!reader.see(m,m.parts[0]));
+  assert.equal(sender.peers(m).length,2,'only the reminder expires, not the sender’s history');
+  assert.equal(sender.receipt(m).state,'incomplete');
   assert(reader.unread(model.messages.find(n=>n.at>m.at&&n.uid!=='yu')));
  }
  assert(!Thread.live({...first,at:null},base));assert(!Thread.live({...first,at:NaN},base));
  assert.equal(model.byId.get(first.id),first,'expiry keeps history');
  await turn();assert.deepEqual(reader.sent,[]);
+});
+test('receipt counts turn into a permanent read dot, isolated by revision and sender',()=>{
+ const s=client({uid:'wei'}),yu=read(first,'yu'),boss=read(first,'boss',base+4*hour);
+ assert.equal(s.receipt(first).missing,2);
+ s.sync([yu,read(add,'boss')]);
+ assert.deepEqual([s.receipt(first).state,s.receipt(first).missing],['unread',1]);
+ s.sync([yu,read(add,'boss'),boss]);
+ assert.deepEqual([s.receipt(first).state,s.receipt(first).missing],['read',0]);
+ assert.equal(s.receipt(byYu),null);
+ assert.equal(s.receipt({...first,name:'未登记'}),null);
+ assert.equal(client().receipt(first),null);
+ s.state.now=first.at+8*hour;
+ assert.equal(s.receipt(first).state,'read');
+ assert.equal(s.receipt(add).state,'unread');
+ s.state.now+=24*hour;
+ assert.equal(s.receipt(add).state,'incomplete');
+ const reopened=client({uid:'wei',now:()=>s.state.now});
+ reopened.sync([yu,boss,read(add,'boss')]);
+ assert.deepEqual(reopened.receipt(first),s.receipt(first));
+ assert.deepEqual(reopened.receipt(first).rows.map(p=>p.readAt),[yu.readAt,boss.readAt]);
+ assert.deepEqual(reopened.sent,[]);
+});
+test('a missing receipt stops counting at exactly eight hours even if the panel is open',()=>{
+ const s=client({uid:'wei'}),yu=read(first,'yu'),boss=read(first,'boss',base+7*hour);
+ s.sync([yu]);
+ s.state.now=first.at+8*hour-1;
+ assert.equal(s.receipt(first).state,'unread');
+ s.state.now++;
+ assert.deepEqual(s.receipt(first),{state:'incomplete',missing:1,rows:[
+  {name:'于姐',readAt:yu.readAt},{name:'老板娘',readAt:undefined}
+ ]});
+ s.sync([yu,boss]); // A server snapshot may arrive after the reminder expired.
+ assert.equal(s.receipt(first).state,'read');
+ assert.equal(s.receipt(add).missing,2);
+ assert.deepEqual(s.sent,[]);
+});
+test('invalid timestamps, other authors and duplicate rows cannot complete a receipt',()=>{
+ const s=client({uid:'wei'}),yu=read(first,'yu');
+ for(const invalid of [null,0,-1,NaN,Infinity,1e20,'123']){
+  s.sync([yu,yu,read(first,'boss',invalid),{...read(first,'wei'),name:'老板娘'},read(add,'boss')]);
+  assert.equal(s.receipt(first).missing,1);
+ }
+ s.sync([read(first,'yu',base+2*hour),yu,{...yu,uid:'another',readAt:base+3*hour},read(first,'boss')]);
+ assert.equal(s.receipt(first).rows[0].readAt,yu.readAt);
+ s.sync([yu,read(first,'yu',base+2*hour)]);
+ assert.equal(s.receipt(first).rows[0].readAt,yu.readAt);
 });
 test('only the sender can inspect peer counts, based on distinct member receipts for this exact mutation',()=>{
  const sender=client({uid:'wei'}),reader=client();

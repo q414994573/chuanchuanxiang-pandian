@@ -69,7 +69,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
   }
   panel.hidden=shade.hidden=!m;
   for(const child of dialog.children)if(child!==panel&&child!==shade)child.inert=!!m;
-  // Live updates can replace the old counter or remove it after the last read.
+  // Restore focus by revision even if the counter changed while the panel was open.
   const button=m?panel.querySelector('[data-dismiss]'):
    [...dialog.querySelectorAll('[data-receipt]')].find(b=>b.dataset.receipt===panel.dataset.mid);
   (button||dialog.querySelector('.thread-close')).focus({preventScroll:true});
@@ -146,10 +146,13 @@ function create({win,doc,now,valid,canRead,go,warning}){
   if(ends.length)due=setTimeout(()=>{paint();scheduleExpiry();},Math.min(2147483000,Math.max(1,Math.min(...ends)-time+5)));
  }
  function counters(m){
-  if(!own(m)||!M.live(m,now())||!M.members.includes(m.name))return '';
-  const peers=ledger.peers(m),n=peers.filter(r=>!r.readAt).length;
+  const info=ledger.receipt(m);
+  if(!info)return '';
   if(!ready)return '<small class="thread-sync">同步中</small>';
-  return n?'<button type="button" class="thread-count" aria-haspopup="dialog" aria-label="'+n+' 人未读，查看阅读情况" data-receipt="'+E(m.id)+'">'+n+'</button>':'';
+  const {state,missing}=info;
+  const label=state==='read'?'全部已读':missing+(state==='unread'?' 人未读':' 人未记录');
+  const content=state==='unread'?missing:'<span class="thread-dot" aria-hidden="true"></span>';
+  return '<button type="button" class="thread-count" data-state="'+state+'" aria-haspopup="dialog" aria-label="第 '+m.revision+' 版，'+label+'，查看阅读情况" data-receipt="'+E(m.id)+'">'+content+'</button>';
  }
  function status(n){
   return '<button type="button" class="thread-launch" data-act="order-thread">订货群<span class="thread-unread"'+(n?'':' hidden')+'>'+n+'</span></button>';
@@ -221,9 +224,12 @@ function create({win,doc,now,valid,canRead,go,warning}){
    (mine?'<span class="thread-counter">'+counters(m)+'</span>':'')+'</article>';
  }
  function receipt(m){
-  const rows=ledger.peers(m);
-  return !ready?'阅读状态同步中':rows.length?'<b>第 '+m.revision+' 版 · 阅读情况</b>'+rows.map(({name,readAt})=>
-   '<p>'+E(name)+' <span>'+(readAt?'已读　'+E(T.show(readAt,m.date)):'未读')+'</span></p>').join(''):'这条消息已满 8 小时，已停止显示阅读情况。';
+  if(!ready)return '阅读状态同步中';
+  const info=ledger.receipt(m);
+  if(!info)return '暂无阅读记录';
+  const absent=info.state==='incomplete'?'未记录':'未读';
+  return '<b>第 '+m.revision+' 版 · 阅读情况</b>'+info.rows.map(({name,readAt})=>
+   '<p>'+E(name)+' <span>'+(readAt?'已读　'+E(T.show(readAt,m.date)):absent)+'</span></p>').join('');
  }
  function paint(){
   if(!active()||!model||!hasUI())return;

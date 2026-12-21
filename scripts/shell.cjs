@@ -64,5 +64,5 @@ const manifest=JSON.stringify({version,build,digests});
 fs.writeFileSync(file,worker.replace(workerSlot,'const shellManifest='+manifest+';'));
 // Network-only. Keep release lookup out of both versioned shell caches and
 // the standby's mirror. Its payload is never used to choose a script URL.
-const summary='阅读情况、订货群、说明等弹窗轻点外部只收起最上层。保留下滑手势，保护未应用的筛选、修改及重要确认。';
+const summary='订货群里，自己发的消息从 2、1 变成灰绿色实心点。点数字或圆点可看首次已读时间。满 8 小时仍缺回执时显示灰色空心圈。';
 fs.writeFileSync('ordering/release.json',JSON.stringify({build,version,entry:digests['index.html'],summary})+'\n');

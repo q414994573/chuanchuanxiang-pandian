@@ -108,18 +108,32 @@ function ledger({uid,id,key,storage,now,post,changed}){
  function sync(rows){
   receipts.clear();
   for(const r of rows){
-   if(!r?.uid||!r.mutationId||!r.name||!Number.isFinite(r.readAt))continue;
+   if(!r?.uid||!r.mutationId||!r.name||!Number.isFinite(r.readAt)||r.readAt<=0||
+      !Number.isFinite(new Date(r.readAt).getTime()))continue;
    if(r.uid===uid){pending.delete(r.mutationId);done.add(r.mutationId);}
    if(!receipts.has(r.mutationId))receipts.set(r.mutationId,new Map());
-   receipts.get(r.mutationId).set(r.uid,r);
+   const group=receipts.get(r.mutationId);
+   if(!group.has(r.uid)||r.readAt<group.get(r.uid).readAt)group.set(r.uid,r);
   }
   persist();changed();
  }
  function peers(m){
-  if(m.uid!==uid||!live(m,now())||!members.includes(m.name))return [];
-  const rows=[...(receipts.get(m.id)?.values()||[])];
-  return members.filter(n=>n!==m.name).map(name=>({name,readAt:rows.find(r=>r.name===name&&r.uid!==uid)?.readAt}));
+  if(m.uid!==uid||!members.includes(m.name))return [];
+  const times=new Map();
+  for(const r of receipts.get(m.id)?.values()||[]){
+   if(r.uid!==uid&&r.readAt<(times.get(r.name)??Infinity))times.set(r.name,r.readAt);
+  }
+  return members.filter(n=>n!==m.name).map(name=>({name,readAt:times.get(name)}));
  }
- return {unread,see,sync,peers,retry(model){for(const m of model.messages)send(m);}};
+ // Only reminders and new acknowledgements expire. Keep confirmed timestamps
+ // in the sender's view for as long as the corresponding revision is available.
+ function receipt(m){
+  const rows=peers(m);
+  if(!rows.length)return null;
+  const missing=rows.filter(r=>r.readAt===undefined).length;
+  const state=!missing?'read':live(m,now())?'unread':'incomplete';
+  return {state,missing,rows};
+ }
+ return {unread,see,sync,peers,receipt,retry(model){for(const m of model.messages)send(m);}};
 }
 module.exports={build,live,lifetime,qty,line,summary,summaryValue,members,ledger};

@@ -1,1 +1,1 @@
-{"build":"aa739d22a5461d56","version":"f68e9b8ef4ee6da6","entry":"84620c1caa5e3771be0342c54c63bc901d9c23c602a2a73a72a5af832bf79bb1","summary":"阅读情况、订货群、说明等弹窗轻点外部只收起最上层。保留下滑手势，保护未应用的筛选、修改及重要确认。"}
+{"build":"c1f0a15b5ab8a287","version":"62b9eeee7a9453ba","entry":"c34e334a20a8d21a96c618c254ebba8f3ee2d3a44d9f2b8d826ab39c8e202d80","summary":"订货群里，自己发的消息从 2、1 变成灰绿色实心点。点数字或圆点可看首次已读时间。满 8 小时仍缺回执时显示灰色空心圈。"}
