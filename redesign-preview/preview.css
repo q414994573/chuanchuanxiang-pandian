@@ -79,7 +79,7 @@ h1{font-size:22px;margin:4px 0 8px}
 .go{margin-top:6px;border:0;background:var(--red);color:#fff}
 .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .keys button{min-height:46px;border:0;border-radius:12px;background:#fff;font-size:22px;font-weight:800}
-.step{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;margin-bottom:6px}
+.step{display:grid;margin-bottom:6px}
 .step button{min-height:46px;border-radius:12px;border:1px solid var(--line);background:#fff;font-weight:800}
 .dock{position:fixed;left:0;right:0;bottom:calc(var(--tabs) + env(safe-area-inset-bottom));z-index:25;padding:8px;background:#fff;border-top:1px solid var(--line)}
 body.key-open .dock{display:none}
@@ -284,8 +284,9 @@ body.compact-keyboard .bar>:not(.count-columns,.textbar,#search-edit-tools),
 body.compact-keyboard :is(.order-actions,.order-export-note,.search-result-note,.dock,[aria-label="订货文字预览"]){display:none}
 body.compact-keyboard .bar{min-height:0}
 .amend-editor{max-width:100%;min-width:0;text-align:center;display:flex;align-items:center;justify-content:center;gap:.2em;border:2px solid var(--red);border-radius:10px;padding:2px 4px;color:var(--ink);background:white;font-weight:800;font-size:16px}
-.amend-editor input{width:4ch;min-width:1ch;flex:1;border:0;outline:0;color:inherit;background:transparent;font:inherit;text-align:right}
-.amend-editor select{width:auto;max-width:65%}
+.amend-editor input{width:12ch;min-width:12ch;flex:1;border:0;outline:0;color:inherit;background:transparent;font:inherit;text-align:right}
+.amend-editor:has(select){flex-wrap:wrap}
+.amend-editor select{width:auto;max-width:100%;flex:none}
 .amend-pad .fold{margin-left:auto}
 
 .search-cell .num{font-size:18px;font-weight:700;color:var(--ink);min-height:44px;background:transparent;border:0}
@@ -328,6 +329,11 @@ input[data-scope-cat]{width:auto;min-height:20px;margin:4px 8px}
 .order:has(.product-edits){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:0 8px}
 .order:has(.product-edits)>div,.product-edits{min-width:0;overflow-wrap:anywhere}
 .order:has(.product-edits)>div:nth-child(2){text-align:right;max-width:46vw}
+/* Only the active editor needs more than the read-only quantity column. */
+.order:has(.amend-editor select){display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.order:has(.amend-editor select)>div:nth-child(2){max-width:none}
+.search-hit .search-cell:has(.amend-editor){grid-column:1/-1}
+.search-hit:has(.amend-editor) .who:nth-last-child(2){grid-column:1/-1}
 .product-edits{grid-column:1/-1;font-size:14px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
 .product-edits summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:6px 2px}
 .product-edits summary::-webkit-details-marker{display:none}
@@ -479,6 +485,18 @@ button[data-act="logout"],button[data-act="amend-discard"]{color:#973329}
 button.review-line{display:block;width:100%;min-height:44px;background:transparent;color:inherit;border:0;border-top:1px solid #dcc195;text-align:left}
 .qty-risk{font-size:14px;color:#8a230f;font-weight:700;margin:3px 0}
 @media(max-height:700px){.line{padding-block:5px}.order{padding-block:6px}}
+/* Let the order toolbar scroll out of the reading area on short landscape
+   screens. The confirmation bar and navigation remain reachable throughout. */
+@media (max-height:500px) and (orientation:landscape){
+ body:not(.compact-keyboard) #app:has(#rows)>.bar{position:static}
+ .dock:has([data-act="confirm"],[data-act="review-gap"])>p{font-size:14px;margin:0 0 4px}
+}
+@media (max-height:500px) and (min-width:540px) and (orientation:landscape){
+ body:not(.compact-keyboard) .bar:has(>.order-search-entry){display:grid;grid-template-columns:minmax(0,1fr) 170px;column-gap:6px;padding-block:0 4px}
+ .bar:has(>.order-search-entry)>:not(.cats,.order-search-entry){grid-column:1/-1}
+ .bar .order-search-entry{margin:0;padding:4px 8px;font-size:13px;line-height:1.25}
+ .bar .count-stage,.bar .backup-status:not(:has(button)){margin-block:2px;padding-block:0}
+}
 ccx-phone-settings .card>button,.card>.latest-action>button{min-height:48px;width:100%}
 ccx-phone-settings .card>button+button{margin-top:8px}
 

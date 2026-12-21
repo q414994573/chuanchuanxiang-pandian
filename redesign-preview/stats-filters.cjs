@@ -80,7 +80,7 @@ const sorts=new Map([
  ['decline',['change',1]],['variance',['cv',-1]],['catalog',['catalog',1]]
 ]);
 
-function filterRows(data,prior,f={}){
+function filterRows(data,prior,f={},aliasesOf=()=>[]){
  const priorById=new Map(prior?.items.map(r=>[r.p.id,r]));
  const words=String(f.query||'').trim().split(/\s+/).filter(Boolean).map(norm);
  const sort=sorts.get(f.sort);
@@ -90,7 +90,7 @@ function filterRows(data,prior,f={}){
   if(f.cats?.length&&!f.cats.includes(Flow.catOf(p)))return;
   if(f.unit&&!r.units.has(f.unit))return;
   if(words.length){
-   const names=[p.name,p.alias,Names.large(p),Names.small(p),...Names.searchNames(p)].map(norm);
+   const names=[p.name,p.alias,Names.large(p),Names.small(p),...Names.searchNames(p),...aliasesOf(p)].map(norm);
    if(!words.every(word=>names.some(name=>name.includes(word))))return;
   }
   const m=metrics(r,priorById.get(p.id),f.unit);

@@ -186,9 +186,13 @@ async function route(page){page.setDefaultTimeout(5000);page.on('pageerror',e=>r
      await setup(page,role,mode);await settings(page,true,true);await tab(page,'order');await tap(orderCell(page,'kr:7'));const said=(await metrics(page)).speech.texts.length;await key(page,'2');await key(page,'0');assert.equal((await row(page,'kr:7')).quantity,'20');assert.equal((await metrics(page)).speech.texts.length,said);assert.equal((await state(page)).speaking,true);await page.evaluate(()=>window.__ccx.flush());assert.equal((await state(page)).dirty,false);await close(page);
      await search(page,'腐竹');await tap(searchCell(page,'cn:33','qty'));await key(page,'8');assert.equal((await row(page,'cn:33')).quantity,'8');await close(page);assert.equal((await state(page)).orderSearchOpen,true);await tap(searchCell(page,'cn:33','qty'));assert.equal(await page.locator('[data-act="undo"],.undo').count(),0);assert.equal((await row(page,'cn:33')).quantity,'8');await key(page,'1');await key(page,'2');assert.equal((await row(page,'cn:33')).quantity,'12');return {orderQuantity:'20',searchQuantity:'8 → 12',mockCloudSaves:(await state(page)).saves};
     });
-    await runCase(prefix+' plus and minus consume replacement selection and keep their arithmetic',async()=>{
-     await setup(page,role,mode);await tab(page,'order');await tap(orderCell(page,'kr:7'));await tap(page.locator('[data-act="plus"]'));assert.equal((await row(page,'kr:7')).quantity,'13');await key(page,'8');assert.equal((await row(page,'kr:7')).quantity,'138');await close(page);
-     await tap(orderCell(page,'kr:8'));await tap(page.locator('[data-act="minus"]'));assert.equal((await row(page,'kr:8')).quantity,'11');await close(page);return {plusThenDigit:'138',minus:'11'};
+    await runCase(prefix+' order number keys match count and digit 1 directly replaces the selected value',async()=>{
+     await setup(page,role,mode);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));
+     const keys=()=>page.locator('.pad [data-act="key"]').evaluateAll(nodes=>nodes.map(el=>el.dataset.key));
+     const countKeys=await keys();await close(page);await tab(page,'order');await tap(orderCell(page,'kr:7'));
+     assert.deepEqual(await keys(),countKeys);assert.equal(await page.locator('.pad [data-act="plus"],.pad [data-act="minus"]').count(),0);
+     await key(page,'1');assert.equal((await row(page,'kr:7')).quantity,'1');await key(page,'8');await close(page);
+     assert.equal((await row(page,'kr:7')).quantity,'18');assert.equal((await row(page,'kr:8')).quantity,'12');return {replacement:'12 → 1 → 18',countKeys};
     });
     await runCase(prefix+' speech controls add zero keypad height or list obstruction',async()=>{
      await setup(page,role,mode);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));const off=await geometry(page);await close(page);await settings(page,true,true);await tab(page,'count');await tap(countCell(page,'kr:7','qty'));const on=await geometry(page);

@@ -252,3 +252,22 @@ test('unavailable local storage does not block a valid read or produce a duplica
  assert(c.see(first,'whole'));await turn();assert(!c.unread(first));assert(!c.see(first,'whole'));
  c.retry(model);await turn();assert.deepEqual(c.sent,[first.id]);
 });
+test('unit-only edits at zero show the actual current unit in summary and detail',()=>{
+ const id='cn:45',cats=new Set(['cn']);
+ const changed=revision(2,{},'yu',{unit:'박스'});
+ const pair=build([revision(1,{}),changed]);
+ const item=Thread.summary(pair,pair.messages.slice(1)).changes[0];
+ assert.equal(item.previous,'봉');assert.equal(item.next,'박스');
+ assert.equal(Thread.summaryValue(pair.order,item,cats),item.next);
+ assert.equal(Thread.summaryValue(pair.order,item,new Set()),'已移出本单');
+ for(const [amount,unit,expected] of [[0,'봉','봉'],[3,'박스','3박스']]){
+  const latest=build([revision(1,{}),changed,revision(3,{[id]:amount},'boss',{unit})]);
+  for(const selected of [latest.messages.slice(1,2),latest.messages.slice(1)]){
+   const change=Thread.summary(latest,selected).changes[0];
+   assert.equal(Thread.summaryValue(latest.order,change,cats),expected);
+  }
+ }
+ const cancelled=build([revision(1,{[id]:1}),changed]);
+ const cancellation=Thread.summary(cancelled,cancelled.messages.slice(1)).changes[0];
+ assert.equal(Thread.summaryValue(cancelled.order,cancellation,cats),'不订');
+});

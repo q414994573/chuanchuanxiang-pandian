@@ -20,11 +20,19 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
  .replace('localStorage.clear();','shopEpoch=null;localStorage.removeItem(KEY);')
  .replace(' state(){return {draftValues:',`
  draftRows(){return C.clone(draft.items);},
- storeDraft(reader){
+ storeDraft(reader,full=false){
   this.setup(reader==='dawei'?'owner':'editor','draft');
   member.active=true;
   draft=Core().create(source,koreaDay(Date.now()),'count-browser-fixture');
   draft.scope=['kr'];draft.seen={};screen='count';field='qty';
+  if(full){
+   draft.scope=['kr','cn','other','drinks'];
+   draft.items['cn:45'].unit='봉';draft.items['other:11'].unit='세트';
+   for(const p of draft.catalog)Core().edit(draft,p.id,'quantity','1');
+   peerApi.amend=async()=>{throw Error('unexpected amendment');};
+   shopEpoch=sessionEpoch;
+   clockAnchor={ms:Date.now(),source:'server',wall:Date.now(),tick:clockTick(),slack:0,epoch:sessionEpoch};
+  }
   peerLatest=peerBase={...peerBase,date:draft.date,draft:C.clone(draft)};
   saveLocalEnvelope();render();window.scrollTo(0,0);
  },
@@ -95,11 +103,14 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   };
   this.reads=0;
   peerApi.read=()=>{this.reads++;return new Promise(resolve=>{this.resume=()=>resolve(C.clone(peerBase));});};
-  this.pushFifth=()=>{
+  this.allowChanges=()=>{peerApi.amend=async()=>{throw Error('unexpected amendment');};render();};
+  this.pushFifth=(switchUnit=false)=>{
    if(version!==4||order.revision!==4)throw Error('v5 requires v4');
    const next=C.clone(order),nextDraft=C.clone(draft);
    next.revision=5;next.mutationId='fixture-v5';next.updatedAt=new Date(base-60000).toISOString();
-   next.quantities['kr:48']=3000;nextDraft.items['kr:48'].quantity='3';
+   const target=switchUnit?'cn:45':'kr:48';
+   next.quantities[target]=3000;nextDraft.items[target].quantity='3';
+   if(switchUnit)next.units[target]=nextDraft.items[target].unit='박스';
    next.snapshot=JSON.stringify(nextDraft);
    versions.unshift(next);
    api.read=async()=>C.clone(next);api.history=async()=>C.clone(versions);
@@ -639,6 +650,62 @@ async function exercise(browser,profile,standalone){
   const searched=await page.evaluate(()=>window.__ccx.draftRows());
   assert.equal(searched['kr:7'].quantity,'2');assert.equal(searched['kr:68'].quantity,'3');
   ok('switching order search from scallions to kimchi keeps edits on their intended products');
+
+  await page.reload();await page.evaluate(id=>window.__ccx.storeDraft(id,true),id);
+  await tap('.tabs [data-tab=order]');await size(page,height,width);
+  await page.evaluate(()=>window.scrollTo(0,620));await settle(page);
+  assert.ok(await page.evaluate(()=>{
+   const top=Math.max(0,...Array.from(document.querySelectorAll('.banner,.bar'),el=>el.getBoundingClientRect().bottom));
+   const bottom=document.querySelector('.dock').getBoundingClientRect().top;
+   const confirm=document.querySelector('[data-act=confirm]'),r=confirm.getBoundingClientRect();
+   return confirm.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))&&
+    Array.from(document.querySelectorAll('#rows .order'),el=>el.getBoundingClientRect()).some(r=>r.top>=top&&r.bottom<=bottom);
+  }),'landscape must allow a full order row together with the confirmation button');
+  await size(page,width,height);
+  ok('short landscape order list has room for full rows above confirmation');
+
+  const editableOrder=async()=>{await page.reload();await setup();await page.evaluate(()=>__ccx.allowChanges());};
+  const openProduct=product=>tap('[data-act=amend-open][data-id="'+product+'"]');
+  const unit=page.locator('[data-amend-unit]');
+  for(const typed of ['','1.0','2']){
+   const started=!!typed;
+   await editableOrder();await tab('cn');await openProduct('cn:45');
+   assert.equal(await input.inputValue(),'1');assert.equal(await unit.inputValue(),'봉');
+   for(const key of typed)await press(key);
+   await page.evaluate(()=>__ccx.pushFifth(true));
+   await page.waitForFunction(()=>__ccx.state().order?.revision===5);await settle(page);
+   assert.equal(await input.inputValue(),typed||'3');assert.equal(await unit.inputValue(),started?'봉':'박스');
+   if(!started){
+    assert.equal(await page.locator('[data-act=amend-save]').count(),0);
+    for(const k of '12.1234')await press(k);
+    assert.equal(await input.inputValue(),'12.123');
+    assert.ok(await input.evaluate(el=>el.clientWidth>=el.scrollWidth));
+   }
+   await tap('[data-act=amend-close]');
+   assert.equal(await page.locator('[data-act=amend-save]').isDisabled(),started);
+   assert.equal(await review.locator('.amend-conflict').count(),Number(started));
+   assert.match(await review.innerText(),/3박스/);
+  }
+  ok('peer revision refreshes a clean open quantity and unit together and protects a local edit');
+
+  await editableOrder();
+  for(const productId of ['kr:49','kr:68','kr:48']){
+   await openProduct(productId);await press('4');if(productId==='kr:48')await press('.');
+   await tap('[data-act=amend-close]');
+  }
+  assert.match(await review.locator('.amend-line').first().innerText(),/待填写/);
+  assert.equal(await page.locator('[data-act=amend-save]').isDisabled(),true);
+  ok('invalid third amendment is visible in the collapsed summary');
+
+  await editableOrder();await tap('[data-act=open-order-search]');
+  for(const [productId,term] of [['cn:45','莲藕粉耗子'],['other:11','小汤碗']]){
+   await find.fill(term);await openProduct(productId);await press('1');await press('2');await settle(page);
+   assert.equal(await input.inputValue(),'12');
+   assert.ok(await input.evaluate(el=>el.clientWidth>=el.scrollWidth));
+   assert.ok(await unit.evaluate(el=>el.clientWidth>=80&&el.getBoundingClientRect().right<=innerWidth));
+   await tap('[data-act=amend-close]');
+  }
+  ok('both special product editors have space for digits and their unit picker in search');
  }finally{await ctx.close();}
 }
 (async()=>{

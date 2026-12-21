@@ -90,7 +90,7 @@
     try{
       if(!uid||current?.uid!==uid||retired===generation||!enabled||!confirmed||registrationChecking||pending||
          !registration||boundaryFailed||Notification.permission!=='granted'||
-         localStorage.getItem(ownerKey)!==uid||localStorage.getItem(cleanupKey(uid)))return null;
+         localStorage.getItem(ownerKey)!==uid||pendingRelease(uid))return null;
       const record=localStorage.getItem(noticeBoundary);
       // Legacy cards have no recipient field. Missing storage on reload can
       // also mean the owner changed while storage was full. Establish a lower
@@ -119,22 +119,52 @@
     return response.status===204?null:response.json();
   }
   const cleanupKey=uid=>ownerKey+':release:'+uid;
+  // A full disk must not prevent either unsubscribe. Without a durable queue,
+  // revoke the opt-in marker first so a reload cannot silently re-register.
+  const releaseMemory=new Map();
+  function rememberRelease(uid,sub){
+    const key=cleanupKey(uid),raw=JSON.stringify(sub);
+    try{localStorage.setItem(key,raw);}
+    catch{
+      if(localStorage.getItem(ownerKey)===uid)localStorage.removeItem(ownerKey);
+      try{sessionStorage.setItem(key,raw);}
+      catch{releaseMemory.set(key,raw);}
+    }
+  }
+  function pendingRelease(uid){
+    const key=cleanupKey(uid),raw=localStorage.getItem(key);
+    if(raw)return raw;
+    // A fresh enrollment in another tab supersedes a tab-only retry.
+    if(localStorage.getItem(ownerKey)===uid)return null;
+    if(releaseMemory.has(key))return releaseMemory.get(key);
+    try{return sessionStorage.getItem(key);}catch{return null;}
+  }
+  function clearRelease(uid){
+    const key=cleanupKey(uid);
+    localStorage.removeItem(key);
+    releaseMemory.delete(key);
+    try{sessionStorage.removeItem(key);}catch{}
+  }
   async function revoke(sub,account){
     // The authenticated previous owner can release the server registration.
     // Keep a failed release on this phone so that owner can retry it later.
+    let released=false;
     if(account){
-      localStorage.setItem(cleanupKey(account.uid),JSON.stringify(sub));
-      try{await api('/unsubscribe',sub,account);localStorage.removeItem(cleanupKey(account.uid));}
+      rememberRelease(account.uid,sub);
+      try{await api('/unsubscribe',sub,account);released=true;}
       catch{/* Revoking the local subscription also stops delivery to this phone. */}
     }
-    if(!await sub.unsubscribe())throw Error('本机通知尚未关闭，请重试。');
+    let closed=false;
+    try{closed=await sub.unsubscribe();}catch{}
+    if(!closed)throw Error('本机通知尚未关闭，请重试。');
     localStorage.removeItem(ownerKey);
+    if(released)clearRelease(account.uid);
   }
   async function finishRelease(account){
-    const raw=localStorage.getItem(cleanupKey(account.uid));
+    const raw=pendingRelease(account.uid);
     if(!raw)return;
     await api('/unsubscribe',JSON.parse(raw),account);
-    localStorage.removeItem(cleanupKey(account.uid));
+    clearRelease(account.uid);
   }
   class Settings extends HTMLElement {
     connectedCallback(){this.paint();}
@@ -306,7 +336,7 @@
           if(local&&owner!==account.uid){
             await revoke(local,previousAccount?.uid===owner?previousAccount:null);local=null;
           }
-          if(localStorage.getItem(cleanupKey(account.uid))){
+          if(pendingRelease(account.uid)){
             // Complete an interrupted local revocation before enabling this endpoint again.
             if(local){await revoke(local,account);local=null;}
             await finishRelease(account);
@@ -319,11 +349,12 @@
         if(version!==generation)return;
         publicKey=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));enabled=!!sub;
         keyCheck=compareKey(sub);
-        if(!sub&&Notification.permission!=='denied'&&localStorage.getItem(ownerKey)===account.uid&&!localStorage.getItem(cleanupKey(account.uid))){
+        if(!sub&&Notification.permission!=='denied'&&localStorage.getItem(ownerKey)===account.uid&&!pendingRelease(account.uid)){
           note='本机订阅已失效，请重新开启本机通知。';
         }else if(sub && keyCheck==='不一致'){note='未确认。订阅公钥不一致，请重新登记本机通知。';}
         else if(sub && Notification.permission==='granted'){
           try{await serialize(async()=>{if(version!==generation||Notification.permission!=='granted')return;
+            if(localStorage.getItem(ownerKey)!==account.uid||pendingRelease(account.uid))return;
             await api('/subscribe',sub,account);if(version===generation)confirmed=true;});}
           catch(e){if(version===generation)note='未确认。'+(e.status?'HTTP '+e.status+'。':'')+'可重新登记本机通知。';}
         }

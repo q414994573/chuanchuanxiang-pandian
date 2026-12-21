@@ -2,8 +2,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const source=require('node:fs').readFileSync(require.resolve('../ordering/phone-push.js'),'utf8');
 
-function phone({samsung=false,permission='default',manager=true}={}){
- const events=[],store=new Map(),accounts=new Map(),device={sub:null,fail:false};
+function phone({samsung=false,permission='default',manager=true,prior}={}){
+ const {events=[],store=new Map(),accounts=new Map(),device={sub:null,fail:false},tab=new Map()}=prior||{};
  const user=uid=>({uid,getIdToken:async()=>uid});
  function subscription(endpoint){
   return {endpoint,keys:{},async unsubscribe(){events.push('local '+endpoint);device.sub=null;return true;}};
@@ -19,6 +19,7 @@ function phone({samsung=false,permission='default',manager=true}={}){
  let Settings;
  vm.runInNewContext(source,{window,document,Uint8Array,atob,btoa,crypto:require("node:crypto").webcrypto,setTimeout,clearTimeout,HTMLElement:class{replaceChildren(){}append(...els){this.card=els[0];}},
   customElements:{define:(tag,cls)=>{Settings=cls;}},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+  sessionStorage:{getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,v),removeItem:k=>tab.delete(k)},
   navigator:{userAgent:samsung?'Mozilla/5.0 SamsungBrowser/28.0 Chrome/130.0':'',serviceWorker:{register:async()=>reg,getRegistration:async()=>reg,ready:Promise.resolve(reg)}},
   Notification:notification,fetch:async(url,init)=>{
    const action=new URL(url).pathname,uid=init.headers.Authorization.split(' ')[1];
@@ -38,7 +39,7 @@ function phone({samsung=false,permission='default',manager=true}={}){
  document.createElement=()=>({setAttribute(){},append(...children){this.children=(this.children||[]).concat(children);}});
  function controls(){const el=new Settings();el.paint();return el.card.children;}
  async function toggle(){return controls()[1].onclick();}
- return {api:window.ccxPhone,user,events,accounts,device,toggle,controls,store,reg,notification};
+ return {api:window.ccxPhone,user,events,accounts,device,toggle,controls,store,reg,notification,tab};
 }
 test('same phone changes owner after logout with a reused endpoint',async()=>{
  const {api,user,events,accounts,toggle}=phone();
@@ -163,6 +164,126 @@ async function enrolled(samsung=false){
  await p.api.session(service,p.user('boss'));await p.toggle();
  return p;
 }
+const releaseKey=ownerKey+':release:boss';
+function quotaOnRelease(store){
+ const put=store.set.bind(store);
+ store.set=(k,v)=>{
+  if(k===releaseKey)throw Object.assign(Error('quota'),{name:'QuotaExceededError'});
+  return put(k,v);
+ };
+}
+for(const failure of ['returns false','throws'])test('closing survives reload when local unsubscribe '+failure,async()=>{
+ const p=await enrolled(),sub=p.device.sub,unsubscribe=sub.unsubscribe;
+ sub.unsubscribe=async()=>{if(failure==='throws')throw Error('browser failure');return false;};
+ await p.toggle();
+ assert.match(p.controls()[2].textContent,/本机通知尚未关闭/);
+ assert.equal(p.accounts.size,0);
+ assert.equal(p.api.noticeAccess('boss',upper),null);
+ assert.equal(JSON.parse(p.store.get(releaseKey)).endpoint,'fixture');
+ sub.unsubscribe=unsubscribe;
+ const next=phone({prior:p,permission:'granted'});
+ await next.api.session(service,next.user('boss'));
+ assert.equal(next.controls()[1].textContent,'开启本机通知');
+ assert.equal(next.device.sub,null);
+ assert.equal(next.store.has(ownerKey),false);
+ assert.equal(next.store.has(releaseKey),false);
+ assert.equal(next.accounts.size,0);
+ assert.deepEqual(next.events.filter(e=>e.startsWith('/subscribe')),['/subscribe boss']);
+ await next.toggle();
+ assert.equal(next.accounts.get('fixture'),'boss');
+});
+test('release metadata quota does not block logout or skip either unsubscribe',async()=>{
+ const p=await enrolled();
+ quotaOnRelease(p.store);
+ const preview=require('node:fs').readFileSync(require.resolve('../redesign-preview/preview.js'),'utf8');
+ const leave=vm.runInNewContext(preview.slice(preview.indexOf('async function leaveAccount('),preview.indexOf('function localAmendmentDescription('))+';leaveAccount',{
+  window:{ccxPhone:p.api},sessionEpoch:1,peerEnabled:true,peerViewing:true,peerSave:async()=>{},peerDirty:()=>false,peerFlight:null,
+  cloudConflict:false,orderFlight:false,orderStageWriting:false,dirtyCount:()=>0,unfinishedOrderInput:()=>false,
+  currentAmendment:()=>null,amendLocked:()=>false,auth:{},signOut:async()=>p.events.push('signOut')
+ });
+ await leave('logout');
+ assert.deepEqual(p.events.slice(-3),['/unsubscribe boss','local fixture','signOut']);
+ assert.equal(p.accounts.size,0);
+ assert.equal(p.device.sub,null);
+ assert.equal(p.tab.has(releaseKey),false);
+});
+for(const signedOut of [true,false])test('quota on release still clears previous owner on account change / signedOut='+signedOut,async()=>{
+ const p=await enrolled();
+ quotaOnRelease(p.store);
+ await p.api.session(service,null,signedOut);
+ await p.api.session(service,p.user('yu'));
+ assert.equal(p.accounts.size,0);
+ assert.equal(p.device.sub,null);
+ assert.equal(p.controls()[1].disabled,false);
+ await p.toggle();
+ assert.equal(p.accounts.get('fixture'),'yu');
+ assert.deepEqual(p.events.filter(e=>e.startsWith('/subscribe')),['/subscribe boss','/subscribe yu']);
+});
+test('offline opt-out with full storage retries only as the previous owner on tab reload',async()=>{
+ const p=await enrolled();
+ quotaOnRelease(p.store);
+ p.device.fail=true;
+ await p.api.detach();
+ assert.equal(p.device.sub,null);
+ assert.equal(p.accounts.get('fixture'),'boss');
+ assert.ok(p.tab.has(releaseKey));
+ p.device.fail=false;
+ const next=phone({prior:p,permission:'granted'});
+ await next.api.session(service,next.user('yu'));
+ assert.equal(next.accounts.get('fixture'),'boss');
+ await next.api.session(service,next.user('boss'));
+ assert.deepEqual(next.events.filter(e=>e.startsWith('/unsubscribe')),['/unsubscribe boss','/unsubscribe boss']);
+ assert.equal(next.tab.has(releaseKey),false);
+ assert.equal(next.accounts.size,0);
+});
+test('an older tab-only retry cannot revoke an explicit re-enrollment in another tab',async()=>{
+ const p=await enrolled();
+ quotaOnRelease(p.store);
+ p.device.fail=true;
+ await p.toggle();
+ assert.ok(p.tab.has(releaseKey));
+ p.device.fail=false;
+ const other=phone({prior:{...p,tab:new Map()},permission:'granted'});
+ await other.api.session(service,other.user('boss'));
+ await other.toggle();
+ assert.equal(other.controls()[1].textContent,'关闭本机通知');
+ await p.api.session(service,p.user('boss'));
+ assert.equal(p.controls()[1].textContent,'关闭本机通知');
+ assert.equal(p.accounts.get('fixture'),'boss');
+ assert.deepEqual(p.events.filter(e=>e.startsWith('/unsubscribe')),['/unsubscribe boss']);
+});
+test('deferred release is authenticated as the old owner and cannot delete another account on a reused endpoint',async()=>{
+ const p=await enrolled();
+ quotaOnRelease(p.store);
+ p.device.fail=true;
+ await p.api.detach();
+ assert.equal(p.device.sub,null);
+ p.accounts.set('fixture','yu');
+ p.device.fail=false;
+ await p.api.session(service,p.user('yu'));
+ assert.equal(p.events.filter(e=>e==='/unsubscribe yu').length,0);
+ assert.equal(p.tab.has(releaseKey),true);
+ await p.api.session(service,p.user('boss'));
+ assert.deepEqual(p.events.filter(e=>e.startsWith('/unsubscribe')),['/unsubscribe boss','/unsubscribe boss']);
+ assert.equal(p.tab.has(releaseKey),false);
+ assert.equal(p.accounts.get('fixture'),'yu');
+ assert.equal(p.device.sub,null);
+});
+test('when neither store can record the close, a retained endpoint loses permission to register automatically',async()=>{
+ const p=await enrolled(),sub=p.device.sub,unsubscribe=sub.unsubscribe;
+ quotaOnRelease(p.store);quotaOnRelease(p.tab);
+ sub.unsubscribe=async()=>false;
+ await p.toggle();
+ assert.equal(p.accounts.size,0);
+ assert.equal(p.store.has(ownerKey),false);
+ assert.match(p.controls()[2].textContent,/尚未关闭/);
+ sub.unsubscribe=unsubscribe;
+ const next=phone({prior:p,permission:'granted'});
+ await next.api.session(service,next.user('boss'));
+ assert.equal(next.accounts.size,0);
+ assert.equal(next.device.sub,null);
+ assert.deepEqual(next.events.filter(e=>e.startsWith('/subscribe')),['/subscribe boss']);
+});
 for(const samsung of [false,true]){
  const platform=samsung?'Samsung registration':'standard registration';
  test(platform+' only grants cleanup after enrollment and a trusted upper time bound',async()=>{

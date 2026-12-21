@@ -15,6 +15,18 @@ test('a group of duplicates keeps one complete independent copy',()=>{
  const d=make(),s=storage([[oldKey,raw(d)],[KEY+':recovery:101',raw(d)],[KEY+':restored:102',raw(d)]]);
  const p=scan(s);assert.equal(p.candidates.length,2);assert.equal(Cleanup.execute(s,p).removed,2);assert.equal(s.length,1);assert.equal(JSON.parse([...s.map.values()][0]).draft.id,d.id);
 });
+test('cleanup keeps both supplier handoff records while removing a proven duplicate',()=>{
+ const Dispatch=require('../redesign-preview/dispatch-memory.cjs');
+ const d=make(),s=storage([[KEY,raw(d)],[oldKey,raw(d)]]),memory=Dispatch.create(()=>s);
+ const ctx={namespace:KEY,uid:'test-owner',id:d.id,date:d.date,revision:1,headRevision:3};
+ for(const route of ['copy','share']){
+  assert.equal(memory.remember(ctx,'kr',route,[{id:'kr:7',name:'大葱',qty:'2',unit:'단'}]),true);
+ }
+ const before=[...s.map].filter(([key])=>key.startsWith(KEY+Dispatch.keyPrefix));
+ assert.equal(before.length,2);assert.equal(Cleanup.execute(s,scan(s)).removed,1);
+ assert.equal(s.getItem(oldKey),null);
+ for(const [key,value] of before)assert.equal(s.getItem(key),value);
+});
 for(const suffix of [':feedback',':product-speech',':search-activity',':before-shared:wrong',':recovery-cloud:123',':order-edit:uid:count-old',':order-edit:uid:count-old:recovery:123',':unknown:123'])test('never removes unrelated or unsupported storage '+suffix,()=>{
  const d=make(),k=KEY+suffix,s=storage([[KEY,raw(d)],[k,raw(d)]]);Cleanup.execute(s,scan(s));assert.equal(s.getItem(k),raw(d));
 });
