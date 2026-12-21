@@ -127,6 +127,32 @@ const {html}=Function('require','__dirname','__filename','process',prelude+'\nre
 const origin='https://store-phones.invalid/ordering/';
 const report={engine,passed:[],errors:[]};
 const settle=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+// Playwright's portable touchscreen API taps only. Drive the real sheet
+// listeners with one synthetic finger. Keep trusted taps for the controls.
+async function pull(target,{dy=155,dx=0,cancel=false,reachesTop=false}={}){
+ return target.evaluate(async(el,{dy,dx,cancel,reachesTop})=>{
+  const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+Math.min(25,box.height/2);
+  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+  const send=(type,progress)=>{
+   const point={identifier:9,target:el,clientX:x+dx*progress,clientY:y+dy*progress};
+   const done=type==='touchend'||type==='touchcancel',options={bubbles:true,cancelable:true};
+   const lists=t=>({touches:done?[]:[t],targetTouches:done?[]:[t],changedTouches:[t]});
+   let event;
+   try{event=new TouchEvent(type,{...options,...lists(new Touch(point))});}catch{}
+   // Some WebKit builds expose touch handlers but no public Touch constructor.
+   if(!event?.changedTouches?.length)event=Object.assign(new Event(type,options),lists(point));
+   return !el.dispatchEvent(event);
+  };
+  send('touchstart',0);
+  const claimed=send('touchmove',.3);
+  if(reachesTop)el.scrollTop=0; // Native scrolling would consume the first move.
+  await frame();
+  const last=send('touchmove',1);
+  await frame();
+  send(cancel?'touchcancel':'touchend',1);
+  return claimed||last;
+ },{dy,dx,cancel,reachesTop});
+}
 async function size(page,width,height){
  await page.setViewportSize({width,height});await settle(page);
  const layout=await page.evaluate(()=>[document.documentElement.clientWidth,document.documentElement.scrollWidth,window.innerHeight]);
@@ -194,6 +220,51 @@ async function exercise(browser,profile,standalone){
   await close();
   ok('failed avatar request does not interrupt messages or write receipts');
   ok('expired unread indicators disappear without deleting the message history');
+  {
+   const original=await state();
+   await size(page,width,640);
+   const header=thread.locator('header'),area=thread.locator('.thread-scroll');
+   const settled=async()=>{
+    await settle(page);
+    await thread.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+    return thread.evaluate(el=>el.getBoundingClientRect().top);
+   };
+   await tap(open);
+   const top=await settled();
+   const caption=await header.innerText();
+   assert.match(caption,/\d+月\d+日订货群/);
+   assert.match(caption,/第\s*4\s*版/);
+   for(const person of Object.values(names))assert.ok(!caption.includes(person),caption);
+   assert.equal(await message(1).locator('.thread-meta b').innerText(),names[id]);
+   await header.locator('.thread-grip').waitFor();
+   ok('the header retains the date and revision without a roster, and messages retain authors');
+   for(const gesture of [{dy:15},{dx:120,dy:25},{cancel:true}]){
+    await pull(header,gesture);
+    assert.ok(Math.abs(await settled()-top)<1,'short, horizontal and cancelled pulls restore the sheet');
+   }
+   const scrollDown=()=>area.evaluate(el=>{el.scrollTop=60;return el.scrollTop;});
+   assert.ok(await scrollDown()>0);
+   assert.equal(await pull(area,{reachesTop:true}),false,'a scroll starting inside history belongs to the message list');
+   assert.ok(Math.abs(await settled()-top)<1);
+   assert.ok(await scrollDown()>0);
+   await pull(header);
+   await thread.waitFor({state:'hidden'});
+   assert.ok(!await page.evaluate(()=>document.body.classList.contains('thread-open')));
+   ok('the header closes a scrolled group, but ordinary message scrolling and cancelled pulls do not');
+   await tap(open);await settled();
+   await area.evaluate(el=>el.scrollTop=0);await settle(page);
+   const item=message(2).locator('[data-jump-id]');
+   assert.ok(await pull(item),'top-edge swipe consumes the touch instead of tapping the product');
+   await thread.waitFor({state:'hidden'});
+   const current=await state();
+   assert.equal(current.screen,'order');
+   assert.equal(current.orderCat,original.orderCat);
+   assert.deepEqual(current.order,original.order);
+   assert.equal(await page.locator(back).count(),0);
+   assert.deepEqual(await page.evaluate(()=>__ccx.writes),[]);
+   await size(page,width,height);
+   ok('a fresh pull from the top dismisses the thread without opening a product or modifying the order');
+  }
   await page.reload();
   const sender=id==='dawei'?'yu':'dawei',third=Object.keys(names).find(who=>who!==sender&&who!==id);
   const banner=()=>page.locator('.changes-banner .thread-bar').innerText();
@@ -344,6 +415,11 @@ async function exercise(browser,profile,standalone){
   await receipts.waitFor();
   for(const who of peers)assert.ok((await receipts.innerText()).includes({dawei:'大伟',yu:'于姐',boss:'老板娘'}[who]));
   await receipts.locator('[data-dismiss]').tap();await receipts.waitFor({state:'hidden'});
+  await count.tap();await receipts.waitFor();
+  await pull(receipts.locator('.thread-grip'));
+  await receipts.waitFor({state:'hidden'});
+  assert.ok(await thread.isVisible());
+  ok('pulling down the read receipt panel leaves the group open');
   await page.evaluate(who=>__ccx.markAs(who,'fixture-v1'),peers[1]);
   await count.waitFor({state:'hidden'});
   ok('two readers, one reader with names, then the sender badge disappears');

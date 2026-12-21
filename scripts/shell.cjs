@@ -64,5 +64,5 @@ const manifest=JSON.stringify({version,build,digests});
 fs.writeFileSync(file,worker.replace(workerSlot,'const shellManifest='+manifest+';'));
 // Network-only. Keep release lookup out of both versioned shell caches and
 // the standby's mirror. Its payload is never used to choose a script URL.
-const summary='韩国食品新增 김치（泡菜），库存和订货单位均为 박스（箱）。从新建的盘货单开始使用，已有订单保留原清单。';
+const summary='订货群标题下不再显示成员名单。下拉标题栏，或在消息列表到顶后再下拉，即可收起。';
 fs.writeFileSync('ordering/release.json',JSON.stringify({build,version,entry:digests['index.html'],summary})+'\n');

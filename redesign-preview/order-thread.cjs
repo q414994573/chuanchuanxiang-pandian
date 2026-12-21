@@ -2,13 +2,14 @@
 const M=require('./thread-model.cjs');
 const T=require('./display-time.cjs');
 const Flow=require('./count-flow.cjs');
+const bindSwipe=require('./thread-swipe.cjs');
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readTag=(m,k)=>' data-read-message="'+E(m.id)+'" data-read-part="'+E(k)+'"';
 const portraits=new Map([['大伟','dawei'],['于姐','yu'],['老板娘','boss']]);
 const avatar=m=>'<span aria-hidden="true" data-portrait="'+(portraits.get(m.name)||'')+'" class="thread-avatar author-'+M.members.indexOf(m.name)+'">'+E(m.name==='大伟'?'伟':m.name==='于姐'?'于':m.name==='老板娘'?'店':m.name.slice(0,1))+'</span>';
 const changeText=c=>E(c.previous)+' → <b>'+E(c.next)+'</b>';
 function create({win,doc,now,valid,canRead,go,warning}){
- let ctx,model,ledger,ready=false,off,dialog,view,anchor,summaryList,shownAt=0;
+ let ctx,model,ledger,ready=false,off,dialog,swipe,view,anchor,summaryList,shownAt=0;
  let due,timer,renew,raf,autoKey='',syncRetry,readAttempts=0,newCount=0,focus=true,watchEpoch=0;
  const pending=new Map();
  const $=sel=>doc.querySelector(sel);
@@ -43,9 +44,15 @@ function create({win,doc,now,valid,canRead,go,warning}){
 
  function clearExposure(){pending.clear();clearTimeout(timer);}
  function close(){
+  swipe?.reset();swipe=null;
   const node=dialog;dialog=null;clearExposure();
   if(node){if(node.open)node.close();node.remove();doc.body.classList.remove('thread-open');}
   scanSoon();
+ }
+ function dismiss(){
+  const panel=dialog?.querySelector('.thread-receipts');
+  if(panel&&!panel.hidden){swipe?.reset();panel.hidden=true;scanSoon();}
+  else close();
  }
  function reset(){
   watchEpoch++;off?.();off=null;ready=false;ctx=null;model=null;ledger=null;anchor=null;summaryList=null;
@@ -203,7 +210,8 @@ function create({win,doc,now,valid,canRead,go,warning}){
   }
   const cats=new Set(listChanges().map(c=>c.cat));
   for(const dot of doc.querySelectorAll('[data-act="ordercat"] .mark.yellow'))dot.hidden=!cats.has(dot.parentElement.dataset.cat);
-  if(!dialog)return;
+  // Keep the active touch target attached until the pull ends.
+  if(!dialog||swipe?.busy())return;
   for(const node of dialog.querySelectorAll('.thread-counter')){
    const m=model.byId.get(node.closest('article').dataset.message);
    if(m)node.innerHTML=counters(m);
@@ -228,6 +236,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
   target.classList.add('thread-target');
  }
  function fill(target){
+  swipe?.reset();
   const area=dialog.querySelector('.thread-scroll'),status=dialog.querySelector('.thread-status');
   let list=model.messages;
   if(view==='summary'){
@@ -273,19 +282,21 @@ function create({win,doc,now,valid,canRead,go,warning}){
   if(view==='summary'){summaryList=unread().filter(m=>!m.first).map(m=>m.id);if(!summaryList.length)view='thread';}
   if(!dialog){
    const d=dialog=doc.createElement('dialog');d.className='ccx-thread';d.setAttribute('aria-label','订货群');
-   d.innerHTML='<header><button class="thread-close" type="button" data-full>‹ 订单</button><div><b>'+E(ctx.order.date.slice(5).replace('-','月'))+'日订货群</b><small>大伟　·　于姐　·　老板娘</small></div><span class="thread-now"></span></header>'+
+   const grip='<span class="thread-grip" aria-hidden="true"></span>';
+   d.innerHTML='<header>'+grip+'<button class="thread-close" type="button" data-full>‹ 订单</button><b>'+E(ctx.order.date.slice(5).replace('-','月'))+'日订货群</b><span class="thread-now"></span></header>'+
     '<div class="thread-status"></div><section class="thread-scroll"></section><button type="button" class="thread-new" hidden></button>'+
-    '<aside class="thread-receipts" hidden><div></div><button type="button" data-dismiss>收起</button></aside>'+
+    '<aside class="thread-receipts" hidden>'+grip+'<div></div><button type="button" data-dismiss>收起</button></aside>'+
     '<footer><button type="button" data-all>全部消息</button><button class="thread-return" type="button" data-full></button></footer>';
    doc.body.appendChild(d);
-   d.addEventListener('cancel',e=>{e.preventDefault();close();});
+   swipe=bindSwipe(d,{win,pause:clearExposure,resume:()=>{paint();scanSoon();},dismiss});
+   d.addEventListener('cancel',e=>{e.preventDefault();if(d===dialog)dismiss();});
    d.addEventListener('close',()=>{if(dialog===d)close();});
    d.addEventListener('click',e=>{
     e.stopPropagation();const b=e.target.closest('button');
     if(!b||!active()||d!==dialog)return;
     if(b.hasAttribute('data-full')){close();return;}
     const panel=d.querySelector('.thread-receipts');
-    if(b.hasAttribute('data-dismiss')){panel.hidden=true;scanSoon();return;}
+    if(b.hasAttribute('data-dismiss')){dismiss();return;}
     if(!model){warning('正在核对最新订单');return;}
     if(b.dataset.receipt){
      const m=model.byId.get(b.dataset.receipt);if(!m||!own(m))return;
@@ -331,7 +342,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
  }
  function scan(){
   clearTimeout(timer);
-  if(!model||!active()||!focus||doc.visibilityState!=='visible'||!doc.hasFocus?.()||!canRead()||
+  if(!model||!active()||!focus||swipe?.busy()||doc.visibilityState!=='visible'||!doc.hasFocus?.()||!canRead()||
     $('dialog[open]:not(.ccx-thread),#ccx-welcome,#ccx-start-help,#ccx-return-state')||dialog?.querySelector('.thread-receipts:not([hidden])')){
    clearExposure();return;
   }
@@ -356,13 +367,14 @@ function create({win,doc,now,valid,canRead,go,warning}){
  }
  if(hasUI()){
   win.addEventListener('scroll',scanSoon,{passive:true});
-  win.addEventListener('resize',scanSoon);
-  win.addEventListener('blur',()=>{focus=false;clearExposure();});
+  const interrupt=()=>{swipe?.reset();clearExposure();};
+  win.addEventListener('resize',()=>{swipe?.reset();scanSoon();});
+  win.addEventListener('blur',()=>{focus=false;interrupt();});
   win.addEventListener('focus',resume);
   win.addEventListener('online',resume);
   win.addEventListener('pageshow',resume);
-  win.addEventListener('pagehide',clearExposure);
-  doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clearExposure();else resume();});
+  win.addEventListener('pagehide',interrupt);
+  doc.addEventListener('visibilitychange',()=>{if(doc.hidden)interrupt();else resume();});
   doc.addEventListener('close',scanSoon,true);
  }
  function painted(){
