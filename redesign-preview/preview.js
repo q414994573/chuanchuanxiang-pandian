@@ -3944,7 +3944,7 @@ document.body.addEventListener('click',async e=>{
     const input=app.querySelector('[data-amend-qty]'),key=b.dataset.key;
     if(!input||input.dataset.amendQty!==amendmentCell||(key==='del'&&!input.value))return;
     if(Entry.input.guardZero(key,'qty',input.value,amendReplace)){toast('已保留原数量。取消请点「本次不订」，输入小数请先点小数点。');return;}
-    let raw=amendReplace?'':input.value;
+    let raw=amendReplace&&key!=='del'?'':input.value;
     if(key==='del')raw=raw.slice(0,-1);
     else if(key==='.'){if(raw.includes('.'))return;raw=(raw||'0')+'.';}
     else if(/^\d$/.test(key)&&raw.length<16){
@@ -4448,7 +4448,7 @@ async function changeLocal(id,hold=false){
   Recovery.validate(draft,source);draft.savedAt=Date.now();saveLocalEnvelope();
  }catch(e){draft=old;toast(Entry.sheet.message(e));return;}
  const q=document.getElementById('local-find').value;render();
- const input=document.getElementById('local-find');input.value=q;input.dispatchEvent(new Event('input'));toast('已保存在本机');
+ const input=document.getElementById('local-find');input.value=q;input.dispatchEvent(new Event('input',{bubbles:true}));toast('已保存在本机');
 }
 function checkpoint(record){
  if(!user||!record||sample||record.stage!=='draft')return;

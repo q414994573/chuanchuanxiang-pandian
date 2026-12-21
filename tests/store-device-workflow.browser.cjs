@@ -704,6 +704,10 @@ async function exercise(browser,profile,standalone){
    assert.ok(await input.evaluate(el=>el.clientWidth>=el.scrollWidth));
    assert.ok(await unit.evaluate(el=>el.clientWidth>=80&&el.getBoundingClientRect().right<=innerWidth));
    await tap('[data-act=amend-close]');
+   await openProduct(productId);await press('del');
+   assert.equal(await input.inputValue(),'1','backspace on selected 12 must remove only the last digit');
+   await press('5');assert.equal(await input.inputValue(),'15');
+   await tap('[data-act=amend-close]');
   }
   ok('both special product editors have space for digits and their unit picker in search');
  }finally{await ctx.close();}

@@ -297,7 +297,18 @@ test('offline draft stays local on reconnect and return',{hold:true,localDraft:t
  await p.evaluate(()=>{handoff.visible(false);handoff.visible(true);});
  await p.clock.fastForward(20000);
  assert.equal(await p.evaluate(()=>handoff.requests.length),1);
- assert.match(await p.locator('[data-local-row] [data-id="kr:21"]').innerText(),/7/);
+ const flower=p.locator('[data-local-row] [data-act="local-change"][data-id="kr:21"]');
+ assert.match(await flower.innerText(),/7/);
+ await p.locator('#local-find').fill('꽃빵');
+ const visible=p.locator('[data-local-row]:not([hidden])');
+ assert.equal(await visible.count(),1);
+ await p.locator('[data-act="local-defer"][data-id="kr:21"]').tap();
+ await p.clock.fastForward(300);
+ assert.match(await flower.innerText(),/待定/);
+ assert.equal(await p.locator('#local-find').inputValue(),'꽃빵');
+ assert.equal(await visible.count(),1);
+ assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('ccx-ordering-draft-v1')).draft.items['kr:21'].quantity),'7');
+ assert.equal(await p.evaluate(()=>handoff.requests.length),1);
 });
 test('reopening from More joins pending details',{},async({p,wait,reply,shown,done})=>{
  await wait();await shown('a',/明细/);

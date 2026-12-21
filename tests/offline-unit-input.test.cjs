@@ -7,7 +7,7 @@ const aliases=require('../redesign-preview/aliases.json').items;
 const {choices}=require('../cloud/unit-options.cjs');
 
 function offline(){
- const {h}=client('editor'),dialogs=[],find={value:'泡菜',dispatchEvent(){}};
+ const {h}=client('editor'),dialogs=[],find={value:'泡菜',dispatchEvent(event){this.filtered=event.type==='input'&&event.bubbles;}};
  h.ctx.Event=Event;
  h.ctx.navigator.onLine=false;
  h.ctx.aliasFile=aliases;
@@ -43,7 +43,7 @@ for(const [id,options] of Object.entries(choices)){
   assert.equal(row.stockUnit,before.draft.items[id].stockUnit);
   assert.equal(row.decision,'order');assert.equal(row.processed,true);assert.equal(after.draft.seen[id],true);
   assert.deepEqual(after.peerBase,before.peerBase);
-  assert.equal(find.value,'泡菜');
+  assert.equal(find.value,'泡菜');assert.equal(find.filtered,true);
   assert.equal(h.run('loadLocal();openLocalOnly(user)'),true);
   assert.ok(h.run('localOnlyHtml()').includes('2.125'+unit));
   assert.equal(h.run('Shared.merge(peerBase.draft,draft,peerBase.draft).items[item].unit'),unit);
