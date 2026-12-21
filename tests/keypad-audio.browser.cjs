@@ -27,6 +27,11 @@ const prelude=fs.readFileSync(runner,'utf8').split('(async()=>{\n const browser=
   const incoming=C.clone(peerBase);
   incoming.revision++;incoming.draft.items['kr:8'].quantity='6';peerReceive(incoming);
  },
+ deletionState(id){
+  const a=currentAmendment();
+  return {item:draft.items[id],seen:draft.seen[id],version:draft.contentVersion,held:heldPrev[id],
+   changes:a?.changes,stored:a&&sessionStorage.getItem(a.key)};
+ },
  state(){return {draftValues:C.clone(draft.items),screen,`);
 const {html}=Function('require','__dirname','__filename','process',prelude+'\nreturn {html};')(require,__dirname,runner,process);
 const report={engine,cases:[],errors:[],limitations:['Native Web Audio with simulated product narration. No phone speaker, hardware latency or vibration measurement.']};
@@ -109,6 +114,21 @@ async function exercise(browser,role,width){
   const ready=()=>page.waitForFunction(()=>window.sounds.ctx.some(c=>c.state==='running'));
   const mark=name=>report.cases.push({name:role+' '+width+' '+name,pass:true});
   const check=async(name,sequence)=>{assert.deepEqual(await events(),sequence,name);mark(name);await clear();};
+  const deleteThroughEmpty=async(label,id,initial,amending=false)=>{
+   const raw=async()=>amending?page.locator('[data-amend-qty]').inputValue():(await values()).draftValues[id].quantity;
+   const snapshot=()=>page.evaluate(id=>window.__ccx.deletionState(id),id);
+   assert.equal(await raw(),initial);
+   for(let n=initial.length;n>0;n--){
+    await key('del');
+    assert.equal(await raw(),initial.slice(0,n-1));
+   }
+   await check(label+' plays once per erased character',Array(initial.length).fill('del'));
+   const empty=await snapshot();
+   for(let n=0;n<3;n++)await key('del');
+   assert.equal(await raw(),'');
+   assert.deepEqual(await snapshot(),empty,label+' empty taps must leave the edit unchanged');
+   await check(label+' plays once per empty delete without changing data',['del','del','del']);
+  };
   const clean=async()=>{
    assert.deepEqual(await page.evaluate(()=>[window.sounds.untrusted,window.sounds.overlap]),[0,0]);
    assert.equal((await values()).reads,0);
@@ -126,9 +146,8 @@ async function exercise(browser,role,width){
   await check('all ten digits match their own recorded PCM with no additional tone',[...'1234567890']);
   await key('del');await page.waitForTimeout(820);
   await check('one deletion plays only the approved buzzer, no late remainder',['del']);
-  for(let n=0;n<10;n++)await key('del');
+  await deleteThroughEmpty('count','kr:7','123456789');
   assert.equal((await values()).draftValues['kr:7'].quantity,'');
-  await check('repeated deletes stop when empty',Array(9).fill('del'));
   for(const k of ['1','.','.','5','2','3','4'])await key(k);
   assert.equal((await values()).draftValues['kr:7'].quantity,'1.523');
   await check('decimal and too many fractional digits',['1','.','5','2','3']);
@@ -164,6 +183,9 @@ async function exercise(browser,role,width){
   await key('4');await key('6');await key('del');
   assert.equal((await values()).draftValues['kr:7'].quantity,'4');
   await check('master sound off keeps editing functional',[]);
+  await key('del');await key('del');
+  assert.equal((await values()).draftValues['kr:7'].quantity,'');
+  await check('master sound off also silences empty delete',[]);
   await action('close');await openFeedback();await toggle('sound');await ready();
   await setup('draft');await action('open-order-search');await page.locator('#find').fill('腐竹');
   await tap('[data-act=edit][data-id="cn:33"][data-field=qty]');await clear();await key('9');
@@ -173,6 +195,7 @@ async function exercise(browser,role,width){
   await key('2');await key('1');
   assert.equal((await values()).draftValues['cn:33'].quantity,'921');
   await check('node failure falls back to a click and never delays the next digit',['click','1']);
+  await deleteThroughEmpty('draft order','cn:33','921');
   await setup('finalized');
   const original=(await values()).order;
   await tap('[data-act=amend-open][data-id="kr:7"]');await clear();
@@ -180,6 +203,8 @@ async function exercise(browser,role,width){
   assert.equal(await page.locator('[data-amend-qty]').inputValue(),'7.2');
   assert.deepEqual((await values()).order,original);
   await check('local post-finalization editing, no submission',['7','.','5','del','2']);
+  await deleteThroughEmpty('amendment','kr:7','7.2',true);
+  assert.deepEqual((await values()).order,original);
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   await page.waitForTimeout(500);
   assert.equal(await page.evaluate(()=>window.sounds.active),0);await clean();

@@ -8,11 +8,11 @@ const Core=require('../count-core.js'),source=require('../current-order.json');
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const tap=()=>({isTrusted:true});
 const names=[...'0123456789.','del'];
-// Independent fingerprints of the accepted second audition. Prevent silent
+// Fingerprints of the accepted voices and the short, equalized A buzzer. Prevent silent
 // remapping even if both the controller and the browser fixture load new data.
 const ids=['33243ccb503fe8dc','8603334bd35f1a8f','78d19f9ce825cf99','11e3c9fe65a07fd1',
  '3cd40709b3e70f8b','b93f8b09c3bdb502','1478109dfa70e42e','ca2fcf6d5856ca65',
- '99889673f5b4af63','13fe72ba2d2a60af','40a94efea80071fb','8a691cc37774eb51'];
+ '99889673f5b4af63','13fe72ba2d2a60af','40a94efea80071fb','0a002b09f22a915b'];
 function device({store=new Map(),state='running',fail='',talking=false}={}){
  let current=null;
  const d={starts:[],ended:[],resumes:[],contexts:[],interrupts:0,gains:[],alerts:[],talking,store};
@@ -49,8 +49,28 @@ for(const [i,name] of names.entries())test('accepted keypad audio and one event 
  const bytes=Buffer.alloc(pcm.length*2);
  pcm.forEach((v,i)=>bytes.writeInt16LE(Math.round(v*32768),i*2));
  assert.equal(hash(bytes).slice(0,16),ids[i]);
- assert.ok(pcm.length/hz<.4&&pcm.length/hz>.2);
- if(name==='del')assert.ok(Math.abs(pcm.length/hz-.268)<.0001);
+ if(name==='del')assert.ok(Math.abs(pcm.length/hz-.132)<.0001);
+ else assert.ok(pcm.length/hz<.4&&pcm.length/hz>.2);
+});
+test('delete has a distinct loud onset, audible upper harmonics and short decay for fast taps',()=>{
+ const d=device();d.f.set('sound',true);
+ for(let n=0;n<20;n++)d.f.play(tap(),'del');
+ assert.equal(d.starts.length,20);assert.equal(d.overlap,undefined);
+ const {pcm,hz}=d.starts[0],gain=d.gains[0];
+ function rms(from,to,upper=false){
+  let sum=0,low=0;
+  const start=Math.round(from*hz),end=Math.round(to*hz),alpha=1-Math.exp(-2*Math.PI*800/hz);
+  for(let i=start;i<end;i++){
+   const x=pcm[i]*gain;
+   low+=alpha*(x-low);
+   sum+=Math.pow(upper?x-low:x,2);
+  }
+  return Math.sqrt(sum/(end-start));
+ }
+ // Old A was ~0.31 RMS for the first 80 ms. Peak is separately checked below.
+ assert.ok(rms(0,.08)>.50);
+ assert.ok(rms(0,.08,true)>.22);
+ assert.ok(rms(.11,.132)<.10);
 });
 for(const first of names)test('new taps take priority without stale onended dropping the new key: '+first,()=>{
  const d=device();d.f.set('sound',true);d.f.play(tap(),first);

@@ -20,6 +20,7 @@ const fixture=fs.readFileSync(fixturePath,'utf8').split('(async()=>{\n const bro
   render();
  },
  status(){return {quantity:draft.items['kr:7'].quantity,reads:this.reads,
+  edit:{row:draft.items['kr:7'],seen:draft.seen['kr:7'],version:draft.contentVersion},
   verified:!wakeRead&&!wakeFailed&&!cloudConflict&&!localConflict};},
  state(){return {screen,`);
 const {html}=Function('require','__dirname','__filename','process',fixture+'\nreturn {html};')(require,__dirname,fixturePath,process);
@@ -164,6 +165,21 @@ async function exercise(browser,profile){
    assert.equal(after.pending,0);
    checks.push(stalled+' after '+(profile.id==='boss'?'fold/return':'lock/return')+' keeps input; late '+settlement+' cannot replay or stop fresh audio');
   }
+  const beforeDeletes=await state();
+  const contextId=beforeDeletes.contexts.length-1;
+  assert.ok(value.length>1);
+  while(value){
+   await key('del');value=value.slice(0,-1);sequence.push(['del',contextId]);
+  }
+  const empty=await verify('',sequence);
+  assert.equal(empty.touches.length,beforeDeletes.touches.length+beforeDeletes.quantity.length);
+  for(let n=0;n<4;n++){
+   await key('del');sequence.push(['del',contextId]);
+  }
+  const repeated=await verify('',sequence);
+  assert.equal(repeated.touches.length,empty.touches.length+4);
+  assert.deepEqual(repeated.edit,empty.edit);
+  checks.push('after wake every consecutive delete plays once, even on an empty cell without changing its state');
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   const end=await verify(value,sequence);
   assert.equal(end.active,0);

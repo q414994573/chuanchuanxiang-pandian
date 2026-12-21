@@ -2169,7 +2169,8 @@ function typeKey(key){
  const p=draft.catalog[pos],r=draft.items[p.id];
  if(field==='stock'&&!p.hasStock){field='qty';captureEntered(true);render();return;}
  const cur=field==='stock'?r.stock:r.quantity;
- if(key==='del'&&!cur)return;
+ // A valid key tap earns feedback even when nothing needs to be saved.
+ if(key==='del'&&!cur)return true;
  if(draft.scope&&field==='qty'&&key!=='del'&&key!=='0'&&!Shared.result.validUnit(p.id,r.unit)){toast('请先选择这项的订货单位');return;}
  if(Entry.input.guardZero(key,field,cur,keySelected('count',p.id,field))){toast(draft.scope?'已保留原数量。不订请删空后点「下一项」，输入小数请先点小数点。':'已保留原数量。取消请先删除，输入小数请先点小数点。');return;}
  let next=cur;
@@ -2392,7 +2393,7 @@ function commitOrderEdit(){
  clearKeySelection();editId=null;editRaw=null;return true;
 }
 function typeOrderKey(key){
- if(key==='del'&&!editRaw)return;
+ if(key==='del'&&!editRaw)return true; // Feedback only, keep the original value restorable.
  const next=Entry.input.nextKey(editRaw,key,keySelected('order',editId,editField),Flow.numericFragment);
  if(next===null)return;
  const previousVersion=draft?.contentVersion;
@@ -3942,7 +3943,8 @@ document.body.addEventListener('click',async e=>{
    if(act==='amend-close'){amendmentCell=null;render();return;}
    if(act==='amend-key'){
     const input=app.querySelector('[data-amend-qty]'),key=b.dataset.key;
-    if(!input||input.dataset.amendQty!==amendmentCell||(key==='del'&&!input.value))return;
+    if(!input||input.dataset.amendQty!==amendmentCell)return;
+    if(key==='del'&&!input.value){interactionFeedback.play(e,key);return;}
     if(Entry.input.guardZero(key,'qty',input.value,amendReplace)){toast('已保留原数量。取消请点「本次不订」，输入小数请先点小数点。');return;}
     let raw=amendReplace&&key!=='del'?'':input.value;
     if(key==='del')raw=raw.slice(0,-1);
