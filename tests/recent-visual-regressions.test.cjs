@@ -22,31 +22,33 @@ for(const [file,hash] of Object.entries(require('./v76-preserved-files.json'))){
  }
  if(file==='firestore.rules'){
   // Preserve the historical digest, the only authorized addition, and its exact location.
-  test('pin the reviewed 149- and 150-item rules including atomic order amendments',()=>{
+  test('pin the reviewed 149-, 150- and 151-item rules including atomic order amendments',()=>{
    const sha=text=>crypto.createHash('sha256').update(text).digest('hex');
    const {generateRules,versions}=require('../scripts/generate-rules.cjs');
    const rules=read(file).toString(),delta=read('scripts/history.rules.inc').toString();
    const marker='  match /{draftGroup}/{uid} {';
    a.equal(sha(delta),'2bbf8961e9f199bded7701ff9a33d2962e7c21555a36b4c669c5efcff913924e');
    a.equal(rules.split(delta+marker).length,2);
-   a.equal(sha(generateRules(versions.slice(1)).replace('data.pos < 151','data.pos < 150').replace(delta+marker,marker)),'99236df7d36c075721e5988c6c79f53db908b36c81240609ef807e4a674ea282');
+   a.equal(sha(generateRules(versions.slice(1)).replace('data.pos < 152','data.pos < 151')),'1ac03eee4fe2882665639f209cf0bbb20b44ef779c238b8abf9b884d7f305f62');
+   a.equal(sha(generateRules(versions.slice(2)).replace('data.pos < 152','data.pos < 150').replace(delta+marker,marker)),'99236df7d36c075721e5988c6c79f53db908b36c81240609ef807e4a674ea282');
    // Reconstruct the old profile from the catalogue archive. The original
    // pre-history digest still protects every line of its 149-item contract.
-   a.deepEqual(versions.map(v=>v.length),[151,150,149,147,146,144,142,138,137,129]);
+   a.deepEqual(versions.map(v=>v.length),[152,151,150,149,147,146,144,142,138,137,129]);
    a.equal(rules,generateRules(versions));
-   const previous=generateRules(versions.slice(2)).replace('data.pos < 151','data.pos < 149');
+   const previous=generateRules(versions.slice(3)).replace('data.pos < 152','data.pos < 149');
    a.equal(sha(previous.replace(delta+marker,marker)),'aa2e7bfb8da6fc562dbe25fde3ff179fa2680e1f268a59cbbb9944859e349272');
   });
   continue;
  }
  if(file==='count-core.js'){
-  // Only authorized change after the historical pin: accept the archived
-  // wet-wipes bag catalogue alongside the new default box catalogue.
-  test('count core differs from the previous pin only by the wet-wipes compatibility line',()=>{
+  // Reconstruct the pinned pre-box version, preserving every unrelated line.
+  test('count core changes only for the new catalogue size, kimchi and the historic bag unit',()=>{
    const src=read(file).toString();
    const line="  if(p.id==='kr:67'&&p.unit==='박스'&&d.catalog.some(x=>x.id===p.id&&x.unit==='봉'))return {...p,unit:'봉'};\n";
    a.equal(src.split(line).length,2);
-   a.equal(crypto.createHash('sha256').update(src.replace(line,'')).digest('hex'),scopePins[file]||hash);
+   const previous=src.replace('149,150,151,152];','149,150,151];').replace(" if(count<152)excluded.add('kr:68');\n",'');
+   a.equal(crypto.createHash('sha256').update(previous).digest('hex'),'d12aa5b55a21ce5786b856829974f1e4aad819e5c50c3493d95258fb4ca4b39c');
+   a.equal(crypto.createHash('sha256').update(previous.replace(line,'')).digest('hex'),scopePins[file]||hash);
   });
   continue;
  }

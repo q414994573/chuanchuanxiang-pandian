@@ -4,13 +4,14 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const {generate,addition}=require('../scripts/chat-rules.cjs');
+const {expected}=require('../scripts/check-live-rules.cjs');
 test('only the exact read-only shop avatar document was added to the deployed chat policy',()=>{
  const block=`  match /shopAssets/orderAvatars {
    allow get: if member();
    allow list,write: if false;
   }
 `;
- const actual=generate();
+ const actual=expected('chat-151');
  assert(actual.includes(block));
  assert.equal(require('node:crypto').createHash('sha256').update(actual.replace(block,'')).digest('hex'),
   '1c059ae56f1bf29a7932258e4386b26cf5e9961ba56aded84fb1eaca82749999');
@@ -18,7 +19,9 @@ test('only the exact read-only shop avatar document was added to the deployed ch
 test('the chat rule candidate is purely additive and its isolated emulator test is mandatory',()=>{
  const actual=fs.readFileSync('firestore.chat.rules','utf8');
  assert.equal(actual,generate());
- assert.equal(actual.replace(addition,''),require('../scripts/check-live-rules.cjs').expected(151));
+ assert.equal(actual,expected('chat-152'));
+ assert.equal(actual.replace(addition,''),expected(152));
+ assert.equal(expected('chat-151').replace(addition,''),expected(151));
  const release=fs.readFileSync('scripts/release-check.cjs','utf8');
  assert(release.includes("emulate('ccx-message-reads','tests/message-reads.mjs')"));
  assert(release.includes("check('node',['scripts/chat-rules.cjs'])"));

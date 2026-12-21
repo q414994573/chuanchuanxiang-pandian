@@ -44,7 +44,7 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
    const cat=id=>page.locator('[data-cat="'+id+'"]').tap();
    const tab=i=>page.locator('[data-i="'+i+'"]').tap();
    const name=page.locator('[type=search]');
-   assert.deepEqual(await counts(),[151,54,76,16,5]);
+   assert.deepEqual(await counts(),[152,55,76,16,5]);
    assert(await page.evaluate(()=>[...document.querySelectorAll('dialog,main,nav,article,.tr-categories,.tr-categories button')].every(e=>e.scrollWidth<=e.clientWidth+1)));
    if(process.env.CCX_TRACE_SCREEN)await page.screenshot({path:process.env.CCX_TRACE_SCREEN+'/'+engine+width+'.png'});
    await cat('drinks');assert.equal(await rows.count(),5);
@@ -64,8 +64,8 @@ const code=require('esbuild').buildSync({stdin:{contents:"window.T=require('./re
    await cat('cn');assert.match(await body.innerText(),/甲 → 乙/);
    await tab(4);assert(await bar.isHidden());
    await tab(0);await page.fill('input[type=date]','2026-12-11');
-   await rows.first().waitFor();assert.deepEqual(await counts(),[70,54,16]);
-   assert.equal(await rows.count(),70);
+   await rows.first().waitFor();assert.deepEqual(await counts(),[71,55,16]);
+   assert.equal(await rows.count(),71);
    await page.selectOption('[aria-label="选择盘货"]','1');assert(await bar.isHidden());
    await page.evaluate(()=>late());assert.match(await body.innerText(),/首次定稿人 乙/);
    assert.doesNotMatch(await body.innerText(),/迟到的甲/);

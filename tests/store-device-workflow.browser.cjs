@@ -38,7 +38,7 @@ const prelude=fs.readFileSync(fixture,'utf8').split('const report={baseline,')[0
   const author=reader==='dawei'?'yu':'dawei',versions=[];
   const third=Object.keys(names).find(id=>id!==author&&id!==reader);
   const changes=[[],[['cn:73',2000]],[['kr:67',0]],[['kr:49',1000],['cn:71',5000]],[['kr:48',3000]]];
-  const quantities={...order.quantities,'cn:73':0,'kr:49':0,'cn:71':8000};
+  const quantities={...order.quantities,'cn:73':0,'kr:49':0,'cn:71':8000,'kr:68':2000};
   const base=Number(localStorage.getItem('fixture-clock'))||now;
   localStorage.setItem('fixture-clock',String(base));
   for(let i=1;i<=version;i++){
@@ -367,6 +367,7 @@ async function exercise(browser,profile,standalone){
   await tap('[data-act=preview]');
   assert.equal(await page.locator('textarea[readonly]').inputValue(),expected);
   await tap('[data-act=export-copy]');await tap('[data-act=export-share]');
+  assert.deepEqual(expected.split('\n').filter(line=>line.includes('김치')),['김치 2박스']);
   assert.deepEqual(await page.evaluate(()=>[__ccx.copied,__ccx.shared]),[[expected],[expected]]);
   assert.match(await page.locator('[data-dispatch-detail="kr"] summary').innerText(),/本机复制、分享记录/);
   assert.deepEqual((await state()).order,before);
@@ -437,6 +438,14 @@ async function exercise(browser,profile,standalone){
   assert.match(await page.locator('#rows').innerText(),/팽이/);
   await size(page,width,height);await find.fill('물티슈');
   assert.match(await page.locator('#rows').innerText(),/湿巾/);
+  for(const query of ['김치','泡菜']){
+   await find.fill(query);
+   const kimchi=page.locator('#rows .search-hit[data-id="kr:68"]');
+   await kimchi.waitFor();
+   const row=await kimchi.innerText();
+   for(const word of ['김치','泡菜','韩国食品','2박스'])assert.ok(row.replace(/\s/g,'').includes(word),row);
+  }
+  ok('kimchi in boxes is searchable in either language and appears exactly once in preview, copy and share');
   await tap('[data-act=cancel-find]');
   ok('Chinese and Korean order search across a keyboard resize');
   await setup(5);

@@ -29,7 +29,7 @@ const addition=`  match /orders/{orderId}/messageReads/{key} {
   }
 `;
 function generate(){
- const original=expected(151),marker='  match /members/{uid} {';
+ const original=expected(152),marker='  match /members/{uid} {';
  if(original.split(marker).length!==2)throw Error('Review member rule anchor');
  return original.replace(marker,()=>addition+marker);
 }

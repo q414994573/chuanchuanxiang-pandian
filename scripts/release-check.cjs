@@ -63,9 +63,9 @@ for(const group of publish||!args.length?groups:args){
   emulate('ccx-trace','tests/trace-accounts.mjs');
   emulate('strict-ccx','tests/strict-count.mjs');
   for(const profile of ['candidate','clock','proof'])emulate('ccx-phase3','tests/phase3-rules.mjs '+profile);
-  emulate('ccx-order-notifications','notifications/three-account-flow.mjs');
+  for(const rules of ['firestore.rules','firestore.chat.rules'])emulate('ccx-order-notifications','notifications/three-account-flow.mjs',{CCX_RULES:rules});
   emulate('ccx-message-reads','tests/message-reads.mjs');
-  for(const rules of ['firestore.rules','firestore.release.rules'])emulate('ccx-history','tests/history-vault.mjs',{CCX_RULES:rules});
+  for(const rules of ['firestore.rules','firestore.release.rules','firestore.chat.rules'])emulate('ccx-history','tests/history-vault.mjs',{CCX_RULES:rules});
  }else if(group==='cold')browser('webkit','tests/opening-cold.audit.cjs');
  else{
   const files=fs.readdirSync('tests').filter(f=>f.endsWith('.browser.cjs')).sort();

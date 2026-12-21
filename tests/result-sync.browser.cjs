@@ -57,11 +57,11 @@ const spec=String.raw`
     await page.selectOption('[aria-label="操作人"]',{label:user});
     await page.selectOption('[aria-label="订货状态"]',{label:status});
   };
-  await runCase(width+' same 151 goods on three pages',async()=>{
-   assert.match(await read('[data-act=jumpcat][data-cat=kr]'),/韩国 2\/54/);
-   assert.match(await read('[data-act=scope-filter]'),/未完成 · 146/);
+  await runCase(width+' same 152 goods on three pages',async()=>{
+   assert.match(await read('[data-act=jumpcat][data-cat=kr]'),/韩国 2\/55/);
+   assert.match(await read('[data-act=scope-filter]'),/未完成 · 147/);
    await view('order');
-   assert.match(await read('[data-draft-progress]'),/已盘 5\/151 · 144 项未盘 · 2 项待定/);
+   assert.match(await read('[data-draft-progress]'),/已盘 5\/152 · 145 项未盘 · 2 项待定/);
    assert.match(await read('[data-act=ordercat][data-cat=cn]'),/中国 1样/);
    await view('more');await page.tap('[data-act=trace-open]');
    await pick('于姐','不订');
@@ -69,7 +69,7 @@ const spec=String.raw`
    assert.match(await read('article'),/匹配 3 样/);
    await pick('于姐','待定');assert.deepEqual(await ids(),['kr:3']);
    await pick('全部人员','已订');assert.deepEqual(await ids(),['cn:21']);
-   await pick('全部人员','未盘');assert.equal((await ids()).length,144);
+   await pick('全部人员','未盘');assert.equal((await ids()).length,145);
    await pick('于姐','未盘');assert.equal((await ids()).length,0);
   });
   await runCase(width+' existing watch updates the open filter without a second read',async()=>{

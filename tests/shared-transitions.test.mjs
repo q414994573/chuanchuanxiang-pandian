@@ -30,12 +30,17 @@ try{
    assert.equal((await api.archive(reopened.orderId)).localId,reopened.localId);
   }
   const scoped=Core.create(source,'2026-12-07','count-scope-transitions');scoped.scope=['kr'];head=await api.newBlank(scoped,head);
-  const saved=structuredClone(head.draft);const kr=saved.catalog.filter(p=>Core.inScope(saved,p));assert.equal(kr.length,54);
-  for(const p of kr){if(p===kr[0])Core.edit(saved,p.id,'quantity','1.05');Core.finish(saved,p.id,p!==kr[0]);}
+  const saved=structuredClone(head.draft);const kr=saved.catalog.filter(p=>Core.inScope(saved,p));assert.equal(kr.length,55);
+  for(const p of kr){
+   if(p===kr[0])Core.edit(saved,p.id,'quantity','1.05');
+   if(p.id==='kr:68')Core.edit(saved,p.id,'quantity','2');
+   Core.finish(saved,p.id,p!==kr[0]&&p.id!=='kr:68');
+  }
   head=await api.save(head,saved);saved.status='reviewed';saved.reviewedAt=new Date().toISOString();
   const scopedFinal=await api.finalize(head,saved);assert.deepEqual(scopedFinal.draft.scope,['kr']);
   assert.equal(scopedFinal.draft.items[kr[0].id].quantity,'1.05');assert.equal(scopedFinal.draft.items['cn:3'].decision,'pending');
   const again=await api.reopen(scopedFinal);assert.deepEqual(again.draft.scope,['kr']);assert.equal(again.draft.items['cn:3'].decision,'pending');
+  assert.equal(again.draft.items['kr:68'].quantity,'2');assert.equal(again.draft.items['kr:68'].unit,'박스');
   const privateDraft=Core.create(JSON.parse(readFileSync('catalog-legacy.json')),'2026-10-21','count-private-old');
   const bytes=JSON.stringify({draft:privateDraft});
   await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await setDoc(doc(db,'liveCountDrafts','a'),{body:bytes});await setDoc(doc(db,'members','b'),{role:'editor',name:'同事',active:true});});
@@ -65,6 +70,7 @@ try{
    const final=await peer.finalize(current,reviewed);
    const stored=(await getDocFromServer(doc(db,'orders',final.orderId))).data();
    assert.equal(stored.updatedBy,uid);assert.equal(stored.updatedByName,name);
+   assert.equal(stored.units['kr:68'],'박스');assert.equal(JSON.parse(stored.snapshot).items['kr:68'].quantity,'2');
    current=await peer.reopen(final);
   }
   console.log('PASS three equal accounts finalize under their own UID and name, reopen, read own private draft and cannot read either colleague’s draft');

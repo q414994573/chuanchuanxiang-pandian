@@ -10,12 +10,12 @@ const source=require('../current-order.json');
 
 const drinkIds=['other:18','other:19','other:20','other:21','other:22'];
 
-test('supplier split covers all 151 IDs exactly once without rewriting their catalog',()=>{
+test('supplier split covers all 152 IDs exactly once without rewriting their catalog',()=>{
  const before=JSON.stringify(source);
  const groups=Object.fromEntries(Flow.CATS.map(([id])=>[id,source.products.filter(p=>Flow.catOf(p)===id)]));
- assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([id,rows])=>[id,rows.length])),{kr:54,cn:76,other:16,drinks:5});
+ assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([id,rows])=>[id,rows.length])),{kr:55,cn:76,other:16,drinks:5});
  const combined=Object.values(groups).flat();
- assert.equal(combined.length,151);assert.equal(new Set(combined.map(p=>p.id)).size,151);
+ assert.equal(combined.length,152);assert.equal(new Set(combined.map(p=>p.id)).size,152);
  assert.deepEqual(combined.map(p=>p.id),source.products.map(p=>p.id));
  assert.deepEqual(groups.drinks.map(p=>p.id),drinkIds);
  assert.ok(groups.drinks.every(p=>p.cat==='other'&&p.category==='其他商品'));
@@ -35,22 +35,22 @@ test('only the final five soft drinks move, retaining each original Korean prima
 
 test('drink counting exposes only quantity cells and retains stable source indexes',()=>{
  const indices=Flow.visibleCountIndexes(source.products,'drinks',()=>true,-1);
- assert.deepEqual(indices,[146,147,148,149,150]);
+ assert.deepEqual(indices,[147,148,149,150,151]);
  assert.deepEqual(indices.map(i=>source.products[i].id),drinkIds);
  assert.ok(indices.every(i=>!source.products[i].hasStock));
  assert.ok(indices.every(i=>JSON.stringify(Flow.countFields(source.products[i]))==='["qty"]'));
- assert.deepEqual(Flow.visibleCountIndexes(source.products,'drinks',()=>false,146),[146]);
- assert.deepEqual(Flow.visibleCountIndexes(source.products,'other',()=>false,146),[],'active drink cannot leak into other goods');
+ assert.deepEqual(Flow.visibleCountIndexes(source.products,'drinks',()=>false,147),[147]);
+ assert.deepEqual(Flow.visibleCountIndexes(source.products,'other',()=>false,147),[],'active drink cannot leak into other goods');
 });
 
 test('supplier count navigation stops before drinks and ends after the final drink',()=>{
- assert.equal(source.products[144].id,'other:24');
- assert.deepEqual(Flow.advance(source.products,144),{stay:false,index:145,cat:'other',nextCat:null});
- assert.equal(source.products[145].id,'other:25');
- assert.deepEqual(Flow.advance(source.products,145),{stay:true,cat:'other',nextCat:'drinks'});
- assert.deepEqual(Flow.advance(source.products,146),{stay:false,index:147,cat:'drinks',nextCat:null});
- assert.deepEqual(Flow.advance(source.products,148),{stay:false,index:149,cat:'drinks',nextCat:null});
- assert.deepEqual(Flow.advance(source.products,150),{stay:true,cat:'drinks',nextCat:null});
+ assert.equal(source.products[145].id,'other:24');
+ assert.deepEqual(Flow.advance(source.products,145),{stay:false,index:146,cat:'other',nextCat:null});
+ assert.equal(source.products[146].id,'other:25');
+ assert.deepEqual(Flow.advance(source.products,146),{stay:true,cat:'other',nextCat:'drinks'});
+ assert.deepEqual(Flow.advance(source.products,147),{stay:false,index:148,cat:'drinks',nextCat:null});
+ assert.deepEqual(Flow.advance(source.products,149),{stay:false,index:150,cat:'drinks',nextCat:null});
+ assert.deepEqual(Flow.advance(source.products,151),{stay:true,cat:'drinks',nextCat:null});
  assert.equal(Flow.endLabel('other'),'其他商品盘完了 · 去饮料');
  assert.equal(Flow.endLabel('drinks'),'饮料盘完了 · 看今日订单');
 });
@@ -60,17 +60,17 @@ test('search counts and automatic supplier selection send soft-drink results to 
  assert.deepEqual(counts,{kr:0,cn:0,other:0,drinks:2});
  assert.equal(Flow.searchCatChoice(counts,'other'),'drinks');
  assert.equal(Flow.searchCatChoice(counts,'drinks'),'drinks');
- assert.deepEqual(Flow.searchHitCounts(source.products,()=>true),{kr:54,cn:76,other:16,drinks:5});
+ assert.deepEqual(Flow.searchHitCounts(source.products,()=>true),{kr:55,cn:76,other:16,drinks:5});
  assert.equal(Flow.searchCatChoice({kr:0,cn:0,other:0,drinks:0},'drinks'),'drinks');
  assert.equal(Flow.searchCatChoice({kr:0,cn:0,other:2,drinks:2},'kr'),'other','ties preserve supplier order');
 });
 
 test('printed catalog contains four supplier blocks with original ordering, names and order units',()=>{
  const before=JSON.stringify(source),rows=Flow.sheetRows(source.products);
- assert.equal(rows.length,151);assert.deepEqual(rows.map(r=>r.n),Array.from({length:151},(_,i)=>i+1));
+ assert.equal(rows.length,152);assert.deepEqual(rows.map(r=>r.n),Array.from({length:152},(_,i)=>i+1));
  assert.deepEqual(rows.map(r=>r.large),source.products.map(p=>p.name));
  assert.deepEqual(rows.map(r=>r.unit),source.products.map(p=>p.unit??''));
- assert.deepEqual(Object.fromEntries(Flow.CATS.map(([, , name])=>[name,rows.filter(r=>r.block===name).length])),{'韩国食品':54,'中国食品':76,'其他商品':16,'饮料':5});
+ assert.deepEqual(Object.fromEntries(Flow.CATS.map(([, , name])=>[name,rows.filter(r=>r.block===name).length])),{'韩国食品':55,'中国食品':76,'其他商品':16,'饮料':5});
  assert.equal(JSON.stringify(source),before);
 });
 
@@ -110,7 +110,7 @@ test('five drink quantities still submit under original stable IDs and survive c
  drinkIds.forEach((id,i)=>{Core.edit(d,id,'quantity',String(i+1));Core.finish(d,id);});
  d.status='reviewed';
  const payload=JSON.parse(JSON.stringify(Cloud.submission(d,Core,source)));
- assert.equal(Object.keys(payload.quantities).length,151);
+ assert.equal(Object.keys(payload.quantities).length,152);
  assert.deepEqual(drinkIds.map(id=>payload.quantities[id]),[1000,2000,3000,4000,5000]);
  assert.ok(drinkIds.every(id=>payload.units[id]==='박스'));
  const snapshot=JSON.parse(payload.snapshot);

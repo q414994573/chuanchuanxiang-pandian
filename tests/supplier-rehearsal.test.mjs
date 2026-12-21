@@ -10,7 +10,7 @@ import Core from '../count-core.js';
 // Use the store's agreed supplier grouping as an independent export oracle.
 const drinks=new Set(['other:18','other:19','other:20','other:21','other:22']);
 const supplierOf=p=>drinks.has(p.id)?'drinks':p.cat;
-const supplierCounts={kr:54,cn:76,other:16,drinks:5};
+const supplierCounts={kr:55,cn:76,other:16,drinks:5};
 const require=createRequire(import.meta.url),source=JSON.parse(readFileSync('current-order.json'));
 const existing=readFileSync('tests/redesign-interactions.test.cjs','utf8');
 const body=existing.slice(existing.indexOf('function harness('),existing.indexOf("test('production mode"));
@@ -34,25 +34,27 @@ try{
  const h=harness(true),copied=[];h.ctx.navigator={clipboard:{writeText:async text=>copied.push(text)}};h.ctx.orderApi=orders;
  async function checkExport(){
   h.ctx.loaded=await orders.read(head.orderId);h.ctx.confirmedHead=head;h.run(`peerLatest=confirmedHead;peerEnabled=true;member={role:'editor'};sample=false;acceptOrder(loaded);api=orderApi;query='不匹配任何商品';yellowOnly=true;`);
-  assert.equal(Object.keys(h.ctx.loaded.quantities).length,151);
+  assert.equal(Object.keys(h.ctx.loaded.quantities).length,152);
   for(const [cat,total] of Object.entries(supplierCounts)){
    const group=source.products.filter(p=>supplierOf(p)===cat);
    assert.equal(group.length,total);
    const lines=group.filter(p=>expected.has(p.id)).map(p=>{const v=expected.get(p.id);return p.name+' '+v.qty+v.unit;});
    await h.run(`supplierExport('${cat}')`);
    assert.equal(copied.at(-1),'10/25 천천향 주문\n'+(lines.length?lines.join('\n'):'这次不订'));
+   assert.equal(copied.at(-1).includes('김치 '),cat==='kr'&&expected.has('kr:68'));
   }
  }
  await checkExport();
  for(const [id,unit] of [['kr:31','개'],['cn:21','包']])assert.equal(JSON.parse(h.ctx.loaded.snapshot).items[id].stockUnit,unit);
- console.log('PASS both accounts jointly fill all 151; server-confirmed order copies four separate supplier texts on first tap, including five drinks; new stock units survive persistence');
+ console.log('PASS both accounts jointly fill all 152; server-confirmed order copies four separate supplier texts on first tap, including five drinks; new stock units survive persistence');
  // A preview must not survive once the new cloud state is loaded after a reopen.
  h.run(`supplierPreview('kr')`);const copiesBefore=copied.length;head=await a.reopen(head);
  h.ctx.reopened=await orders.read(head.orderId);h.run('acceptOrder(reopened)');
  await assert.rejects(h.run('deliverPrepared(false)'),/切换/);assert.equal(copied.length,copiesBefore);
  const changed=structuredClone(head.draft);
  for(const [i,p] of source.products.entries()){
-  if(i%3===0){Core.finish(changed,p.id,true);expected.delete(p.id);}
+  // Keep the add, cancel and quantity-change examples below independent of row positions.
+  if(p.id==='cn:94'||(!['kr:7','cn:9'].includes(p.id)&&i%3===0)){Core.finish(changed,p.id,true);expected.delete(p.id);}
   else{const q=i%2?'0.001':'12.5';Core.edit(changed,p.id,'quantity',q);if(p.id==='cn:45')Core.edit(changed,p.id,'unit','박스');if(p.id==='other:11')Core.edit(changed,p.id,'unit','몸통만');Core.finish(changed,p.id);expected.set(p.id,{qty:q,unit:p.id==='cn:45'?'박스':p.id==='other:11'?'몸통만':p.unit});}
  }
  head=await a.save(head,changed);head=await a.finalize(head,reviewed(head.draft));await checkExport();

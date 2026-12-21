@@ -31,7 +31,7 @@ try{
  closed.status='reviewed';closed.reviewedAt=new Date().toISOString();
  const done=await a.finalize(saved,closed);
  const original=await api.read(done.orderId);
- const frozen=process.env.CCX_RULES==='firestore.release.rules';
+ const frozen=['firestore.release.rules','firestore.chat.rules'].includes(process.env.CCX_RULES);
  if(frozen)await assert.rejects(a.reopen(done),e=>e.code==='permission-denied');
  assert.deepEqual(await api.sealHistory(),{orders:1,versions:1,drafts:1,heads:1,created:4});
  assert.equal((await api.sealHistory()).created,0);
@@ -112,7 +112,13 @@ try{
   // Exercise the reviewed deployment profile too, not just the generated emulator profile.
   const priorCatalogue=JSON.parse(readFileSync('catalog-v149.json','utf8'));
   const peer=store(second,'b','orders','乙');
-  for(const [catalog,label,expectedUnit] of [[priorCatalogue,'149','박스'],[JSON.parse(readFileSync('catalog-v150.json','utf8')),'150','박스'],[JSON.parse(readFileSync('catalog-v151-bag.json','utf8')),'151-bag','봉'],[source,'151-box','박스']]){
+  for(const [catalog,label,expectedUnit] of [
+   [priorCatalogue,'149','박스'],
+   [JSON.parse(readFileSync('catalog-v150.json','utf8')),'150','박스'],
+   [JSON.parse(readFileSync('catalog-v151-bag.json','utf8')),'151-bag','봉'],
+   [JSON.parse(readFileSync('catalog-v151.json','utf8')),'151-box','박스'],
+   [source,'152','박스']
+  ]){
    const size=catalog.products.length;
    const draft=Core.create(catalog,'2026-12-17','count-release-catalogue-'+label);
    for(const item of draft.catalog){
@@ -124,7 +130,7 @@ try{
    draft.status='reviewed';
    const payload=Cloud.submission(draft,Core,source);
    const opened=await api.create(draft.id,payload,'create-catalogue-'+label);
-   const id=size===151?'kr:67':size===150?'other:25':'other:24';
+   const id=size===152?'kr:68':size===151?'kr:67':size===150?'other:25':'other:24';
    const changed=await peer.save(draft.id,opened,{...opened.quantities,[id]:2000},'edit-catalogue-'+label,{stockEdits:{'kr:7':'0'}});
    await peer.finalize(draft.id,changed,'final-catalogue-'+label);
    const result=await api.read(draft.id);
@@ -134,11 +140,12 @@ try{
    assert.equal(result.units[id],expectedUnit);
    assert.equal(Object.keys(result.quantities).length,size);
    assert.equal(Object.hasOwn(result.units,'other:25'),size>=150);
-   assert.equal(Object.hasOwn(result.units,'kr:67'),size===151);
+   assert.equal(Object.hasOwn(result.units,'kr:67'),size>=151);
+   assert.equal(Object.hasOwn(result.units,'kr:68'),size>=152);
    assert.equal(JSON.parse(result.snapshot).catalog.length,size);
    assert.equal((await api.history(draft.id)).length,3);
   }
-  console.log('PASS deployment profile preserves the original 149-item order and accepts the 150-item and both 151-item catalogues across accounts');
+  console.log('PASS deployment profile preserves the 149, 150 and both 151-item catalogues and accepts 152 items across accounts');
  }
  console.log('PASS '+expected.length+' item changes, 32 handoffs, finalization across pages, no lost or duplicated events.');
 }finally{await env.cleanup();}

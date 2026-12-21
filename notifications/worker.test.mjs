@@ -273,7 +273,7 @@ test('first notice separates drinks from other goods in supplier order',()=>{
     '甲定稿，韩国食品 1 样、中国食品 1 样、其他商品 1 样、饮料 5 样。');
 });
 
-test('151 single items and 360 mixed scope, actor and quantity combinations',async()=>{
+test('every current item and 360 mixed scope, actor and quantity combinations',async()=>{
   const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
   const keys=['韩国食品','中国食品','其他商品','饮料'];
   const drinkIds=new Set(['other:18','other:19','other:20','other:21','other:22']);
@@ -293,7 +293,7 @@ test('151 single items and 360 mixed scope, actor and quantity combinations',asy
   for(let mask=1;mask<=15;mask++)for(const actor of ['甲','乙','丙'])for(let p=0;p<8;p++){
     run(actor,ids.map((id,i)=>(mask&(1<<group(id)))&&i%8<=p?(i+1)*13:0));
   }
-  assert.equal(n,511);
+  assert.equal(n,catalog.products.length+360);
 });
 
 function scanFixture(t){
@@ -435,7 +435,7 @@ test('coffee keeps the other-goods category and the supplier unit on 150-item or
 });
 
  test('151 item notices render the wet wipes name and unit on add, change and cancellation',async()=>{
-  const {default:catalog}=await import('../current-order.json',{with:{type:'json'}});
+  const {default:catalog}=await import('../catalog-v151-bag.json',{with:{type:'json'}});
   const ids=catalog.products.map(p=>p.id).sort(), id='kr:67';
   const units=Object.fromEntries(ids.map(k=>[k,k===id?'봉':'箱']));
   const row=(revision,n)=>({revision,orderStage:'finalized',date:'2026-12-17',mutationId:'wipes-'+revision,
@@ -444,6 +444,37 @@ test('coffee keeps the other-goods category and the supplier unit on 150-item or
    '于姐定稿，韩国食品 1 样。','于姐改了 1 项：湿巾 1.05봉→2봉。','于姐改了 1 项：取消湿巾 2봉。','于姐改了 1 项：新增湿巾 1.05봉。'
   ]);
  });
+
+test('verified Korean orders keep both historical wipes units and announce kimchi changes in boxes',async()=>{
+  const {default:core}=await import('../count-core.js');
+  const {default:validator}=await import('../validator/check.cjs');
+  const {default:bag}=await import('../catalog-v151-bag.json',{with:{type:'json'}});
+  const {default:box}=await import('../catalog-v151.json',{with:{type:'json'}});
+  const {default:current}=await import('../current-order.json',{with:{type:'json'}});
+  for(const [catalog,id,name,unit] of [[bag,'kr:67','湿巾','봉'],[box,'kr:67','湿巾','박스'],[current,'kr:68','泡菜','박스']]){
+    const orderId='count-notice-korean',date='2026-12-21';
+    const rows=[1,2,0,3].map((quantity,i)=>{
+      const draft=core.create(catalog,date,orderId);
+      draft.scope=['kr'];
+      for(const p of draft.catalog){
+        if(!core.inScope(draft,p))continue;
+        const order=p.id===id&&quantity>0;
+        if(order)core.edit(draft,p.id,'quantity',String(quantity));
+        core.finish(draft,p.id,!order);
+      }
+      draft.status='reviewed';
+      const proof=validator.check({body:JSON.stringify(draft),stage:'finalized',localId:orderId,
+        date,revision:i+1,mutationId:'test-korean-'+i});
+      assert.equal(proof.units[id],unit);
+      assert.equal(Object.hasOwn(proof.units,'kr:68'),catalog===current);
+      return {...proof,orderStage:proof.stage,updatedBy:'yu',updatedByName:'于姐',updatedAt:date+'T02:00:0'+i+'Z'};
+    });
+    assert.deepEqual(messages(orderId,rows,()=>assert.fail('invalid Korean order')).map(n=>n.body),[
+      '于姐定稿，韩国食品 1 样。','于姐改了 1 项：'+name+' 1'+unit+'→2'+unit+'。',
+      '于姐改了 1 项：取消'+name+' 2'+unit+'。','于姐改了 1 项：新增'+name+' 3'+unit+'。'
+    ]);
+  }
+});
 
 test('8-hour expiry uses each commit independently across immediate calls, scans, retries and old delivery rows',async t=>{
   const now=Date.parse('2026-12-21T00:00:00Z'),ttl=8*60*60*1000;

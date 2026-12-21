@@ -36,8 +36,8 @@ test('redesign preview stays off the production pages and only writes test order
  assert.equal(cfg.enabled,true);
  assert.equal(cfg.firebase.projectId,'chuanchuanxiang-order');
  const products=JSON.parse(read('current-order.json')).products;
- assert.equal(products.length,151);
- assert.equal(products.filter(p=>p.cat==='kr').length,54);
+ assert.equal(products.length,152);
+ assert.equal(products.filter(p=>p.cat==='kr').length,55);
  assert.equal(products.filter(p=>p.cat==='cn').length,76);
  assert.equal(products.filter(p=>p.cat==='other').length,21);
  assert.match(js,/Flow\.stripe\(n-1\)/);

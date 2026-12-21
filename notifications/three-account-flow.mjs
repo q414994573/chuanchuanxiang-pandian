@@ -11,7 +11,10 @@ import {sharedCountStore} from '../cloud/shared-count.js';
 import Core from '../count-core.js';
 const projectId='demo-ccx-order-notifications',local=process.env.FIRESTORE_EMULATOR_HOST;
 if(process.env.GCLOUD_PROJECT!==projectId||!/^127\.0\.0\.1:\d+$/.test(local||''))throw Error('Local emulator required');
-const app=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:Number(local.split(':')[1]),rules:readFileSync('firestore.rules','utf8')}});
+const profile=process.env.CCX_RULES||'firestore.rules';
+assert.ok(['firestore.rules','firestore.chat.rules'].includes(profile));
+const app=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:Number(local.split(':')[1]),rules:readFileSync(profile,'utf8')}});
+console.log('Three-account order fixture',profile);
 const source=JSON.parse(readFileSync('current-order.json'));
 const db=new DatabaseSync(':memory:');db.exec(readFileSync('notifications/schema.sql','utf8'));
 const vapid=createECDH('prime256v1');vapid.generateKeys();
@@ -75,7 +78,7 @@ try{
  }
  let head;
  for (const [actor, api] of Object.entries(stores)) {
-  const blank = Core.create(source, '2026-12-10', 'count-fixture-phoneflow-' + actor);
+  const blank = Core.create(source, profile==='firestore.chat.rules'?'2026-12-21':'2026-12-10', 'count-fixture-phoneflow-' + actor);
   head = head ? await api.newBlank(blank, head) : await api.start(blank);
   for (const again of [false, true]) {
    const before = new Map([...phones.values()].map(phone => [phone.uid, phone.shown.length]));
@@ -127,7 +130,7 @@ try{
    else {
     const mutationId=crypto.randomUUID();
     // Exercise the bundled worker's catalogue through both immediate and scan paths.
-    const ids=actor==='fixturea'?['kr:3','kr:4','kr:67','kr:7']:actor==='boss'?['kr:3','kr:67','other:25','other:3']:['kr:3','kr:4','other:25','other:3'];
+    const ids=actor==='fixturea'?['kr:3','kr:67','kr:68','kr:7']:actor==='boss'?['kr:67','kr:68','other:25','other:3']:['kr:3','kr:68','other:25','other:3'];
     const changes=ids.map(id=>({
      id,base:{amount:0,unit:head.draft.items[id].unit},quantity:'1.05',unit:head.draft.items[id].unit
     }));
@@ -143,6 +146,7 @@ try{
     for(const [phone,msg] of queue.splice(0)){
      assert.equal(msg.tag,head.orderId+'/amend-'+mutationId);
      assert.match(msg.body,/改了 4 项.*另有 1 项/);
+     assert.match(msg.body,/新增泡菜 1\.05박스/);
      if(ids.includes('kr:67'))assert.match(msg.body,/新增湿巾 1\.05박스/);
      if(ids.includes('other:25'))assert.match(msg.body,/新增咖啡 1\.05박스/);
      const initial=phone.shown.length;

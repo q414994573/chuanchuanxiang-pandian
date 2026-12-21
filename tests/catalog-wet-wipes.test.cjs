@@ -11,7 +11,7 @@ const Recovery=require('../redesign-preview/recovery.cjs');
 const Stats=require('../redesign-preview/stats-data.cjs');
 const Trace=require('../redesign-preview/trace.cjs');
 const {filterTrace}=require('../redesign-preview/trace-filter.cjs');
-const previous=require('../catalog-v150.json'),latest=require('../current-order.json');
+const previous=require('../catalog-v150.json'),latest=require('../catalog-v151.json');
 const id='kr:67',wipes=latest.products.find(p=>p.id===id);
 
 test('the 151-item catalog adds only wet wipes to Korean food',()=>{

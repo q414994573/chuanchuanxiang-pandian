@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const root=path.resolve(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
-const pinned='66f6dadd044fb2b515601909e95a873e958d740c74091f53d305179cd2f334a7';
+const pinned='ef73f928012c9c83e2d874d2150bf3034e51ec0a664737d7d628aa8cbe382c8d';
 const candidate=path.join(root,'firestore.phase3.rules');
 function generate({proof=false}={}){
  let src=read('firestore.release.rules');
