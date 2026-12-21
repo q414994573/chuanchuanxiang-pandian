@@ -98,6 +98,44 @@ test('statistics: returning to an unfinished sheet defers revalidation through a
  await go('cancel');assert.match(text(),/6봉/);assert.equal(requests.length,3);
 });
 
+for(const [panel,type,property,before,edited] of [
+ ['cats','checkbox','checked',false,true],
+ ['filters','number','value','','0'],
+ ['filters','select-one','value','包','箱'],
+ ['custom','date','value','2026-12-15','2026-12-16']
+])test('statistics: an implicit close keeps a changed '+type+' until cancelled or reverted',async t=>{
+ const {go,get,box,requests}=await fixture(t);
+ const sheet=get('#shade'),control={type,[property]:before};
+ sheet.querySelectorAll=selector=>selector==='input,select'?[control]:[];
+ await go(panel);
+ const pending=sheet.innerHTML;
+ const back=()=>{
+  let prevented=false;
+  box.oncancel({preventDefault(){prevented=true;}});
+  assert.equal(prevented,true);
+ };
+ control[property]=edited;
+ back();
+ assert.equal(sheet.innerHTML,pending);
+ assert.match(get('#shade .unsaved').textContent,/应用.*取消/);
+ assert.equal(get('#base').inert,true);
+ assert.equal(control[property],edited);
+ control[property]=before;
+ if(type==='number'){
+  control.validity={badInput:true};back();
+  assert.equal(sheet.innerHTML,pending);
+  control.validity.badInput=false;
+ }
+ back();
+ assert.equal(sheet.innerHTML,'');
+ assert.equal(get('#base').inert,false);
+ await go(panel);
+ control[property]=edited;
+ await go('cancel');
+ assert.equal(sheet.innerHTML,'');
+ assert.equal(requests.length,1);
+});
+
 test('statistics: a later refresh wins even if the previous read completes last',async t=>{
  const {api,go,text}=await fixture(t);
  let done;api.read=()=>new Promise(r=>{done=r;});

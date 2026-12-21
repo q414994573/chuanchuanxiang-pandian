@@ -5,6 +5,7 @@ const {windowFor,datesOK}=require('./stats-period.cjs');
 const {filterRows,metrics}=require('./stats-filters.cjs');
 const {E,icon,help,select,statusLabels,statuses,modes,sorts,defaults,form,chips,dateField,ranges,categories}=require('./stats-controls.cjs');
 const Detail=require('./stats-detail.cjs'),Rank=require('./stats-rank.cjs');
+const {bindOutside}=require('./outside-tap.cjs');
 const css=require('./stats-styles.cjs')+Detail.css+Rank.css;
 const dayText=d=>d.replaceAll('-','.');
 const span=w=>dayText(w.from)+' – '+dayText(w.to);
@@ -36,7 +37,7 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
  let spec={mode:'month',anchor:today()},tab='products',rank='days',f=defaults();
  let data,prior,w,raw,previous,selected=null,month='',day='',seq=0,scroll=0,focusBefore,layer,ready=false;
  let stale=false,resumePending=false,loading=null;
- let detailTrail=[];
+ let detailTrail=[],openedValues;
  const inWindow=(d,period)=>!!period&&d>=period.from&&d<=period.to;
  const affects=r=>r?.stage==='finalized'&&(inWindow(r.date,w)||inWindow(r.date,w?.prior));
  function headChanged(record){
@@ -223,10 +224,25 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
   if(get('#period'))get('#period').value=spec.mode;
   (get('[data-go="'+source+'"]')||get('#period'))?.focus({preventScroll:true});
  }
+ // Compare the live form against the actual initial values, including native
+ // date inputs and invalid numeric text. Reverting a choice restores tap-out.
+ const formValues=()=>JSON.stringify(Array.from(get('#shade').querySelectorAll('input,select'),
+  t=>t.type==='checkbox'?t.checked:t.validity?.badInput?null:t.value));
+ function requestClose(){
+  if(get('#explain').firstChild){dismiss();return;}
+  if(!layer)return;
+  if(formValues()!==openedValues){
+   get('#shade .unsaved').textContent='条件已修改，请点「应用」或「取消」。';
+   return;
+  }
+  closeSheet();
+ }
  function sheet(key,title,body,button,secondary=''){
   layer=key;box.style.overflow='hidden';get('#base').inert=true;
-  get('#shade').innerHTML=`<div role="dialog" aria-label="${title}" class="sheet"><div class="title"><b>${title}</b><button data-go="cancel">取消</button></div><div class="sheetbody">${body}</div>
+  get('#shade').innerHTML=`<div role="dialog" aria-modal="true" aria-label="${title}" class="sheet"><div class="title"><b>${title}</b><button data-go="cancel">取消</button></div><div class="sheetbody">${body}</div>
+  <div class="unsaved" role="status"></div>
   <div class="actions">${secondary}<button data-go="apply" class="primary">${button}</button></div></div>`;
+  openedValues=formValues();
   get('[data-go=cancel]').focus({preventScroll:true});
  }
  function dates(compare){
@@ -280,19 +296,21 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
    button.textContent='应用 · '+n+' 样';
   }catch{button.textContent='应用筛选';}
  }
+ const unbindOutside=bindOutside(ui,e=>{
+  const top=get('#explain')?.firstChild?get('#explain'):get('#shade');
+  return top===e.target?top.firstChild:null;
+ },(_,e)=>{
+  if(!active()){box.close();return;}
+  feedback?.(e);
+  requestClose();
+ });
  ui.addEventListener('click',e=>{
   e.stopPropagation();
   if(!active()){box.close();return;}
   // Delegate all current and future controls, including nested icons. Native
   // date/select pickers give feedback on commit in the change listener.
-  const b=e.target.closest('button,summary,input:not([type=date]),#shade,#explain');
+  const b=e.target.closest('button,summary,input:not([type=date])');
   if(!b||b.disabled)return;
-  if(b.id==='shade'||b.id==='explain'){
-   if(e.target!==b)return;
-   feedback?.(e);
-   if(b.id==='shade')closeSheet();else dismiss();
-   return;
-  }
   feedback?.(e);
   if(b.tagName!=='BUTTON')return;
   const v=b.dataset,go=v.go;
@@ -302,7 +320,7 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
   if(v.help!==undefined){
    box.style.overflow='hidden';focusBefore=b;
    get('#base').inert=true;get('#shade').inert=true;
-   get('#explain').innerHTML=`<div class="sheet" role="dialog" aria-label="${E(v.label)}"><div class="title"><b>${E(v.label)}</b><button data-go="dismiss">知道了</button></div><div class="sheetbody explanation">${E(v.help)}</div></div>`;
+   get('#explain').innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${E(v.label)}"><div class="title"><b>${E(v.label)}</b><button data-go="dismiss">知道了</button></div><div class="sheetbody explanation">${E(v.help)}</div></div>`;
    get('[data-go=dismiss]').focus({preventScroll:true});return;
   }
   if(go==='dismiss'){dismiss();return;}
@@ -326,6 +344,7 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
    sheet(go,go==='cats'?'商品分类':'组合筛选',content+'<div class="alert" role="alert"></div>','应用筛选','<button data-go="clear">清空条件</button>');submitFilter();return;
   }
   if(go==='clear'){
+   get('#shade .unsaved').textContent='';
    for(const t of ui.querySelectorAll('#shade input,#shade select')){if(t.type==='checkbox')t.checked=false;else t.value='';}
    submitFilter();return;
   }
@@ -357,6 +376,7 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
  });
  ui.addEventListener('input',e=>{
   if(!active())return;
+  if(layer)get('#shade .unsaved').textContent='';
   if(e.target.type==='search'&&ready){f.query=e.target.value;syncActions();if(data.count)drawRows();}
   if(layer==='filters'||layer==='cats')submitFilter();
  });
@@ -385,12 +405,11 @@ function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
  };
  document.addEventListener('visibilitychange',resume);
  box.addEventListener('cancel',e=>{
-  if(get('#explain')?.firstChild){e.preventDefault();dismiss();}
-  else if(layer){e.preventDefault();closeSheet();}
+  if(get('#explain')?.firstChild||layer){e.preventDefault();requestClose();}
   else if(selected!==null){e.preventDefault();backDetail();}
  });
  const disconnect=subscribe?.(headChanged);
- box.addEventListener('close',()=>{seq++;loading?.stop();disconnect?.();document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});
+ box.addEventListener('close',()=>{seq++;unbindOutside();loading?.stop();disconnect?.();document.removeEventListener('visibilitychange',resume);box.remove();},{once:true});
  box.showModal();load(true);
 }
 module.exports={...Data,open};

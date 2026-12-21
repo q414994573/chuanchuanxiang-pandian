@@ -151,6 +151,14 @@ body:has(#find:focus) .dock,body:has(#find:focus) .tabs{display:none}
 .latest-action{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .latest-action>.ghost{flex:1}
 .action-help{position:relative}
+/* Make the help surface intercept taps above both the app and the tab bar. */
+#app:has(.action-help[open]){z-index:41}
+.action-help[open]::before{content:"";position:fixed;inset:0;z-index:48;background:rgba(0,0,0,.2);touch-action:manipulation}
+.action-help[open]>summary{position:relative;z-index:49;background:#fff;border-radius:12px}
+@media(prefers-reduced-motion:no-preference){
+ .action-help[open]::before,.action-help[open]>p{animation:ccx-help-in .14s ease-out}
+}
+@keyframes ccx-help-in{from{opacity:0}to{opacity:1}}
 .action-help>summary{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer;color:var(--muted);list-style:none}
 .action-help>summary::-webkit-details-marker{display:none}
 .action-help>p{position:absolute;right:0;top:100%;z-index:50;width:min(280px,75vw);padding:12px;margin:0;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 3px 12px #0002;font-size:14px}
@@ -752,7 +760,14 @@ dialog.ccx-thread{position:fixed;inset:auto 0 0;margin:0 auto;padding:0;max-widt
 .ccx-thread footer{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:white;border-top:1px solid var(--line)}
 .ccx-thread footer button,.ccx-thread [data-dismiss]{border:1px solid var(--line);font-weight:700;border-radius:12px;font-size:15px;padding-inline:10px;color:var(--red)}
 .ccx-thread footer .thread-return{background:var(--red);color:white;flex:1}
-.thread-receipts{position:absolute;bottom:0;left:0;right:0;padding:20px 20px calc(16px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;background:#fff;box-shadow:0 -5px 28px #22120c28}
+.ccx-thread .thread-shade{position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.2);touch-action:pinch-zoom}
+.ccx-thread .thread-receipts{position:absolute;z-index:2;bottom:0;left:0;right:0;padding:20px 20px calc(16px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0;background:#fff;box-shadow:0 -5px 28px #22120c28}
+@media(prefers-reduced-motion:no-preference){
+ .ccx-thread .thread-shade{animation:ccx-shade-in .14s ease-out}
+ .ccx-thread .thread-receipts{animation:ccx-receipts-in .15s ease-out}
+}
+@keyframes ccx-shade-in{from{opacity:0}}
+@keyframes ccx-receipts-in{from{translate:0 12%;opacity:.35}}
 .thread-receipts button{width:100%}
 .thread-overview{padding:14px;margin-bottom:15px;border-radius:14px;background:white}
 .thread-overview>div{border-top:1px solid var(--line);padding:9px 0}

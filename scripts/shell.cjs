@@ -64,5 +64,5 @@ const manifest=JSON.stringify({version,build,digests});
 fs.writeFileSync(file,worker.replace(workerSlot,'const shellManifest='+manifest+';'));
 // Network-only. Keep release lookup out of both versioned shell caches and
 // the standby's mirror. Its payload is never used to choose a script URL.
-const summary='增强删除键提示音，缩短尾音。开启按键音后，连续删除每次都有反馈，删空后再按也会响，不改数量和状态。';
+const summary='阅读情况、订货群、说明等弹窗轻点外部只收起最上层。保留下滑手势，保护未应用的筛选、修改及重要确认。';
 fs.writeFileSync('ordering/release.json',JSON.stringify({build,version,entry:digests['index.html'],summary})+'\n');

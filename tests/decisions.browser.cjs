@@ -26,6 +26,7 @@ const prelude=fs.readFileSync(path.join(__dirname,'mobile-workflow.browser.cjs')
   Shared.trace.open({Core:Core(),api,peerApi,record:{draft:next,orderId:next.id}});
  },
  advance(){peerLatest.revision++;},
+ discard(){this.response='pending';ask('放弃原单修改','放弃并查看当前盘货','当前修改还没提交。',true).then(x=>this.response=x);},
  input(){this.response='pending';decision({title:'大葱',body:'输入数量',input:'0.5',action:'保存到本机'}).then(x=>this.response=x);},
  choices(){this.response='pending';decision({title:'大葱 · 订货冲突',body:'请选择要保留的结果。',choices:[['1','保留本机　2 봉'],['2','采用云端　3 봉']]}).then(x=>this.response=x);},
  state(){return {screen,`);
@@ -43,6 +44,18 @@ const run=String.raw`
    await page.evaluate(()=>window.__ccx.prepareArchive());
    const begin=page.locator('[data-act=seal-old]'),sheet=page.locator('.ccx-sheet[open]');
    const count=()=>page.evaluate(()=>window.__ccx.sealed);
+   // Tap the real backdrop, not the dialog's own empty padding. A decision
+   // must stay pending, with the original sheet and underlying order intact.
+   const tapOutside=async()=>{
+    const el=await sheet.elementHandle(),box=await el.boundingBox();
+    assert.ok(box.y>8);
+    const before=await page.evaluate(()=>window.__ccx.state());
+    await page.touchscreen.tap(Math.floor(width/2),Math.floor(box.y/2));
+    await settle(page);
+    assert.equal(await el.evaluate(d=>d.isConnected&&d.open),true);
+    assert.deepEqual(await page.evaluate(()=>window.__ccx.state()),before);
+    await el.dispose();
+   };
    await begin.tap();await sheet.waitFor();
    const layout=await sheet.evaluate(el=>({
     bottom:el.getBoundingClientRect().bottom,viewport:innerHeight,wide:el.scrollWidth>el.clientWidth+1,
@@ -52,6 +65,7 @@ const run=String.raw`
    assert(Math.abs(layout.bottom-layout.viewport)<2);assert.equal(layout.wide,false);
    assert(layout.safe);assert(layout.height>=44);
    await page.screenshot({path:path.join(outputDir,'archive-'+width+'.png')});
+   await tapOutside();assert.equal(await count(),0);
    await sheet.locator('[data-sheet=cancel]').tap();assert.equal(await count(),0);
    await begin.tap();await page.evaluate(()=>window.__ccx.advance());
    await sheet.locator('[data-sheet=accept]').tap();
@@ -61,10 +75,19 @@ const run=String.raw`
     await page.locator('[data-vault-status]').getByText(new RegExp('新增 '+expected+' 份')).waitFor();
    }
    assert.equal(await count(),2);
+   await page.evaluate(()=>window.__ccx.discard());
+   await sheet.locator('[data-sheet=danger]').waitFor();
+   await tapOutside();assert.equal(await page.evaluate(()=>window.__ccx.response),'pending');
+   await sheet.locator('[data-sheet=cancel]').tap();
+   assert.equal(await page.evaluate(()=>window.__ccx.response),null);
    await page.evaluate(()=>window.__ccx.input());await sheet.locator('input').fill('1.25');
+   await tapOutside();assert.equal(await page.evaluate(()=>window.__ccx.response),'pending');
+   assert.equal(await sheet.locator('input').inputValue(),'1.25');
    await sheet.locator('[data-sheet=accept]').tap();
    assert.equal(await page.evaluate(()=>window.__ccx.response),'1.25');
-   await page.evaluate(()=>window.__ccx.choices());await page.keyboard.press('Escape');
+   await page.evaluate(()=>window.__ccx.choices());
+   await tapOutside();assert.equal(await page.evaluate(()=>window.__ccx.response),'pending');
+   await page.keyboard.press('Escape');
    assert.equal(await page.evaluate(()=>window.__ccx.response),null);
    await page.evaluate(()=>window.__ccx.choices());await sheet.locator('[data-sheet=choice]').last().tap();
    assert.equal(await page.evaluate(()=>window.__ccx.response),'2');

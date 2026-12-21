@@ -143,9 +143,24 @@ const errors=[];
       const help=page.locator('.count-actions details[open] p');
       assert.equal(await help.count(),1);
       const pop=await help.boundingBox();assert.ok(pop.x>=0&&pop.x+pop.width<=width&&pop.y+pop.height<height-56,JSON.stringify(pop));
-      if(b.act==='scope-new')await page.screenshot({path:file('help')});
+      if(b.act==='scope-new'){
+       await page.locator('.action-help[open]').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
+       await page.screenshot({path:file('help')});
+      }
+      await help.tap();
+      assert.equal(await help.count(),1,'inside the explanation');
+      // Tap the actual coordinates, including the underlying new order
+      // button and the tab bar. Only the explanation may close.
+      const under=b.act==='trace-open'?'[data-tab=order]':b.act==='scope-new'?'[data-act=scope-new]':'.more-account';
+      const at=await page.locator(under).first().boundingBox();
+      await page.touchscreen.tap(at.x+at.width/2,at.y+at.height/2);
+      assert.equal(await page.locator('.action-help[open]').count(),0);
+      assert.equal(await page.locator('#scope-date').count(),0);
+      assert.equal(await page.evaluate(()=>window.__ccx.state().screen),'more');
+      assert.equal(await snapshot(),before);
      }
-     await tap('.more-account');
+     await tap('[data-act=scope-new] + details summary');
+     await page.keyboard.press('Escape');
      assert.equal(await page.locator('.action-help[open]').count(),0);
      for(const act of ['scope-adjust','scope-new']){
       await tap('[data-act='+act+']');await page.waitForSelector('#scope-date');

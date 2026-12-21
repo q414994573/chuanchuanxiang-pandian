@@ -229,6 +229,67 @@ async function exercise(browser,profile,standalone){
    await badge.waitFor();
    assert.equal((await badge.innerText()).trim(),String(n));
   };
+  {
+   // One short save, like the store's first-version screen. Use real taps
+   // by screen coordinate so actionability checks cannot mask click-through.
+   await setup(1);
+   const original=await state();
+   const receipts=thread.locator('.thread-receipts'),count=message(1).locator('.thread-count');
+   const full=message(1).locator('.thread-whole-link'),shade=thread.locator('.thread-shade');
+   const rest=async el=>{
+    await settle(page);
+    await el.evaluate(node=>Promise.allSettled(node.getAnimations().map(a=>a.finished)));
+   };
+   const openReceipts=async()=>{
+    await count.tap();await receipts.waitFor();await rest(receipts);
+   };
+   const onlyReceiptsClosed=async()=>{
+    await receipts.waitFor({state:'hidden'});await settle(page);
+    assert.ok(await thread.isVisible(),'one tap must not dismiss both layers');
+    assert.ok(!await shade.isVisible());
+    assert.ok(await full.evaluate(el=>!el.closest('[inert]')),'uncovered controls must work again');
+   };
+   await tap(open);await count.waitFor();await rest(thread);
+   const box=await thread.boundingBox();
+   assert.ok(box.y>2,'there is a tappable strip outside the group');
+   const outside=()=>page.touchscreen.tap(width/2,Math.floor(box.y/2));
+   const link=await full.boundingBox();
+   const overLink=()=>page.touchscreen.tap(link.x+link.width/2,link.y+link.height/2);
+   await openReceipts();
+   await receipts.locator('p').first().tap();
+   assert.ok(await receipts.isVisible(),'tapping a reader must keep the panel open');
+   const bottom=(await receipts.boundingBox()).y,card=await message(1).boundingBox();
+   assert.ok(bottom>card.y+card.height+20);
+   const blank=()=>page.touchscreen.tap(width/2,(bottom+card.y+card.height)/2);
+   await blank();await onlyReceiptsClosed();
+   await blank();assert.ok(await thread.isVisible(),'empty space inside the group belongs to the group');
+   await openReceipts();
+   assert.ok(await shade.isVisible());
+   assert.ok(await shade.evaluate(el=>{
+    const color=getComputedStyle(el).backgroundColor;
+    const alpha=Number(color.match(/,\s*([\d.]+)\)$/)?.[1]);
+    return color.startsWith('rgba(')&&alpha>=.15&&alpha<=.3;
+   }),'receipt shade dims the underlying order');
+   assert.ok(await receipts.evaluate(el=>el.contains(document.activeElement)));
+   assert.ok(await full.evaluate(el=>!!el.closest('[inert]')),'covered order link must be out of reach');
+   await overLink();await onlyReceiptsClosed();
+   await overLink();await thread.waitFor({state:'hidden'});
+   ok('the receipt shade protects blank space and the full-order link until a separate tap');
+   await tap(open);await count.waitFor();await rest(thread);await openReceipts();
+   await pull(shade,{cancel:true});await rest(receipts);
+   assert.ok(await receipts.isVisible(),'an interrupted pull on the cover cannot close either layer');
+   assert.ok(await pull(shade));await onlyReceiptsClosed();
+   await openReceipts();
+   await outside();await onlyReceiptsClosed();
+   await outside();await thread.waitFor({state:'hidden'});await settle(page);
+   const current=await state();
+   assert.equal(current.screen,'order');assert.equal(current.orderCat,original.orderCat);
+   assert.deepEqual(current.order,original.order);
+   assert.deepEqual(await page.evaluate(()=>[__ccx.writes,__ccx.copied,__ccx.shared]),[[],[],[]]);
+   assert.equal(await page.locator(back).count(),0);
+   ok('outside the group, dismiss only the top layer per tap with no edits, exports or receipts');
+   await page.reload();
+  }
   // An expired message does not create an alert or pretend that someone
   // read it. An explicit visit still finds the original history.
   await setup(4,true,false,null);

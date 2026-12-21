@@ -22,7 +22,7 @@ function setup(reduced=false){
   handlers[type](event);
   return event;
  }
- return {dialog,list,send,events,swipe,animation:()=>animation};
+ return {dialog,list,panel,send,events,swipe,animation:()=>animation};
 }
 test('drag and snap-back pause reading, suppress a synthetic product click, then restore taps',()=>{
  const {send,swipe,events,animation,list,dialog}=setup();
@@ -81,5 +81,21 @@ test('a deliberate reversal across multiple moves springs back even above the cl
   assert.deepEqual(events,close?['pause','resume','close']:['pause','resume']);
   assert.equal(swipe.busy(),false);
   assert.equal(dialog.style.transform,undefined);
+ }
+});
+test('a receipt shield keeps the header pull and respects the scroll position of the covered history',()=>{
+ for(const [top,y,closes] of [[60,25,true],[60,150,false],[0,150,true]]){
+  const {dialog,panel,list,send,events}=setup(true);
+  const shield={classList:{contains:kind=>kind==='thread-shade'}};
+  list.getBoundingClientRect=()=>({top:80});
+  list.scrollTop=top;
+  Object.assign(panel,{hidden:false,clientHeight:210,style:{removeProperty(k){delete this[k];}}});
+  send('touchstart',y,0,shield);
+  assert.equal(!!send('touchmove',y+110,170,shield).prevented,closes);
+  assert.equal(dialog.style.transform,undefined);
+  if(closes)assert.equal(panel.style.transform,'translateY(110px)');
+  send('touchend',y+110,200,shield);
+  assert.deepEqual(events,closes?['pause','resume','close']:[]);
+  assert.equal(panel.style.transform,undefined);
  }
 });

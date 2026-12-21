@@ -4,6 +4,11 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const playwright=require(process.env.CCX_PLAYWRIGHT_MODULE||'playwright');
 const engine=process.env.CCX_BROWSER_ENGINE||'chromium',repo=path.resolve(__dirname,'..');
+// Keep only the read-only dialog binding from the deferred preview bundle.
+// This fixture deliberately omits login, Firestore, and the actual order UI.
+const binding=require('esbuild').buildSync({stdin:{resolveDir:repo,
+ contents:'require("./redesign-preview/outside-tap.cjs").bindNotice(document.getElementById("notice-detail"));'},
+ bundle:true,format:'iife',write:false}).outputFiles[0].text;
 const base='https://ccx.invalid/ordering/', current='count-current/v2', old='count-old/v1';
 (async()=>{
  const browser=await playwright[engine].launch({headless:true}),errors=[],cases=[];
@@ -14,7 +19,8 @@ const base='https://ccx.invalid/ordering/', current='count-current/v2', old='cou
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin!==new URL(base).origin)return route.abort();
-   if(url.pathname==='/ordering/'){loads++;return route.fulfill({body:require('./fixture-entry.cjs')(),contentType:'text/html'});}
+   if(url.pathname==='/ordering/'){loads++;return route.fulfill({body:require('./fixture-entry.cjs')(binding),contentType:'text/html'});}
+   if(url.pathname==='/redesign-preview/preview.bundle.js')return route.fulfill({body:binding,contentType:'text/javascript'});
    if(url.pathname==='/ordering/notice-navigation.js')return route.fulfill({path:path.join(repo,url.pathname),contentType:'text/javascript'});
    return route.fulfill({body:'',contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript'});
   });
@@ -73,7 +79,30 @@ const base='https://ccx.invalid/ordering/', current='count-current/v2', old='cou
   assert.match(await page.locator('#notice-hint span').innerText(),/更新后的订单/);
   await page.getByRole('button',{name:'原记录',exact:true}).click();
   assert.match(await page.locator('dialog').innerText(),/count-current\/v1/);
+  // The dialog itself is the event target in both its padding and its
+  // native backdrop. Only a complete outside tap may dismiss it.
+  const record=page.locator('#notice-detail');
+  const box=await record.boundingBox();
+  await page.touchscreen.tap(box.x+box.width/2,box.y+5);
+  assert.equal(await record.isVisible(),true);
+  const under=await page.evaluate(()=>{
+   const b=document.createElement('button');b.textContent='底层操作';
+   b.style.cssText='position:fixed;bottom:8px;left:20px;height:56px;width:100px';
+   window.underClicks=0;b.onclick=()=>window.underClicks++;
+   document.body.appendChild(b);
+   const r=b.getBoundingClientRect();return [r.left+20,r.top+20];
+  });
+  assert.ok(under[1]>box.y+box.height);
+  await page.touchscreen.tap(...under);
+  await record.waitFor({state:'hidden',timeout:2500});
+  assert.deepEqual(await page.evaluate(()=>[window.underClicks,window.ccxNoticeNavigation.hasPending(),qty.value]),[0,true,'1.05']);
+  await page.getByRole('button',{name:'原记录',exact:true}).click();
+  await record.waitFor();
+  assert.match(await record.innerText(),/count-current\/v1/);
   await page.getByText('返回',{exact:true}).click();
+  await page.touchscreen.tap(...under);
+  assert.equal(await page.evaluate(()=>window.underClicks),1);
+  cases.push('backdrop only closes the notification detail, keeps record reachable and blocks the button underneath');
   await page.evaluate(tag=>window.tap(tag),amendment);
   await page.getByRole('button',{name:'改单明细',exact:true}).waitFor();
   assert.equal(await page.locator('dialog').isVisible(),false);

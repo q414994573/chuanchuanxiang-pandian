@@ -2,7 +2,7 @@
 
 // Only take a downward pull that *started* at the top. Let the native
 // scroller own the whole gesture when browsing older messages.
-function bindSwipe(dialog,{win,pause,resume,dismiss}){
+function bindSwipe(dialog,{win,pause,resume,dismiss,closing}){
  const list=dialog.querySelector('.thread-scroll');
  const receipts=dialog.querySelector('.thread-receipts');
  let drag,animation,blockClick=false;
@@ -21,14 +21,17 @@ function bindSwipe(dialog,{win,pause,resume,dismiss}){
   }
  }
  function start(e){
-  if(animation)return;
+  if(animation||closing?.())return;
   if(e.touches.length!==1){reset();return;}
   blockClick=false;
   const panel=!receipts.hidden;
-  const fromList=list.contains(e.target);
-  if(!e.target.closest('header')&&!fromList&&!(panel&&receipts.contains(e.target)))return;
-  if(fromList&&list.scrollTop>0)return;
   const t=e.touches[0];
+  // The receipt shield covers the header and message list. Preserve their
+  // existing pull zones without passing any taps on to the buttons below.
+  const shaded=panel&&e.target.classList?.contains('thread-shade');
+  const fromList=shaded?t.clientY>=list.getBoundingClientRect().top:list.contains(e.target);
+  if(!shaded&&!e.target.closest('header')&&!fromList&&!(panel&&receipts.contains(e.target)))return;
+  if(fromList&&list.scrollTop>0)return;
   drag={id:t.identifier,x:t.clientX,y:t.clientY,at:e.timeStamp,fromList,
    sheet:panel?receipts:dialog,moving:false};
  }

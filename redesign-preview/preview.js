@@ -3793,6 +3793,12 @@ function startFreshCount(approved=false){
  const url=new URL(location.href);url.searchParams.delete('order');historyReplace(url);
  flushCloud();screen='count';render();
 }
+// Bind before any order actions. A click used to dismiss a layer is consumed
+// in capture, including clicks over the fixed tabs or a native link.
+Entry.outside.bindHelp(document);
+const noticeDialog=document.querySelector('#notice-detail');
+if(noticeDialog)Entry.outside.bindNotice(noticeDialog);
+
 function tryLeave(next){
  // Switching tabs preserves the same unsaved order in memory.
  if(readPlain()===false)return;
@@ -3813,7 +3819,6 @@ function tryLeave(next){
 
 document.body.addEventListener('click',async e=>{
  if(releaseLocked)return;
- if(!e.target.closest('.action-help'))document.querySelectorAll('.action-help[open]').forEach(el=>{el.open=false;});
  if(e.target.closest('input.plain,select[data-unit],[data-amend-qty],[data-amend-unit]'))return;
  const b=e.target.closest('[data-act]');
  if(!b){if(amendmentCell&&e.target.closest('#rows')&&!e.target.closest('.pad')){interactionFeedback.stopKeypad?.();amendmentCell=null;render();return;}if(!busy&&e.target.closest('summary'))interactionFeedback.play(e);if((keypad||textMode)&&!e.target.closest('.pad')&&!e.target.closest('input,button,a,label'))closePad();return;}
@@ -4119,7 +4124,13 @@ document.body.addEventListener('input',e=>{
  if(e.target.id==='find'&&e.target===document.getElementById('find')){rememberSearchOrigin();query=e.target.value;paintRows(true);}
 });
 document.body.addEventListener('keydown',e=>{
- if(e.key==='Escape'){document.querySelectorAll('.action-help[open]').forEach(el=>{el.open=false;});}
+ if(e.key==='Escape'){
+  const help=Entry.outside.openHelp(document);
+  if(help){
+   e.preventDefault();e.stopPropagation();help.open=false;
+   help.querySelector('summary')?.focus({preventScroll:true});return;
+  }
+ }
  if(e.target.id==='find'&&orderSearchOpen){
   if(e.key==='Enter'&&!e.isComposing&&!searchComposing&&e.keyCode!==229){e.preventDefault();if(!releaseLocked&&!busy){interactionFeedback.play(e);submitOrderSearch();}}
   if(e.key==='Escape'&&!e.isComposing&&!searchComposing){e.preventDefault();if(!releaseLocked&&!busy)cancelFind();}

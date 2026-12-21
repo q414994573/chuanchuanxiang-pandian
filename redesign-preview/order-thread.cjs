@@ -3,6 +3,7 @@ const M=require('./thread-model.cjs');
 const T=require('./display-time.cjs');
 const Flow=require('./count-flow.cjs');
 const bindSwipe=require('./thread-swipe.cjs');
+const {bindOutside,beyond}=require('./outside-tap.cjs');
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const readTag=(m,k)=>' data-read-message="'+E(m.id)+'" data-read-part="'+E(k)+'"';
 const portraits=new Map([['大伟','dawei'],['于姐','yu'],['老板娘','boss']]);
@@ -10,6 +11,7 @@ const avatar=m=>'<span aria-hidden="true" data-portrait="'+(portraits.get(m.name
 const changeText=c=>E(c.previous)+' → <b>'+E(c.next)+'</b>';
 function create({win,doc,now,valid,canRead,go,warning}){
  let ctx,model,ledger,ready=false,off,dialog,swipe,view,anchor,summaryList,shownAt=0;
+ let unbindOutside,exit;
  let due,timer,renew,raf,autoKey='',syncRetry,readAttempts=0,newCount=0,focus=true,watchEpoch=0;
  const pending=new Map();
  const $=sel=>doc.querySelector(sel);
@@ -43,15 +45,39 @@ function create({win,doc,now,valid,canRead,go,warning}){
  }
 
  function clearExposure(){pending.clear();clearTimeout(timer);}
+ function resetExit(){
+  const previous=exit;exit=null;
+  previous?.animation.cancel();
+  previous?.shade?.cancel();
+ }
  function close(){
+  resetExit();
+  unbindOutside?.();unbindOutside=null;
   swipe?.reset();swipe=null;
   const node=dialog;dialog=null;clearExposure();
   if(node){if(node.open)node.close();node.remove();doc.body.classList.remove('thread-open');}
   scanSoon();
  }
+ function showReceipts(panel,m){
+  // Keep the history mounted at its scroll position. The shield catches
+  // pointer taps; inert also excludes the covered buttons from keyboard use.
+  const shade=dialog.querySelector('.thread-shade');
+  if(m){
+   clearExposure();
+   panel.querySelector('div').innerHTML=receipt(m);
+   panel.dataset.mid=m.id;
+  }
+  panel.hidden=shade.hidden=!m;
+  for(const child of dialog.children)if(child!==panel&&child!==shade)child.inert=!!m;
+  // Live updates can replace the old counter or remove it after the last read.
+  const button=m?panel.querySelector('[data-dismiss]'):
+   [...dialog.querySelectorAll('[data-receipt]')].find(b=>b.dataset.receipt===panel.dataset.mid);
+  (button||dialog.querySelector('.thread-close')).focus({preventScroll:true});
+  if(!m)scanSoon();
+ }
  function dismiss(){
   const panel=dialog?.querySelector('.thread-receipts');
-  if(panel&&!panel.hidden){swipe?.reset();panel.hidden=true;scanSoon();}
+  if(panel&&!panel.hidden){swipe?.reset();showReceipts(panel,null);}
   else close();
  }
  function reset(){
@@ -123,7 +149,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
   if(!own(m)||!M.live(m,now())||!M.members.includes(m.name))return '';
   const peers=ledger.peers(m),n=peers.filter(r=>!r.readAt).length;
   if(!ready)return '<small class="thread-sync">同步中</small>';
-  return n?'<button type="button" class="thread-count" aria-label="'+n+' 人未读，查看阅读情况" data-receipt="'+E(m.id)+'">'+n+'</button>':'';
+  return n?'<button type="button" class="thread-count" aria-haspopup="dialog" aria-label="'+n+' 人未读，查看阅读情况" data-receipt="'+E(m.id)+'">'+n+'</button>':'';
  }
  function status(n){
   return '<button type="button" class="thread-launch" data-act="order-thread">订货群<span class="thread-unread"'+(n?'':' hidden')+'>'+n+'</span></button>';
@@ -214,7 +240,10 @@ function create({win,doc,now,valid,canRead,go,warning}){
   if(!dialog||swipe?.busy())return;
   for(const node of dialog.querySelectorAll('.thread-counter')){
    const m=model.byId.get(node.closest('article').dataset.message);
-   if(m)node.innerHTML=counters(m);
+   if(m){
+    const html=counters(m);
+    if(node.innerHTML!==html)node.innerHTML=html;
+   }
   }
   const panel=dialog.querySelector('.thread-receipts');
   if(panel&&!panel.hidden){
@@ -236,6 +265,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
   target.classList.add('thread-target');
  }
  function fill(target){
+  resetExit();
   swipe?.reset();
   const area=dialog.querySelector('.thread-scroll'),status=dialog.querySelector('.thread-status');
   let list=model.messages;
@@ -285,22 +315,49 @@ function create({win,doc,now,valid,canRead,go,warning}){
    const grip='<span class="thread-grip" aria-hidden="true"></span>';
    d.innerHTML='<header>'+grip+'<button class="thread-close" type="button" data-full>‹ 订单</button><b>'+E(ctx.order.date.slice(5).replace('-','月'))+'日订货群</b><span class="thread-now"></span></header>'+
     '<div class="thread-status"></div><section class="thread-scroll"></section><button type="button" class="thread-new" hidden></button>'+
-    '<aside class="thread-receipts" hidden>'+grip+'<div></div><button type="button" data-dismiss>收起</button></aside>'+
+    '<div class="thread-shade" aria-hidden="true" hidden></div>'+
+    '<aside class="thread-receipts" role="dialog" aria-modal="true" aria-label="阅读情况" hidden>'+grip+'<div></div><button type="button" data-dismiss>收起</button></aside>'+
     '<footer><button type="button" data-all>全部消息</button><button class="thread-return" type="button" data-full></button></footer>';
    doc.body.appendChild(d);
-   swipe=bindSwipe(d,{win,pause:clearExposure,resume:()=>{paint();scanSoon();},dismiss});
-   d.addEventListener('cancel',e=>{e.preventDefault();if(d===dialog)dismiss();});
+   const panel=d.querySelector('.thread-receipts');
+   const top=()=>panel.hidden?d:panel;
+   // Keep the shield and inert state until the exit finishes. A completed
+   // swipe already has an exit animation, so it calls dismiss directly.
+   function dismissTap(){
+    if(exit||d!==dialog||swipe.busy())return;
+    const layer=top();
+    if(!layer.animate||win.matchMedia?.('(prefers-reduced-motion: reduce)').matches){dismiss();return;}
+    clearExposure();
+    const animation=layer.animate([{opacity:1},{opacity:0,transform:'translateY(12%)'}],
+     {duration:125,easing:'ease-in',fill:'forwards'});
+    const shade=layer===panel?d.querySelector('.thread-shade').animate([{opacity:1},{opacity:0}],125):null;
+    exit={animation,shade};
+    animation.onfinish=animation.oncancel=()=>{
+     if(exit?.animation!==animation)return;
+     resetExit();
+     if(d===dialog&&top()===layer)dismiss();
+    };
+   }
+   // The swipe guard gets first refusal on a click following a pull.
+   swipe=bindSwipe(d,{win,closing:()=>!!exit,pause:clearExposure,resume:()=>{paint();scanSoon();},dismiss});
+   unbindOutside=bindOutside(d,e=>{
+    if(!panel.hidden)return panel.contains(e.target)?null:panel;
+    return e.target===d&&beyond(d,e)?d:null;
+   },layer=>{if(layer===top())dismissTap();});
+   d.addEventListener('cancel',e=>{e.preventDefault();dismissTap();});
    d.addEventListener('close',()=>{if(dialog===d)close();});
    d.addEventListener('click',e=>{
     e.stopPropagation();const b=e.target.closest('button');
-    if(!b||!active()||d!==dialog)return;
+    if(!b||!active()||d!==dialog||exit)return;
+    if(!panel.hidden){
+     if(b.hasAttribute('data-dismiss'))dismissTap();
+     return;
+    }
     if(b.hasAttribute('data-full')){close();return;}
-    const panel=d.querySelector('.thread-receipts');
-    if(b.hasAttribute('data-dismiss')){dismiss();return;}
     if(!model){warning('正在核对最新订单');return;}
     if(b.dataset.receipt){
      const m=model.byId.get(b.dataset.receipt);if(!m||!own(m))return;
-     clearExposure();panel.querySelector('div').innerHTML=receipt(m);panel.dataset.mid=m.id;panel.hidden=false;return;
+     showReceipts(panel,m);return;
     }
     if(b.hasAttribute('data-all')){view='thread';fill(summaryList[0]);return;}
     if(b.matches('.thread-new')){view='thread';fill();return;}
@@ -342,7 +399,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
  }
  function scan(){
   clearTimeout(timer);
-  if(!model||!active()||!focus||swipe?.busy()||doc.visibilityState!=='visible'||!doc.hasFocus?.()||!canRead()||
+  if(!model||!active()||!focus||exit||swipe?.busy()||doc.visibilityState!=='visible'||!doc.hasFocus?.()||!canRead()||
     $('dialog[open]:not(.ccx-thread),#ccx-welcome,#ccx-start-help,#ccx-return-state')||dialog?.querySelector('.thread-receipts:not([hidden])')){
    clearExposure();return;
   }

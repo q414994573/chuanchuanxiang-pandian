@@ -404,8 +404,21 @@ test('pending supplier buttons are disabled; finalized and draft exports retain 
 });
 test('fixed entry copy reports only copied; help dismisses without switching orders',async()=>{
  const h=harness();h.ctx.navigator={clipboard:{writeText:async()=>{}}};
- const b={dataset:{act:'fixed-link'}},help={open:true};h.document.querySelectorAll=s=>s==='.action-help[open]'?[help]:[];
- await h.handlers.click({target:{closest:s=>s==='[data-act]'?b:null}});
+ const b={dataset:{act:'fixed-link'}},help={open:true,contains:()=>false};
+ const listeners={};
+ h.document.addEventListener=(name,fn)=>{listeners[name]=fn;};
+ h.document.querySelector=s=>s==='.action-help[open]'&&help.open?help:null;
+ h.run('Entry.outside.bindHelp(document)');
+ const tap=async()=>{
+  let stopped=false,prevented=false;
+  const e={target:{closest:s=>s==='[data-act]'?b:null},clientX:20,clientY:20,button:0,pointerId:3,
+   timeStamp:30,detail:1,stopImmediatePropagation(){stopped=true;},preventDefault(){prevented=true;}};
+  listeners.pointerdown(e);listeners.pointerup(e);listeners.click(e);
+  if(!stopped)await h.handlers.click(e);
+  return [stopped,prevented];
+ };
+ assert.deepEqual(await tap(),[true,true]);assert.equal(help.open,false);assert.equal(h.run('globalThis.lastToast'),undefined);
+ assert.deepEqual(await tap(),[false,false]);
  assert.equal(h.run('lastToast'),'已复制');assert.equal(help.open,false);assert.equal(h.run('screen'),'order');
 });
 test('save status stays pending until confirmed, persists after audit failure, and never hides unsaved edits',async()=>{
