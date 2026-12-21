@@ -61,6 +61,13 @@ function derive(order,versions){
 function build(order,versions){
  try{return derive(order,versions);}catch{return null;}
 }
+// Only unread messages may be selected. Always end the overview at the
+// current confirmed revision, including a zero-quantity choice of unit.
+function summaryValue(order,change,cats){
+ if(!cats.has(change.cat))return '已移出本单';
+ const amount=order.quantities[change.id],unit=order.units[change.id];
+ return !amount&&change.action==='改单位'?unit||'未选':qty(amount,unit);
+}
 function summary(model,list){
  const rows=new Map(),scopes=[];
  for(const m of list){
@@ -115,4 +122,4 @@ function ledger({uid,id,key,storage,now,post,changed}){
  }
  return {unread,see,sync,peers,retry(model){for(const m of model.messages)send(m);}};
 }
-module.exports={build,live,lifetime,qty,line,summary,members,ledger};
+module.exports={build,live,lifetime,qty,line,summary,summaryValue,members,ledger};

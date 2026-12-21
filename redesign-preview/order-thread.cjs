@@ -244,7 +244,7 @@ function create({win,doc,now,valid,canRead,go,warning}){
    const {changes,scopes}=M.summary(model,selected);
    const title=selected.length+' 次提交 · '+changes.length+' 样有变化';
    area.innerHTML='<div class="thread-overview"><b>'+title+'</b><p>下方显示每次修改，订货以第 '+model.order.revision+' 版为准。</p>'+
-    changes.map(c=>'<div><span>'+E(c.sub||c.label)+'</span><b>'+E(c.previous)+' → '+E(ctx.cats.has(c.cat)?M.qty(model.order.quantities[c.id],model.order.units[c.id]):'已移出本单')+'</b></div>').join('')+
+    changes.map(c=>'<div><span>'+E(c.sub||c.label)+'</span><b>'+E(c.previous)+' → '+E(M.summaryValue(model.order,c,ctx.cats))+'</b></div>').join('')+
     scopes.map(s=>'<p>'+E(s.note)+'</p>').join('')+'</div>'+selected.map(message).join('');
   }else area.innerHTML=list.map(message).join('');
   void showPortraits(area);

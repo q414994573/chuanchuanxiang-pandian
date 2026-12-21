@@ -230,8 +230,8 @@ test('boss can correct inventory with confirmation without changing the submitte
  assert.match(h.run('searchHits()'),/data-field="stock"/);
  h.ctx.confirm=()=>false;h.run(`openOrderKey('kr:7','stock')`);assert.equal(h.run('editId'),null);
  h.ctx.confirm=()=>true;h.run(`openOrderKey('kr:7','stock');typeOrderKey('0');closePad()`);assert.equal(h.run(`stocks['kr:7']`),'0');
- h.run(`openOrderKey('kr:7');stepQty(1)`);assert.equal(h.run(`qtyOf('kr:7')`),'11');
- h.run(`stepQty(-1)`);assert.equal(h.run(`qtyOf('kr:7')`),'10');
+ h.run(`openOrderKey('kr:7');typeOrderKey('1');typeOrderKey('1')`);assert.equal(h.run(`qtyOf('kr:7')`),'11');
+ h.run(`typeOrderKey('del');typeOrderKey('0')`);assert.equal(h.run(`qtyOf('kr:7')`),'10');
  h.run(`cancelLine('kr:7');typeOrderKey('1');typeOrderKey('0')`);assert.equal(h.run(`qtyOf('kr:7')`),'10');
  assert.equal(h.run('order.snapshot'),before);
 });

@@ -134,6 +134,32 @@ const spec=String.raw`
    assert.deepEqual(s.states,[['skip','',false],['skip','',false],['order','1.05',false],['order','2',false],['skip','',false]]);
    assert.deepEqual(ids.map(id=>s.cached[id].quantity),['','','1.05','2','']);assert.equal(await page.locator('#rows .line').count(),0);
   });
+  await runCase(role+' '+width+' scoped count and order share keys, only Next confirms a deleted quantity',async()=>{
+   const ids=await page.evaluate(role=>window.__ccx.scopedSetup(role),role);
+   const act=name=>page.locator('.pad [data-act="'+name+'"]').click();
+   const key=k=>page.locator('.pad [data-act="key"][data-key="'+k+'"]').click();
+   const read=()=>page.evaluate(()=>window.__ccx.scopedState());
+   const labels=()=>page.locator('.pad button').allTextContents();
+   await page.locator('[data-act="open"][data-field="qty"][data-id="'+ids[0]+'"]').click();
+   const countLabels=await labels();
+   assert.deepEqual(countLabels.slice(-2),['上一项','下一项']);
+   await key('1');await act('next');await key('2');await act('close');
+   await page.locator('[data-tab="order"]').click();
+   await page.locator('[data-act="ordercat"][data-cat="drinks"]').click();
+   const edit=i=>page.locator('.order [data-act="edit"][data-id="'+ids[i]+'"]').click();
+   await edit(0);
+   assert.deepEqual(await labels(),countLabels);
+   assert.equal(await page.locator('.pad [data-act="plus"],.pad [data-act="minus"],.pad [data-act="zero"],.pad [data-act="mode"],.pad [data-act="undo"]').count(),0);
+   await key('0');assert.deepEqual((await read()).states[0],['order','1',false]);
+   assert.doesNotMatch(await page.locator('#toast').textContent(),/点「本次不订」/);
+   await key('del');await act('close');
+   const pending=await read();
+   assert.deepEqual(pending.states[0],['pending','',false]);assert.ok(pending.missing.includes(ids[0]));
+   await edit(1);await key('del');await act('order-next');
+   const done=await read();
+   assert.deepEqual(done.states[1],['skip','',false]);assert.ok(!done.missing.includes(ids[1]));
+   assert.equal(done.cached[ids[0]].decision,'pending');assert.equal(done.cached[ids[1]].decision,'skip');
+  });
   await runCase(role+' '+width+' overnight final, 02:59 handoff, 03:00 cutoff and early replacement',async()=>{
    await page.evaluate(role=>{window.__ccx.allGoods(role,true);window.__ccx.atKoreanTime('2026-12-07T17:59:00Z');},role);
    const act=name=>page.locator('[data-act="'+name+'"]');

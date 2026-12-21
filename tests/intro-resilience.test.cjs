@@ -310,3 +310,13 @@ for(const id of films)for(const pref of [undefined,'on','off','unknown'])for(con
   interrupts.escape(r);r.check();
  });
 }
+test('first load already exposes accessible recovery links while installation script is pending',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../ordering/index.html'),'utf8');
+ const at=html.indexOf('<script src="./install.js?');
+ assert.ok(at>0);
+ const before=html.slice(0,at),help=before.match(/<div id="app"><div id="ccx-start-help">([\s\S]*?)<\/div><\/div>/);
+ assert.ok(help,'slow synchronous installer must not block parsing the recovery links');
+ assert.match(help[1],/href="\.\/rescue\.html"/);
+ assert.match(help[1],/href="https:\/\/[^"]+"[^>]*>[^<]*备用/);
+ assert.equal(html.split('id="app"').length,2);
+});

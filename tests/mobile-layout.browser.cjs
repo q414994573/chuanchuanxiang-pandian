@@ -268,7 +268,11 @@ function assertCompactOrder(g,width){
        const press=async str=>{for(const k of str)await page.locator('.pad [data-key="'+k+'"]').click();};
        const save=page.locator('[data-act=amend-save]'),close=page.locator('[data-act=amend-close]'),copy=page.locator('[data-act=copy]');
        if(scenario==='decimal-repaint'){await press('1.0');assert.equal(await input.inputValue(),'1.0');await page.evaluate(()=>window.__ccx.paint());await press('5');assert.equal(await input.inputValue(),'1.05');await close.click();await save.click();await acceptQuantityCheck(page);assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),1050);}
-       if(scenario==='invalid'){await press('2.1234');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}
+       if(scenario==='invalid'){
+        await press('2.1234');assert.equal(await input.inputValue(),'2.123');
+        for(let i=0;i<3;i++)await page.locator('.pad [data-key="del"]').click();
+        assert.equal(await input.inputValue(),'2.');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);
+       }
        if(scenario==='skip-reedit'){await page.locator('[data-act=amend-zero]').click();await press('3');assert.equal(await input.inputValue(),'3');await close.click();await save.click();await acceptQuantityCheck(page);assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
        if(scenario==='offline-edit'){await context.setOffline(true);try{await press('3');await close.click();assert.equal(await save.isDisabled(),true);assert.equal(await copy.isDisabled(),true);}finally{await context.setOffline(false);}await save.click();await acceptQuantityCheck(page);assert.equal(await page.evaluate(id=>window.__ccx.state().order.quantities[id],id),3000);}
        if(scenario==='identity-switch'){await press('2');await settle(page);await page.locator('[data-act=amend-open][data-id="'+nextId+'"]').tap();await page.locator('[data-amend-qty="'+nextId+'"]').waitFor({state:'visible'});await press('4');await close.click();assert.match(await save.innerText(),/2 项/);await save.click();await acceptQuantityCheck(page);assert.deepEqual(await page.evaluate(ids=>ids.map(id=>window.__ccx.state().order.quantities[id]),[id,nextId]),[2000,4000]);}

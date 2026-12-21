@@ -111,9 +111,14 @@ for(const path of paths)for(const which of path.stock?['stock','qty']:['qty']){
  });
 }
 for(const path of paths.filter(p=>!p.count)){
- test(path.name+': plus/minus consume selection and retain arithmetic',()=>{
-  const h=setup(quantityProduct,'qty',path);h.open();h.run('stepQty(1)');assert.equal(h.valueNow(),'13');h.type('4');assert.equal(h.valueNow(),'134');
-  h.run('closePad()');h.open();h.run('stepQty(-1)');assert.equal(h.valueNow(),'133');h.type('5');assert.equal(h.valueNow(),'1335');
+ test(path.name+': same number keys as count, with direct replacement and no step buttons',()=>{
+  const h=setup(quantityProduct,'qty',path);h.open();
+  const pad=h.run('orderPad()'),keys=html=>Array.from(html.matchAll(/data-key="([^"]+)"/g),m=>m[1]);
+  assert.doesNotMatch(pad,/data-act="(?:plus|minus)"|[+−]1</);
+  assert.deepEqual(keys(pad),['1','2','3','4','5','6','7','8','9','.','0','del']);
+  assert.deepEqual(keys(pad),keys(h.run('countPad()')));
+  h.type('1');assert.equal(h.valueNow(),'1');h.type('3');assert.equal(h.valueNow(),'13');
+  h.type('del');h.type('1');assert.equal(h.valueNow(),'11');
  });
  test(path.name+': cancellation leaves a blank editable quantity without a temporary restore action',()=>{
   const h=setup(quantityProduct,'qty',path);h.open();h.run('cancelLine(testId)');assert.equal(h.valueNow(),'');

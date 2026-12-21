@@ -41,7 +41,7 @@ function filterTrace(d, Core, { tab=0, category='', query='', user='', userName=
     outside.add(p.id);
     return (tab===0||tab===1)&&by.has(p.id) || (tab===1||tab===2)&&handoffIds.has(p.id);
   });
-  const hits = term && createIndex(visible,aliasesOf).find(term);
+  const hits = term && createIndex(d.catalog,aliasesOf).find(term);
   for (const p of visible) {
     const cat = catOf(p), removed=outside.has(p.id);
     names.set(p.id,label(p));

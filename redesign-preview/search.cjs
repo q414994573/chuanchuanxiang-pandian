@@ -121,4 +121,4 @@ function bossShareText(date,counts,url){
  const summary=CATS.map(([id,name])=>`${name} ${counts?.[id]??0} 样`).join(' · ');
  return `${Number(parts[1])}月${Number(parts[2])}日 订货单\n${summary}\n请核对，点链接修改：${url}`;
 }
-module.exports={norm,fold,matches,createIndex,createActivity,typoRisk,supplierText,bossShareText};
+module.exports={norm,fold,haystack,matches,createIndex,createActivity,typoRisk,supplierText,bossShareText};

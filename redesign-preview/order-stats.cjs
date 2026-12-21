@@ -11,7 +11,7 @@ const span=w=>dayText(w.from)+' – '+dayText(w.to);
 const compareNeeded=(tab,rank,f)=>tab==='compare'||(tab==='rank'&&['growth','decline'].includes(rank))||
  !!f.trend||(tab==='products'&&['growth','decline'].includes(f.sort));
 const filterIcon='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h6m4 0h6M2 15h2m4 0h10"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="15" r="2"/></svg>';
-function open({api,products,valid,feedback,head,subscribe,wait}){
+function open({api,products,aliasesOf,valid,feedback,head,subscribe,wait}){
  document.querySelector('#ccx-order-stats')?.close();
  const box=document.createElement('dialog');box.id='ccx-order-stats';box.setAttribute('aria-label','订货统计');
  box.style.cssText='position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:var(--bg,#f3f0ee);overflow:auto;overscroll-behavior:contain';
@@ -80,7 +80,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
  function drawRows(){
   const list=get('#rows');
   if(!list)return;
-  const rows=filterRows(data,prior,f);
+  const rows=filterRows(data,prior,f,aliasesOf);
   get('#total').textContent=(tab==='rank'?'筛选 ':'')+rows.length+' 样';
   if(tab!=='products'){
    list.innerHTML=Rank.render({tab,rank,rows,prior:prior?.count?prior:null,priorLabel:w.priorLabel,unit:f.unit});return;
@@ -276,7 +276,7 @@ function open({api,products,valid,feedback,head,subscribe,wait}){
    const same=draft.weekdays.join(',')===f.weekdays.join(',');
    const current=same?data:report(raw,products,w.from,w.to,set);
    const old=draft.trend&&previous&&w.prior?(same&&prior?prior:report(previous,products,w.prior.from,w.prior.to,set)):null;
-   const n=current.count?filterRows(current,old,draft).length:0;
+   const n=current.count?filterRows(current,old,draft,aliasesOf).length:0;
    button.textContent='应用 · '+n+' 样';
   }catch{button.textContent='应用筛选';}
  }

@@ -224,7 +224,10 @@ test('removing the previous category leaves an in-scope order editor active and 
  const h=phone();
  h.run("remote('2','cn:3');tryLeave('order');openOrderKey('cn:3');typeOrderKey('del');openOrderKey(garlic)");
  assert.equal(h.run("draft.items['cn:3'].quantity"),'');
- assert.equal(h.run("heldPrev['cn:3']"),'2');
+ const held=h.run("heldPrev['cn:3']");
+ assert.equal(held.quantity,'2');
+ assert.equal(held.unit,h.run("draft.items['cn:3'].unit"));
+ assert.equal(held.draftId,h.run('draft.id'));
  assert.equal(h.run('draft.catalog[pos].id'),'cn:3');
  h.run(narrowScope);
  assert.equal(h.run("!!(heldPrev['cn:3']||cloudConflict)"),false);
