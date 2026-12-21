@@ -9,7 +9,7 @@ function phone({samsung=false,permission='default',manager=true}={}){
   return {endpoint,keys:{},async unsubscribe(){events.push('local '+endpoint);device.sub=null;return true;}};
  }
  const reg={pushManager:{getSubscription:async()=>device.sub,subscribe:async()=>device.sub=subscription('fixture')}};
- const notification={permission,requestPermission:async()=>{events.push('permission');return permission==='denied'?'denied':'granted';}};
+ const notification={permission,requestPermission:async()=>{events.push('permission');if(notification.permission==='default')notification.permission='granted';return notification.permission;}};
  const window={Notification:{}};
  if(!samsung)window.PushManager={};
  if(!manager)delete reg.pushManager;
@@ -71,7 +71,16 @@ test('Samsung Internet shows permission recovery when blocked',async()=>{
  const {api,user,events,controls,toggle}=phone({samsung:true,permission:'denied'});
  await api.session('https://fixture.invalid',user('tester'));await toggle();
  assert.match(controls()[2].textContent,/三星浏览器中允许本站通知/);
+ assert.deepEqual(events,['/key tester'],'blocked permission must not prompt again or register');
+});
+test('a resolved permission request cannot override a permission lost before enrollment',async()=>{
+ const {api,user,toggle,accounts,notification,events,controls}=phone();
+ notification.requestPermission=async()=>{events.push('permission');notification.permission='denied';return 'granted';};
+ await api.session('https://fixture.invalid',user('tester'));await toggle();
  assert.deepEqual(events,['/key tester','permission']);
+ assert.equal(accounts.size,0);
+ assert.notEqual(controls()[1].textContent,'关闭本机通知');
+ assert.doesNotMatch(controls()[2].textContent,/已确认/);
 });
 test('Samsung Internet with no registration push manager gets device-specific help',async()=>{
  const {api,user,events,controls}=phone({samsung:true,manager:false});

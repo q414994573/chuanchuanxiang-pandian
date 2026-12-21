@@ -177,7 +177,7 @@ test('unread reversal remains available to review and never enters a supplier ex
 for(const role of ['owner','editor']){
  test(role+' sees a supplier reminder before saving changes or reopening, without a second prompt or handoff',async()=>{
   const {h,copies}=fixture(role);
-  const reminder='如已发给供货商，请记得通知对方本次变更。';
+  const reminder='如已发单，请记得通知供货商本次变更。';
   const text=h.run("blockText('cn')");
   assert.equal(h.run("amendmentSummary()"),'');
   h.run("setAmendment('cn:9','4',order.units['cn:9'])");

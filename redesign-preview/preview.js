@@ -1527,7 +1527,7 @@ function setAmendment(id,raw,unit){
  a.error='';rememberAmendment(a);refreshAmendmentControls();
 }
 function amountLabel(amount,unit){return amount===null?'待填写':amount===0?'本次不订':String(amount/1000)+unit;}
-const supplierChangeReminder='如已发给供货商，请记得通知对方本次变更。';
+const supplierChangeReminder='如已发单，请记得通知供货商本次变更。';
 function amendmentSummary(){
  const a=currentAmendment(),entries=amendmentEntries();
  if(a?.unread)return '<section class="amend-review"><strong role="status">'+E(a.error)+'</strong><div class="pair"><button data-act="amend-read">重新读取本机修改</button><button class="ghost" data-act="amend-drop-unread">放弃无法读取的本机修改</button></div></section>';

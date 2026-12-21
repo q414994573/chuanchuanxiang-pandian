@@ -473,7 +473,7 @@ async function exercise(browser,profile,standalone){
   ok('foreground recheck locks and re-enables export without duplicate reads');
   await size(page,width,height);
   await page.evaluate(()=>__ccx.enableAmend('editor'));
-  const reminder='如已发给供货商，请记得通知对方本次变更。';
+  const reminder='如已发单，请记得通知供货商本次变更。';
   await tap('.tabs [data-tab=count]');await tap('[data-act=reopen]');
   const explanation=page.locator('dialog.ccx-sheet[open] .sheet-explain');
   assert.equal((await explanation.innerText()).split(reminder).length,2);
