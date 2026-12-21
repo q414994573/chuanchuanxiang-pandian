@@ -129,8 +129,8 @@ const report={engine,passed:[],errors:[]};
 const settle=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 // Playwright's portable touchscreen API taps only. Drive the real sheet
 // listeners with one synthetic finger. Keep trusted taps for the controls.
-async function pull(target,{dy=155,dx=0,cancel=false,reachesTop=false}={}){
- return target.evaluate(async(el,{dy,dx,cancel,reachesTop})=>{
+async function pull(target,{dy=155,dx=0,cancel=false,reachesTop=false,release=1}={}){
+ return target.evaluate(async(el,{dy,dx,cancel,reachesTop,release})=>{
   const box=el.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+Math.min(25,box.height/2);
   const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   const send=(type,progress)=>{
@@ -149,9 +149,13 @@ async function pull(target,{dy=155,dx=0,cancel=false,reachesTop=false}={}){
   await frame();
   const last=send('touchmove',1);
   await frame();
-  send(cancel?'touchcancel':'touchend',1);
+  if(release!==1){
+   send('touchmove',(1+release)/2);await frame();
+   send('touchmove',release);await frame();
+  }
+  send(cancel?'touchcancel':'touchend',release);
   return claimed||last;
- },{dy,dx,cancel,reachesTop});
+ },{dy,dx,cancel,reachesTop,release});
 }
 async function size(page,width,height){
  await page.setViewportSize({width,height});await settle(page);
@@ -242,6 +246,9 @@ async function exercise(browser,profile,standalone){
     await pull(header,gesture);
     assert.ok(Math.abs(await settled()-top)<1,'short, horizontal and cancelled pulls restore the sheet');
    }
+   assert.ok(await pull(header,{dy:200,release:.55}));
+   assert.ok(Math.abs(await settled()-top)<1);
+   ok('pulling the sheet back from 200 to 110 pixels before release keeps the group open');
    const scrollDown=()=>area.evaluate(el=>{el.scrollTop=60;return el.scrollTop;});
    assert.ok(await scrollDown()>0);
    assert.equal(await pull(area,{reachesTop:true}),false,'a scroll starting inside history belongs to the message list');

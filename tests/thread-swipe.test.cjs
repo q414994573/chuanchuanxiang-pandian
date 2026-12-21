@@ -68,3 +68,18 @@ test('reduced motion respects a deliberate flick, a slow short pull and a revers
   assert.equal(animation(),undefined);
  }
 });
+test('a deliberate reversal across multiple moves springs back even above the close threshold',()=>{
+ for(const [last,close] of [[110,false],[169,false],[170,true],[200,true]]){
+  const {send,events,animation,dialog,swipe}=setup();
+  send('touchstart');
+  for(const [i,y] of [40,130,200,180,last].entries()){
+   send('touchmove',y,50*(i+1));
+   assert.equal(dialog.style.transform,'translateY('+y+'px)');
+  }
+  send('touchend',last,300);
+  animation().onfinish();
+  assert.deepEqual(events,close?['pause','resume','close']:['pause','resume']);
+  assert.equal(swipe.busy(),false);
+  assert.equal(dialog.style.transform,undefined);
+ }
+});

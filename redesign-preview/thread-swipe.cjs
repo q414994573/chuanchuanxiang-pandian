@@ -47,20 +47,22 @@ function bindSwipe(dialog,{win,pause,resume,dismiss}){
    if(drag.sheet===dialog)dialog.classList.add('thread-dragged');
   }
   e.preventDefault();
-  drag.distance=Math.max(0,dy);
-  drag.sheet.style.transform='translateY('+drag.distance+'px)';
+  // A finger reversing direction sends several moves before touchend.
+  // Follow its current position, but keep the peak for the release decision.
+  drag.peak=Math.max(drag.peak||0,dy);
+  drag.sheet.style.transform='translateY('+Math.max(0,dy)+'px)';
  }
  function end(e){
   if(!drag||animation)return;
   if(!drag.moving){reset();return;}
   if(e.cancelable)e.preventDefault();
-  const current=drag,{sheet,distance}=current;
+  const current=drag,{sheet,peak}=current;
   const touch=e.changedTouches[0];
   const dy=touch?touch.clientY-current.y:0;
   const enough=dy>=Math.min(96,sheet.clientHeight*.28)||
    (dy>=52&&dy/(e.timeStamp-current.at||1)>.55);
   const close=touch?.identifier===current.id&&!e.touches.length&&enough&&
-   dy>Math.abs(touch.clientX-current.x)&&dy>=distance-30;
+   dy>Math.abs(touch.clientX-current.x)&&dy>=peak-30;
   function finish(){
    if(drag!==current)return;
    reset();
