@@ -65,7 +65,7 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         id: publish
   standby:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
